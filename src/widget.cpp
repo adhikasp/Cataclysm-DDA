@@ -31,6 +31,7 @@
 #include "panels.h"
 #include "pimpl.h"
 #include "point.h"
+#include "storyteller.h"
 #include "string_formatter.h"
 #include "talker.h"
 #include "translations.h"
@@ -234,6 +235,8 @@ std::string enum_to_string<widget_var>( widget_var data )
             return "wielding_ammo_text";
         case widget_var::wind_text:
             return "wind_text";
+        case widget_var::storyteller_text:
+            return "storyteller_text";
         // Fall-through - invalid
         case widget_var::last:
             break;
@@ -1171,6 +1174,7 @@ bool widget::uses_text_function() const
         case widget_var::wielding_mode_text:
         case widget_var::wielding_ammo_text:
         case widget_var::wind_text:
+        case widget_var::storyteller_text:
             return true;
         default:
             return false;
@@ -1336,6 +1340,39 @@ std::string widget::color_text_function_string( const avatar &ava, unsigned int 
         case widget_var::wind_text:
             desc = display::wind_text_color( ava );
             break;
+        case widget_var::storyteller_text: {
+            // Only show content if storyteller feature is enabled
+            if( storyteller::is_enabled() ) {
+                std::string narration = storyteller::get_current_narration();
+                if( narration.empty() ) {
+                    narration = "[No narration yet - press keybind to generate]";
+                }
+                // Wrap text to fit within widget width
+                const int wrap_width = _width > 0 ? _width : ( max_width > 0 ? max_width : 36 );
+                std::vector<std::string> lines = foldstring( narration, wrap_width );
+                // Limit to max height and join with newlines
+                const int max_lines = _height_max > 0 ? _height_max : 10;
+                std::string wrapped;
+                int line_count = 0;
+                for( const std::string &line : lines ) {
+                    if( line_count >= max_lines ) {
+                        break;
+                    }
+                    if( !wrapped.empty() ) {
+                        wrapped += "\n";
+                    }
+                    wrapped += line;
+                    line_count++;
+                }
+                desc.first = wrapped;
+                desc.second = c_cyan;
+                // Update height dynamically
+                _height = line_count;
+                update_height = true;
+            }
+            // When disabled, desc.first stays empty, allowing W_DISABLED_WHEN_EMPTY to hide widget
+            break;
+        }
         case widget_var::compass_text:
             desc.first = display::colorized_compass_text( _direction, _width );
             apply_color = false; // Already colorized

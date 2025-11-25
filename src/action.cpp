@@ -342,6 +342,8 @@ std::string action_ident( action_id act )
             return "debug_npc_attack_potential";
         case ACTION_TOGGLE_HOUR_TIMER:
             return "debug_hour_timer";
+        case ACTION_STORYTELLER_NARRATE:
+            return "storyteller_narrate";
         case ACTION_TOGGLE_DEBUG_MODE:
             return "debug_mode";
         case ACTION_ZOOM_OUT:
@@ -927,6 +929,7 @@ action_id handle_action_menu( map &here )
             REGISTER_ACTION( ACTION_DISPLAY_RADIATION );
             REGISTER_ACTION( ACTION_DISPLAY_NPC_ATTACK_POTENTIAL );
             REGISTER_ACTION( ACTION_TOGGLE_DEBUG_MODE );
+            REGISTER_ACTION( ACTION_STORYTELLER_NARRATE );
         } else if( category == _( "Interact" ) ) {
             REGISTER_ACTION( ACTION_EXAMINE );
             REGISTER_ACTION( ACTION_EXAMINE_AND_PICKUP );

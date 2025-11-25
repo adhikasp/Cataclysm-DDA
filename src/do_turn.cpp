@@ -65,6 +65,7 @@
 #include "simple_pathfinding.h"
 #include "sounds.h"
 #include "stats_tracker.h"
+#include "storyteller.h"
 #include "string_formatter.h"
 #include "timed_event.h"
 #include "translations.h"
@@ -774,6 +775,11 @@ bool do_turn()
     // Calculate bionic power balance
     u.power_balance = u.get_power_level() - u.power_prev_turn;
     u.power_prev_turn = u.get_power_level();
+
+    // Storyteller auto-narration check
+    if( storyteller::should_auto_narrate() ) {
+        storyteller::request_narration();
+    }
 
 #if defined(EMSCRIPTEN)
     // This will cause a prompt to be shown if the window is closed, until the

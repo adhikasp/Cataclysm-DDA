@@ -2998,6 +2998,16 @@
   },
   {
     "type": "keybinding",
+    "name": "Storyteller Narration",
+    "category": "DEFAULTMODE",
+    "id": "storyteller_narrate",
+    "bindings": [ 
+      { "input_method": "keyboard_char", "key": "CTRL+N" },
+      { "input_method": "keyboard_code", "mod": [ "ctrl" ], "key": "n" }
+    ]
+  },
+  {
+    "type": "keybinding",
     "category": "DEBUG_SPELLS",
     "id": "TOGGLE_ALL_SPELL",
     "name": "Toggle all spells",

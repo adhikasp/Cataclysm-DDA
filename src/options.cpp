@@ -2902,6 +2902,36 @@ void options_manager::add_options_debug()
          false
 #endif
        );
+
+    add_empty_line();
+
+    add_option_group( "debug", Group( "storyteller_opts", to_translation( "Storyteller (LLM Narrator)" ),
+                                      to_translation( "Options for the experimental LLM-powered storyteller that narrates gameplay." ) ),
+    [&]( const std::string & page_id ) {
+        add( "STORYTELLER_ENABLED", page_id, to_translation( "Enable Storyteller" ),
+             to_translation( "If true, enables the Storyteller feature that uses an LLM to narrate gameplay events.  Requires an OpenRouter API key." ),
+             true
+           );
+
+        add( "STORYTELLER_API_KEY", page_id, to_translation( "OpenRouter API Key" ),
+             to_translation( "Your OpenRouter API key for LLM access.  Get one at https://openrouter.ai" ),
+             "", 128
+           );
+
+        add( "STORYTELLER_MODEL", page_id, to_translation( "LLM Model" ),
+             to_translation( "Which LLM model to use for narration.  These models are recommended for the best results." ),
+             { { "openai/gpt-5.1", to_translation( "GPT-5.1 (recommended, OpenAI)" ) },
+               { "google/gemini-3-pro-preview", to_translation( "Gemini 3 Pro Preview (recommended, Google)" ) },
+               { "x-ai/grok-4.1-fast", to_translation( "Grok 4.1 Fast (recommended, xAI)" ) },
+               { "meta-llama/llama-4-maverick", to_translation( "Llama-4 Maverick (recommended, Meta)" ) } },
+             "openai/gpt-5.1"
+           );
+
+        add( "STORYTELLER_AUTO_INTERVAL", page_id, to_translation( "Auto-narration interval (turns)" ),
+             to_translation( "How many turns between automatic narrations.  Set to 0 to disable auto-narration." ),
+             0, 1000, 50
+           );
+    } );
 }
 
 void options_manager::add_options_android()

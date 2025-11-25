@@ -265,6 +265,15 @@ find_package(Threads REQUIRED)
 
 find_package(ZLIB REQUIRED)
 
+# Optional OpenSSL for Storyteller (LLM narrator) feature
+find_package(OpenSSL)
+if(OPENSSL_FOUND)
+    message(STATUS "OpenSSL found - Storyteller HTTPS support enabled")
+    add_definitions(-DCPPHTTPLIB_OPENSSL_SUPPORT)
+else()
+    message(STATUS "OpenSSL not found - Storyteller will be disabled (no HTTPS support)")
+endif()
+
 # Check for build types and libraries
 if (TILES)
     # Find SDL, SDL_ttf & SDL_image for graphical install
