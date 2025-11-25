@@ -36,6 +36,8 @@
 #  make TILES=1
 # Sound (requires SDL, so TILES must be enabled)
 #  make TILES=1 SOUND=1
+# OpenSSL support for Storyteller (LLM narrator) feature
+#  make OPENSSL=1
 # Disable gettext, on some platforms the dependencies are hard to wrangle.
 #  make LOCALIZE=0
 # Disable backtrace support, not available on all platforms
@@ -892,6 +894,23 @@ ifeq ($(SOUND), 1)
   endif
 
   CXXFLAGS += -DSDL_SOUND
+endif
+
+# OpenSSL for Storyteller (LLM narrator) feature
+# Enable with make OPENSSL=1
+# Requires OpenSSL development libraries installed
+ifeq ($(OPENSSL), 1)
+  ifeq ($(NATIVE),osx)
+    CXXFLAGS += $(shell $(PKG_CONFIG) --cflags openssl)
+    LDFLAGS += $(shell $(PKG_CONFIG) --libs openssl)
+  else ifeq ($(MSYS2),1)
+    CXXFLAGS += -DCPPHTTPLIB_OPENSSL_SUPPORT
+    LDFLAGS += -lssl -lcrypto -lws2_32 -lcrypt32
+  else
+    CXXFLAGS += $(shell $(PKG_CONFIG) --cflags openssl)
+    LDFLAGS += $(shell $(PKG_CONFIG) --libs openssl)
+  endif
+  CXXFLAGS += -DCPPHTTPLIB_OPENSSL_SUPPORT
 endif
 
 # We don't use SDL_main -- we have proper main()/WinMain()

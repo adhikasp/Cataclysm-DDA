@@ -162,6 +162,11 @@ if (TILES)
         target_link_libraries(cataclysm-tiles-common PUBLIC ${ZLIB_LIBRARIES})
     endif()
 
+    # Optional OpenSSL for Storyteller feature
+    if (OPENSSL_FOUND)
+        target_link_libraries(cataclysm-tiles-common PUBLIC OpenSSL::SSL OpenSSL::Crypto)
+    endif()
+
 endif ()
 
 # Build curses version if requested
@@ -245,6 +250,11 @@ if (CURSES)
         target_link_libraries(cataclysm-common PUBLIC ZLIB::ZLIB)
     else()
         target_link_libraries(cataclysm-common PUBLIC ${ZLIB_LIBRARIES})
+    endif()
+
+    # Optional OpenSSL for Storyteller feature
+    if (OPENSSL_FOUND)
+        target_link_libraries(cataclysm-common PUBLIC OpenSSL::SSL OpenSSL::Crypto)
     endif()
 endif ()
 

@@ -100,6 +100,7 @@ enum class widget_var : int {
     wielding_mode_text,  // Currently wielded weapon's firing mode
     wielding_ammo_text,  // Currently wielded weapon's ammo
     wind_text,      // Wind level and direction, color string
+    storyteller_text, // AI-generated narration text from the Storyteller feature
     last // END OF ENUMS
 };
 

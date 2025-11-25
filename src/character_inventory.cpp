@@ -1542,6 +1542,11 @@ std::string Character::weapname() const
     return name;
 }
 
+// GCC 15 has a false positive array-bounds warning with bitset operations
+#if defined(__GNUC__) && __GNUC__ >= 15
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Warray-bounds"
+#endif
 std::string Character::weapname_simple() const
 {
     //To make wield state consistent, gun_nam; when calling tname, is disabling 'with_collapsed' flag
@@ -1559,6 +1564,9 @@ std::string Character::weapname_simple() const
         return weapon.tname();
     }
 }
+#if defined(__GNUC__) && __GNUC__ >= 15
+#pragma GCC diagnostic pop
+#endif
 
 std::string Character::weapname_mode() const
 {

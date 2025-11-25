@@ -1,0 +1,26 @@
+[
+  {
+    "id": "storyteller_narration",
+    "type": "widget",
+    "label": "The Storyteller",
+    "style": "text",
+    "var": "storyteller_text",
+    "width": 36,
+    "height": 10,
+    "flags": [ "W_DISABLED_WHEN_EMPTY", "W_DYNAMIC_HEIGHT" ],
+    "//": "Displays AI-generated narrative text. Auto-hides when STORYTELLER_ENABLED is off."
+  },
+  {
+    "id": "storyteller_narration_no_label",
+    "type": "widget",
+    "copy-from": "storyteller_narration",
+    "flags": [ "W_LABEL_NONE", "W_DISABLED_WHEN_EMPTY", "W_DYNAMIC_HEIGHT" ]
+  },
+  {
+    "id": "storyteller_layout",
+    "type": "widget",
+    "style": "layout",
+    "arrange": "columns",
+    "widgets": [ "storyteller_narration" ]
+  }
+]

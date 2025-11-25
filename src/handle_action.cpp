@@ -84,6 +84,7 @@
 #include "safemode_ui.h"
 #include "sleep.h"
 #include "sounds.h"
+#include "storyteller.h"
 #include "string_formatter.h"
 #include "string_input_popup.h"
 #include "timed_event.h"
@@ -3092,6 +3093,19 @@ bool game::do_regular_action( action_id &act, avatar &player_character,
 
         case ACTION_TOGGLE_HOUR_TIMER:
             toggle_debug_hour_timer();
+            break;
+
+        case ACTION_STORYTELLER_NARRATE:
+            if( storyteller::is_enabled() ) {
+                add_msg( m_info, _( "Generating narration..." ) );
+                if( storyteller::request_narration() ) {
+                    add_msg( m_good, _( "The Storyteller speaks..." ) );
+                } else {
+                    add_msg( m_bad, _( "The Storyteller remains silent." ) );
+                }
+            } else {
+                add_msg( m_warning, _( "Storyteller is not enabled. Enable it in Options > Debug > Storyteller." ) );
+            }
             break;
 
         case ACTION_TOGGLE_DEBUG_MODE:
