@@ -180,6 +180,7 @@ class Autopilot:
         self.useless = 0  # blows in a row that did no harm
         self.heavy = self.no_lamp = False  # whether a blow with the weapon in hand costs much breath
         self.soapless = -99  # the hour when soap could last not be made
+        self.sheltered = -99  # the hour when he last went indoors from a fight
         self.torch = None  # not known yet: it may have been left on
         self.killed = 0
         self.told = 0
@@ -557,14 +558,15 @@ class Autopilot:
         return None
 
     def go_in(self, door, behind):
-        """Through that door, and shut it at once."""
+        """Through that door, and shut it at once. Not tried again soon: what came in with us has to be fought."""
+        self.sheltered = self.hours(self.state())
         if not self.steps_to(self.state(), behind, 12):
             return False
         s = self.state()
         if s["pos"][:2] == list(behind) and not any((s["pos"][0] + c["dx"], s["pos"][1] + c["dy"]) == door[:2]
                                                     for c in self.hostiles(s, 2)):
-            self.shut(*door)
-        return True
+            return not self.shut(*door)
+        return False
 
     def pressed(self, foes):
         """Only quick ones are close: they bite at every step of a retreat, so stand and strike them first."""
@@ -759,6 +761,7 @@ class Autopilot:
                 offer("shut_door", "shut the open door next to you, with all of them on the other side: they cannot open "
                       "doors", lambda: not self.shut(*door))
             elif not crawls and pressed and any(re.search(self.SHUT_OUT, c["name"]) for c in foes) and \
+                    not 0 <= self.hours(s) - self.sheltered < .5 and \
                     (door := self.shelter(s)):
                 offer("indoors", f"{door[0]} steps through a door, and shut it: it cannot open doors",
                       lambda: self.go_in(*door[1:]))
@@ -1028,7 +1031,7 @@ class Autopilot:
                 unclean = re.search(r"Clean .*?(?:\(x(\d+)\))?  ?\(disabled\)", str(r.get("menu", {}).get("entries")))
                 hour = self.hours(s)
                 if unclean and not bleeds and (part, "soap") not in failed and not 0 <= hour - self.soapless < 6 and \
-                        re.search(r"\bbandage", str(self.ask("inv"))):  # two portions a wound
+                        self.litres(6) >= 2.5 and re.search(r"\bbandage", str(self.ask("inv"))):  # two portions a wound
                     failed.add((part, "soap"))
                     try:
                         self.vessel()
@@ -2249,9 +2252,12 @@ class Autopilot:
             if m := re.match(r"\W*(?:\w )?\W*(?:\d+ )?([a-z].*?)\s{2,}([\d.]+) L", line):
                 if not re.search(r"\bpan|\bpot\b|coffee|organi|duffel", m[1]):
                     sizes[m[1]] = float(m[2])
-        if sizes and self.choose(re.escape(max(sizes, key=sizes.get)), self.ask("act DOWN")):
+        if sizes and self.choose(re.escape(max(sizes, key=sizes.get).removesuffix("s")), self.ask("act DOWN")):
             return self.ask("state")
-        return self.ask("act CONFIRM")  # the game lists only what can hold it
+        r = self.ask("state")
+        if r.get("category") == "UILIST":  # back in the menu whose first line is to drink it
+            r = self.ask("pick Pour into a container")
+        return self.ask("act CONFIRM") if r.get("category") == "INVENTORY" else r  # it lists only what can hold it
 
     def cook(self):
         """Light the hearth beside the store, cook what is raw there, and boil water with what is left of the fire."""
@@ -2570,10 +2576,11 @@ class Autopilot:
 
     EMPTIES = "empty gallon jug, 12 empty plastic bottle, 4 empty glass jar"
 
-    def litres(self):
-        """How much clean water stands at the store."""
-        self.home()
-        names = [n for i in self.ask("look 1 water").get("items", []) for n in i["names"]]
+    def litres(self, radius=0):
+        """How much water stands at the store, or within @p radius of where he is."""
+        if not radius:
+            self.home()
+        names = [n for i in self.ask(f"look {radius or 1} water").get("items", []) for n in i["names"]]
         found = [re.search(r"^(?:(\d+) x )?.*> (?:([\d.]+) ?(m?)L )?(?:clean )?water\b(?! purif)", n) for n in names]
         return sum(int(m[1] or 1) * float(m[2] or .25) / (1000 if m[3] else 1) for m in found if m)
 
@@ -2950,16 +2957,17 @@ class Autopilot:
 
     def choose(self, text, r, take=True):
         """Put the cursor of an item menu on that line and take it; r is the answer that opened the menu."""
-        first = None
+        first, last, rounds = None, None, 0
         for _ in range(200):
             line = " ".join(r.get("highlighted") or [])
             if re.search(text, line):
                 if take:
                     self.ask("act CONFIRM")
                 return True
-            if r.get("category") != "INVENTORY" or line and line == first:
+            rounds += bool(line) and line == first != last  # things of one name stand below each other
+            if r.get("category") != "INVENTORY" or rounds >= 3:
                 break
-            first = first or line
+            first, last = first or line, line
             r = self.ask("act DOWN")
         self.close()
         return False
