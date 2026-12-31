@@ -1564,6 +1564,17 @@ wait_result drop_items( const std::string &line, const std::vector<std::string> 
             }
         }
     }
+    // what the hands hold only by its name, and only if no bag has one
+    item_location held = u.get_wielded_item();
+    if( what.empty() && !all && held ) {
+        const std::string name = plain_name( *held );
+        if( std::any_of( names.begin(), names.end(), [&name]( const std::pair<std::string, int> &n ) {
+        return lcmatch( name, n.first );
+        } ) ) {
+            what.emplace_back( held, held->count() );
+            dropped.push_back( &*held );
+        }
+    }
     if( what.empty() ) {
         reply_error( "nothing like that in your pockets" );
         return wait_result::idle;

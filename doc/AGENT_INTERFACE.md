@@ -52,7 +52,7 @@ or is cut short. `--json` prints the raw replies.
 | `car TILE` | What is known of the vehicle there: parts, fuel, what is broken |
 | `take [TILE] all\|NAMES` | Pick up there, or from your own tile and those around it; NAMES separated by commas. `goto` it first if it is far. `take empty jug` takes only one with nothing in it |
 | `haul [NAMES]` | Drag things along the ground that fit no bag, such as planks |
-| `drop [@X,Y] NAMES`, `drop [@X,Y] all [but NAMES]` | On your tile or one next to you. A number in front is an amount: `drop 2 nail`. Worn things too |
+| `drop [@X,Y] NAMES`, `drop [@X,Y] all [but NAMES]` | On your tile or one next to you. A number in front is an amount: `drop 2 nail`. Worn things and what is in hand too |
 | `eat`, `use`, `wear`, `takeoff`, `wield`, `read`, `reload`, `apart` + NAME | With an item on you or in reach. The best fit counts: `water` is not soapy water, `pistol` not the holster with one in it |
 | `recipes [TEXT]` | What can be made here and now, and what is missing for the rest |
 | `make [N] NAME` | Craft it |
@@ -118,6 +118,10 @@ lines. You set the goals, it does the steps:
 | `treat`, `bandages`, `recover NAME` | Stop bleeding, clean bites with antiseptic and other wounds with soapy water, bandage; make bandages; fetch a lost weapon |
 | `base`, `den` | Make this tile the store, or the place to rest and sleep |
 | `stash`, `needs` | Drop the loot at the store; eat, drink and take painkillers, from there too |
+| `cook` | light the oven beside the store, cook what is raw there, and boil water on the rest of the fire |
+| `butcher` | cut up the small game that lies at the store |
+| `kitchen` | both, but only when it pays; every trip starts with it |
+| `siege` | call the dead of the neighbourhood to the locked door by day and thin them out from inside |
 | `rest [MINUTES]`, `sleep`, `wait MINUTES` | Behind shut doors, getting up for whatever attacks |
 | `read NAME` | Read a book, chapter after chapter: for a skill, or for the mood |
 | `secure`, `board [RADIUS]` | Shut the doors; nail planks, from within reach, over the windows |
