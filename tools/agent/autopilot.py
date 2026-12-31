@@ -156,7 +156,6 @@ class Autopilot:
         self.in_need = False  # the last long activity stopped for food, drink or sleep
         self.retries = {}
         self.treating = False
-        self.tipsy = -99
         self.enemies = set()  # kinds that were hostile; one that bites and backs off is "neutral" meanwhile
         self.base_file = state_dir / "base.json"
         self.den_file = state_dir / "den.json"
@@ -169,6 +168,7 @@ class Autopilot:
             self.trips = json.loads(self.trips_file.read_text())
         except (OSError, ValueError):
             self.trips = {"visited": {}, "hazards": []}
+        self.tipsy = self.trips.get("tipsy", -99)
         self.shrugged = self.trips.setdefault("shrugged", {})  # name: how often the usual weapon did it no harm
         self.built = []  # map tiles with a building on them, from the last look at the overmap
 
@@ -350,6 +350,9 @@ class Autopilot:
     def base_tile(self):
         return json.loads(self.base_file.read_text()) if self.base_file.exists() else None
 
+    def den_tile(self):
+        return json.loads(self.den_file.read_text()) if self.den_file.exists() else None
+
     def den(self):
         """Make this tile the place to rest and sleep: a small room without windows is best."""
         self.den_file.write_text(json.dumps(self.do("state")["pos"]))
@@ -421,6 +424,16 @@ class Autopilot:
                     px, py = s["pos"][:2]
                     best = n + 2, (px + x, py + y, f["name"]), (px + behind[0], py + behind[1])
         return best
+
+    def open_door(self, s, foes):
+        """An open door next to us that has all of @p foes on its other side, or None."""
+        px, py = s["pos"][:2]
+        for f in self.ask("look 1 open").get("features", []):
+            x, y = f["dx"], f["dy"]
+            if "door" in f["name"] and abs(x) + abs(y) == 1 and \
+                    all((c["dx"], c["dy"]) != (x, y) and c["dx"] * x + c["dy"] * y > 1 for c in foes):
+                return px + x, py + y, f["name"]
+        return None
 
     def go_in(self, door, behind):
         """Through that door, and shut it at once."""
@@ -555,6 +568,7 @@ class Autopilot:
             if not foes or foes[0]["dist"] > within:
                 break
             lurking, unseen = foes[0]["dist"] <= 4 and self.pace(foes[0]) >= 1.25, 0
+            self.stalked(s)
             closer, last = foes[0]["dist"] < last, foes[0]["dist"]
             ignored = ignored + 1 if moves[-1:] == ["wait"] and not closer else 0
             if ignored >= 3 and last > 8 and self.bars(s["stamina"]) >= 4:
@@ -601,7 +615,10 @@ class Autopilot:
             if not held and gap:
                 offer("narrow_place", f"{gap[0]} steps to a narrow place where only one of them can reach you at a "
                       "time", lambda: self.steps_to(s, gap[1:], 15))
-            if not held and pressed and any(re.search(self.SHUT_OUT, c["name"]) for c in foes) and \
+            if all(re.search(self.SHUT_OUT, c["name"], re.I) for c in foes[:3]) and (door := self.open_door(s, foes)):
+                offer("shut_door", "shut the open door next to you, with all of them on the other side: they cannot open "
+                      "doors", lambda: not self.shut(*door))
+            elif not held and pressed and any(re.search(self.SHUT_OUT, c["name"]) for c in foes) and \
                     (door := self.shelter(s)):
                 offer("indoors", f"{door[0]} steps through a door, and shut it: it cannot open doors",
                       lambda: self.go_in(*door[1:]))
@@ -631,6 +648,7 @@ class Autopilot:
             weakest = min(hits, default=None, key=lambda k: self.bars(near[int(k[4:]) - 1]["health"]))
             gassed = next((k for k in options if k.startswith("spray")), None)
             rule = (gassed if gassed and odds > .5 else
+                    "shut_door" if "shut_door" in options else
                     "take_weapon" if "take_weapon" in options else
                     "indoors" if "indoors" in options and odds > 1 else
                     "narrow_place" if "narrow_place" in options and len(foes) > 1 and odds > .5 else
@@ -665,6 +683,8 @@ class Autopilot:
         else:
             raise Stop("this fight does not end")
         dead = [m for m in self.messages[first:] if re.search(r"\bdies\b|kill|destroy", m)]
+        if any(re.search(self.SHUT_OUT, m, re.I) for m in dead):
+            self.trips.pop("stalked", None)
         self.killed += len(dead)
         if moves:
             self.say("fight: " + "; ".join(dead[:6]) + " (" + ", ".join(
@@ -999,6 +1019,9 @@ class Autopilot:
                 return False
             elif where == "INVENTORY" and re.search(r"Pour .* into", str(self.ask("screen").get("text"))):
                 r = self.ask("act CONFIRM")  # the game lists only what can hold it
+            elif other == "no" and where == "INVENTORY":  # eaten, and back in the menu
+                self.close()
+                return True
             elif other == "no":
                 self.too_full = "full already" in self.question(r)
                 if not self.ask("act NO")["ok"]:
@@ -1387,7 +1410,10 @@ class Autopilot:
             clock = f"{s['date'].split(', ')[-1]} {s['time']}"
             if self.worst_hp(s) >= 3 and (bad := self.unfit(s)):
                 self.say(f"--- {clock}: resting, {bad}")
-                if self.dark(s) or re.search("dehydr|parched", s["thirst"], re.I):
+                dry = re.search("dehydr|parched", s["thirst"], re.I)
+                lame = any("leg" in k and self.bars(v) < 1.5 for k, v in s["hp"].items())
+                if dry or self.dark(s) and not lame and not re.search("severe|intense|unmanage", s["pain"], re.I) \
+                        and "Depressants" not in str(s["effects"]):  # who limps out there does not come back
                     self.water_low()
                 self.pass_time(120)
                 continue
@@ -1805,6 +1831,18 @@ class Autopilot:
         with self.lamp_at_home():
             self.meet_needs()
 
+    def stalked(self, s):
+        """Whether one of those that no door gives way to, but nobody outruns, was about in the last two hours."""
+        now = self.hours(s)
+        if any(re.search(self.SHUT_OUT, c["name"], re.I) for c in self.hostiles(s, 20)):
+            self.trips["stalked"] = now
+            self.trips_file.write_text(json.dumps(self.trips))
+        return abs(now - self.trips.get("stalked", -99)) < (8 if self.dark(s) else 2)
+
+    def in_den(self, s):
+        den = self.den_tile()
+        return bool(den) and den[2] == s["pos"][2] and max(abs(den[i] - s["pos"][i]) for i in (0, 1)) <= 1
+
     def meet_needs(self):
         failed, full = set(), set()
         self.visited = set()
@@ -1825,6 +1863,13 @@ class Autopilot:
                 break
             why, options = wants[0]
             if options is not self.PILLS:
+                if self.in_den(s) and self.stalked(s) and not re.search("famish|starv|dehydr|parched", why, re.I):
+                    if "stalked" not in self.lacking:
+                        self.lacking.add("stalked")
+                        self.say(f"{why}, but something quick is about: stays behind the door for now")
+                    failed.add(why)
+                    full.add(why)
+                    continue
                 had = self.consume(options is DRINK)
                 if had:
                     self.say("had " + had)
@@ -1879,12 +1924,13 @@ class Autopilot:
 
     def consume(self, drink):
         """Eat or drink the best thing at hand; its name, or None."""
+        now = self.hours(self.state())  # before the menu opens
         found, today, r = self.pantry()
         self.too_full = False
         best = []
         for name, kcal, quench, joy, soon in found:
             strong = bool(re.search(self.ALCOHOL, name, re.I))
-            if strong and self.tipsy > self.hours(self.state()) - 6:  # one glass is a drink, five are a poison
+            if strong and now - 6 < self.tipsy <= now:  # one glass is a drink, five are a poison
                 continue
             if drink and quench >= 10:
                 best.append((quench / 5 + joy - 60 * strong, name))
@@ -1901,7 +1947,8 @@ class Autopilot:
             if self.choose(re.escape(name), r, take=False) and self.activity("act CONFIRM", other="no") and re.search(
                     "You (eat|drink|consume|swallow|take|slurp|chew)", " ".join(self.messages[first:])):
                 if re.search(self.ALCOHOL, name, re.I):
-                    self.tipsy = self.hours(self.state())
+                    self.tipsy = self.trips["tipsy"] = now
+                    self.trips_file.write_text(json.dumps(self.trips))
                 return name
             if self.too_full:
                 return None
