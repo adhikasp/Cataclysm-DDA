@@ -1357,7 +1357,11 @@ wait_result take_items( const std::string &line, const std::vector<std::string> 
     avatar &u = get_avatar();
     size_t at = 1;
     std::vector<item_location> pile;
-    if( words[1][0] == '@' || words[1].find_first_not_of( "-0123456789" ) == std::string::npos ) {
+    const auto numeric = [&words]( size_t i ) {
+        return i < words.size() && words[i].find_first_not_of( "-0123456789" ) == std::string::npos;
+    };
+    // "1 0 rag" is a tile, "4 rag" a count.
+    if( words[1][0] == '@' || ( numeric( 1 ) && numeric( 2 ) ) ) {
         const tripoint_bub_ms tile = tile_argument( words, at );
         if( rl_dist( u.pos_bub(), tile ) > 1 || tile.z() != u.posz() ) {
             reply_error( "too far to reach, goto it first" );

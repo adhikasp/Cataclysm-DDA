@@ -122,7 +122,7 @@ def danger_of(name):
 
 # What stays in the pockets when the loot is dropped at home.
 KIT = ["glock", "holster", "pistol", "revolver", "ACP", "9x19", "1 hammer", "Halligan", "bread knife", "screwdriver set", "pipe mace", "4 plastic bottle > 500mL", "bandage", "gauze", "first aid", "naproxen", "ibuprofen", "aspirin", "antiseptic", "20 alcohol wipe", "1 lighter", "matches", "1 flashlight", "night vision", "6 light battery",
-       "stun gun", "tear gas", "ballistic plate", "smartphone (UPS)", "protein ration", "pocket watch", "whistle", "ear plugs", "inhaler", "4 soap bar"]
+       "stun gun", "4 tramadol", "tear gas", "ballistic plate", "smartphone (UPS)", "protein ration", "pocket watch", "whistle", "ear plugs", "inhaler", "4 soap bar"]
 # In the order to try; the plain and the perishable first.
 FOOD = ["soup", "canned", "cheese spread", "protein ration", "jerky", "oatmeal", "fruit", "jam", "cereal", "cracker",
         "chips", "granola", "nuts", "peanut butter", "pastries", "bread", "bacon", "sausage", "cheese", "pickles", "beans",
@@ -215,8 +215,9 @@ class Autopilot:
         self.messages += [m for m in r.get("messages", []) if "safe mode" not in m]
         if r.get("category") == "POPUP_WAIT":  # only news, such as an achievement
             r = {"stopped": "a popup came up", **self.dismiss()}
-        if r.get("category") == "CANCEL_ACTIVITY_OR_IGNORE_QUERY":  # an enemy came in sight meanwhile
-            r = {"stopped": "interrupted", **self.ask("act YES")}
+        for _ in range(5):  # an enemy came in sight meanwhile, and maybe one more
+            if r.get("category") == "CANCEL_ACTIVITY_OR_IGNORE_QUERY":
+                r = {"stopped": "interrupted", **self.ask("act YES")}
         if "struggle to continue" in r.get("menu", {}).get("title", ""):  # out of breath
             r = {"stopped": "out of breath", **self.ask("pick Continue after a break")}
         if "Diving will destroy" in str(r.get("menu", "")):  # the way led into deep water
@@ -224,8 +225,10 @@ class Autopilot:
             r = {**self.ask("state"), "stopped": "deep water ahead"}
         if r.get("category") == "YESNO" and "Really step into" in self.question(r):  # acid, fire, a trap
             why = re.search(r"Really step into ([^?]*)", self.question(r))[1]
-            self.ask("act NO")
-            r = {**self.ask("state"), "stopped": f"{why} in the way"}
+            slime = re.fullmatch(r"(thin |thick )?sludge trail", why.strip())  # it only slows
+            r = {**self.ask("act YES" if slime else "act NO"), "stopped": f"{why} in the way"}
+            if not slime:
+                r = {**self.ask("state"), "stopped": f"{why} in the way"}
         if r.get("category") == "UILIST" and not line.startswith("act"):  # a menu that was left open
             self.ask("act QUIT")
             r = self.ask(line)
@@ -983,7 +986,7 @@ class Autopilot:
                 "no weapon" if s["wielding"] == "nothing" and not self.arm() else
                 "infected" if re.search(r"(?<!Dis)Infected|Septic", str(s["effects"])) else
                 "bleeding" if self.bleeding(s) or "hypovol" in str(s["effects"]).lower() else
-                "in pain" if re.search(self.TOO_SORE, s["pain"], re.I) else
+                "in pain" if re.search("unmanag|severe|intense" if self.away(s) else self.TOO_SORE, s["pain"], re.I) else
                 "bitten, with nothing to clean it" if self.festers and "Bite (" in str(s["effects"]) and self.away(s) else None)
 
     festers = False  # a bite was found that could not be cleaned
@@ -1063,6 +1066,9 @@ class Autopilot:
             for n in range(24):  # a wipe cleans it three times in ten, antiseptic nearly always
                 for what in ("antiseptic", "alcohol wipe"):
                     r = self.ask("use " + what)
+                    if r.get("category") == "CANCEL_ACTIVITY_OR_IGNORE_QUERY":  # of the try before
+                        self.ask("act YES")
+                        r = self.ask("use " + what)
                     if parts := [e for e in r.get("menu", {}).get("entries", []) if bite in e]:
                         break
                     self.close()
@@ -1122,6 +1128,7 @@ class Autopilot:
                 if min(c["dist"] for c in foes) > 6:  # there is still time to leave
                     self.turn_back_from(s, self.hostiles(s))
                 self.fight()
+                self.soothe()
                 s = self.state()
                 if bad := self.unfit(s):
                     raise Stop(f"turning back, {bad}: {self.describe(s, [])}")
@@ -1192,6 +1199,7 @@ class Autopilot:
         """Until breath (and pain) are fine again; fights what comes close meanwhile."""
         shut, end = False, None
         self.treat()
+        self.soothe()
         for _ in range(minutes * 2):
             s = self.state()
             end = end or self.hours(s) + minutes / 60
@@ -1958,10 +1966,13 @@ class Autopilot:
             s = self.state()
             if self.hostiles(s, 15):
                 self.fight()
+                self.soothe()
                 s = self.state()
                 if bad := self.unfit(s):
                     raise Stop(f"leaving, {bad}: {self.describe(s, [])}")
                 self.turn_back_from(s, self.hostiles(s))
+                self.rest(20, 4, False)  # the next one comes soon, and meets us with breath
+                s = self.state()
             look = self.glance(s, radius)
             self.note_items(look)
             cx, cy, z = look["center"]
@@ -2726,7 +2737,17 @@ class Autopilot:
         if news:
             self.say("nothing at hand against: " + ", ".join(news))
 
-    PILLS = ["naproxen", "ibuprofen", "aspirin", "codeine"]
+    def soothe(self):
+        """A pill from the pocket when out: pain slows, and the slow are caught."""
+        s = self.state()
+        if self.away(s) and re.search(self.BAD_PAIN, s["pain"], re.I) and self.dose_due(s) and not self.hostiles(s, 8):
+            for pill in self.PILLS:
+                if self.ask(f"inv {pill}").get("inventory") and self.activity(f"eat {pill}", other="no"):
+                    self.say("had " + pill)
+                    self.dose_file.write_text(str(self.hours(s)))
+                    return
+
+    PILLS = ["naproxen", "ibuprofen", "aspirin", "codeine", "tramadol"]
     ALCOHOL = r"wine|stout|pilsner|\bale\b|lager|beer|seltzer|hobo|vodka|whisk|\brum\b|\bgin\b|sunrise|alcohol|brandy|tequila|liquor|cocktail"
 
     def pantry(self):
@@ -3065,6 +3086,8 @@ class Autopilot:
         if "antiseptic" not in str(self.ask("inv")):  # a bite on the way festers before he is back
             self.ask("take antiseptic")
             self.ask("take 20 alcohol wipe")
+        if "tramadol" not in str(self.ask("inv tramadol").get("inventory")):
+            self.ask("take 4 tramadol")
         s = self.state()
         if "soap bar" not in str(self.ask("inv")) and self.ask("take soap bar").get("ok"):  # for wounds on the way
             n = sum(map(int, re.findall(r"(\d+) x soap bar", str(self.ask("inv")))))
