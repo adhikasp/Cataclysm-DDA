@@ -564,7 +564,8 @@ class Autopilot:
                 best.append((float(m[3]) / (2 + float(m[4])), m[1], m[2], float(m[4])))
         # a change costs time and leaves the old one lying about: only for something clearly better
         mine = max((b[0] for b in best if b[2] == "wielded"), default=0)
-        best = [b for b in best if b[2] == "wielded" or b[0] > 1.3 * mine and (hard or not mine or b[2] == "carried")]
+        house = self.base_tile() and not self.away(self.ask("state"))  # there the better one may lie beside the stove
+        best = [b for b in best if b[2] == "wielded" or b[0] > 1.3 * mine and (hard or not mine or house or b[2] == "carried")]
         for _score, weapon, where, cost in sorted(best, reverse=True)[:4]:
             if where == "wielded" or self.wield(weapon):
                 self.heavy = cost > 3
@@ -883,8 +884,17 @@ class Autopilot:
                 "broken " + ", ".join(broken) if broken else
                 "badly hurt" if self.worst_hp(s) < 2.5 else
                 "no weapon" if s["wielding"] == "nothing" and not self.arm() else
+                "infected" if re.search(r"(?<!Dis)Infected|Septic", str(s["effects"])) else
                 "bleeding" if self.bleeding(s) or "hypovol" in str(s["effects"]).lower() else
-                "in pain" if re.search(self.TOO_SORE, s["pain"], re.I) else None)
+                "in pain" if re.search(self.TOO_SORE, s["pain"], re.I) else
+                "bitten, with nothing to clean it" if self.festers and "Bite (" in str(s["effects"]) and self.away(s) else None)
+
+    festers = False  # a bite was found that could not be cleaned
+
+    def away(self, s):
+        """Whether the house is not right here."""
+        home = self.base_tile()
+        return bool(home) and max(abs(home[0] - s["pos"][0]), abs(home[1] - s["pos"][1])) > 20
 
     @staticmethod
     def bleeding(s):
@@ -957,6 +967,7 @@ class Autopilot:
             parts = [e for e in r.get("menu", {}).get("entries", []) if bite in e]
             if not parts:
                 self.close()
+                self.festers = True
                 self.say(f"BITTEN ({bite}) and no antiseptic at hand")
                 return
             # "a wound here can be treated, do that instead?": no, the bite first
@@ -2640,11 +2651,18 @@ class Autopilot:
         built = self.built = [(x, y) for name, x, y in found if first_match(PLACES, name, 3)]
         out = []
         hungry = self.food_left() < 20
+        base = self.base_tile() or s["pos"]
+        lying = [n for at, names in self.seen.items() for n in names
+                 if max(abs(a - b) for a, b in zip(map(int, at.split(",")), base)) <= 3]
+        # an uncleaned bite festers within half a day, and that kills five times in six
+        bare = not any(re.search("antiseptic|disinfect", n) for n in [str(self.ask("inv")), *lying])
         for name, x, y in found:
             worth = first_match(PLACES, name, 3)
             if hungry and re.search(r"grocer|supermarket|butcher|food|megastore|restaurant|diner|bakery|cafe|"
                                     r"house|home|apartment|gas station", name):
                 worth *= 1.6
+            if bare and re.search("pharmac|doctor|clinic|hospital|veterinar|medical", name):
+                worth *= 3
             if not worth or f"{x},{y}" in self.trips["visited"] or [x, y] == home:
                 continue
             dist = max(abs(x - home[0]), abs(y - home[1]))
@@ -2659,6 +2677,8 @@ class Autopilot:
             out.append((worth / (3 + dist) / (1 + risk) ** 3, name, x, y, dist, risk))
         return sorted(out, reverse=True)
 
+    NO_FOOD = r"rotten|knife|bruised|masher|grater|wheel|board|flour|seeds|cookbook|empty"  # named after food, or not yet food
+
     def food_left(self):
         """Portions at home, as last seen there."""
         base = self.base_tile()
@@ -2667,7 +2687,7 @@ class Autopilot:
         lying = [n for at, names in self.seen.items()
                  if max(abs(a - b) for a, b in zip(map(int, at.split(",")), base)) <= 3 for n in names]
         return sum(int((re.match(r"(\d+) x ", n) or re.search(r"\((\d+)\)$", n) or [0, 1])[1])
-                   for n in lying if any(f in n.lower() for f in FOOD) and not re.search("rotten|knife|bruised", n, re.I))
+                   for n in lying if any(f in n.lower() for f in FOOD) and not re.search(self.NO_FOOD, n, re.I))
 
     @staticmethod
     def left(hazard, now):
@@ -2843,10 +2863,14 @@ class Autopilot:
                     self.to_den()
                     self.pass_time(180)
                     continue
-                return
+                break
+        self.arm()
+        self.festers = False
+        if "antiseptic" not in str(self.ask("inv")):  # a bite on the way festers before he is back
+            self.ask("take antiseptic")
         s = self.state()
         if "soap bar" not in str(self.ask("inv")) and self.ask("take soap bar").get("ok"):  # for wounds on the way
-            n = int((re.search(r"(\d+) x soap bar", str(self.ask("inv"))) or [0, 0])[1])
+            n = sum(map(int, re.findall(r"(\d+) x soap bar", str(self.ask("inv")))))
             if n > 4:
                 self.ask(f"drop {n - 4} soap bar")
         if self.worst_hp(s) < 3 or not self.dark(s, 1):
