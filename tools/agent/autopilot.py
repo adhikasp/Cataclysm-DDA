@@ -148,7 +148,8 @@ class Autopilot:
         self.dropped = {}
         self.frisked = set()  # weapon: where it was let go for a better one
         self.against = None  # whether the weapon in hand was chosen for armour
-        self.heavy = self.torch = self.no_lamp = False  # whether a blow with the weapon in hand costs much breath
+        self.heavy = self.no_lamp = False  # whether a blow with the weapon in hand costs much breath
+        self.torch = None  # not known yet: it may have been left on
         self.killed = 0
         self.lacking = set()  # needs already reported as unmet
         self.in_need = False  # the last long activity stopped for food, drink or sleep
@@ -364,6 +365,23 @@ class Autopilot:
         r = self.do(f"goto @{pos[0]},{pos[1]} 0 {steps}")
         return r["ok"] and r["pos"] != s["pos"]
 
+    def steps_home(self, s, home, run=False):
+        """Ten steps toward the house, by what is known of the ground from here."""
+        px, py = s["pos"][:2]
+        rx, ry = s["map_radius"]
+        # far off or in the dark the game knows no way to the door: the tile on this map that is nearest to it
+        nearest = sorted((max(abs(px + x - home[0]), abs(py + y - home[1])) + .4 * n, x, y)
+                         for (x, y), n in self.spread(s, [(0, 0)]).items()
+                         if n and s["map"][y + ry][x + rx] in ".`',!$")
+        if run:
+            self.do("act toggle_run")
+        try:
+            return self.steps_to(s, home, 10) or \
+                any(self.steps_to(s, (px + x, py + y), 10) for _far, x, y in nearest[:12:3])
+        finally:
+            if run and self.ask("state")["move_mode"] == "run":
+                self.ask("act toggle_run")
+
     SHUT_OUT = r"amalgamation|wasp|dermatik|\bbee\b"
 
     def shut_out(self, post):
@@ -430,7 +448,7 @@ class Autopilot:
         """The right weapon in hand for what comes: a blade does nothing to armour, a bar costs breath."""
         first = min(foes, key=lambda c: c["dist"])
         hard = bool(re.search(self.ARMOURED, first["name"], re.I)) or self.shrugged.get(first["name"], 0) >= 3
-        if hard == self.against:
+        if hard == self.against or sum(c["dist"] <= 4 for c in foes) > 1:  # a change among many costs more than it gives
             return
         self.against = hard
         s = self.do("state")
@@ -446,11 +464,11 @@ class Autopilot:
         best, against = [], "Vs. Armored" if hard else "Vs. Agile"
         for text in self.ask("gear").get("weapons", []):
             m = re.match(rf"(.*) \((wielded|carried|nearby)\): .*{against} ([\d.]+), .*?([\d.]+)% of stamina", text)
-            if m:  # breath runs out long before the enemies do
+            if m and "stun gun" not in m[1]:  # breath runs out long before the enemies do
                 best.append((float(m[3]) / (2 + float(m[4])), m[1], m[2], float(m[4])))
         # a change costs time and leaves the old one lying about: only for something clearly better
         mine = max((b[0] for b in best if b[2] == "wielded"), default=0)
-        best = [b for b in best if b[2] == "wielded" or b[0] > 1.3 * mine]
+        best = [b for b in best if b[2] == "wielded" or b[0] > 1.3 * mine and (hard or not mine or b[2] == "carried")]
         for _score, weapon, where, cost in sorted(best, reverse=True)[:4]:
             if where == "wielded" or self.wield(weapon):
                 self.heavy = cost > 3
@@ -588,7 +606,7 @@ class Autopilot:
                         self.ahead_of(slow, *(max(-6, min(6, home[i] - s["pos"][i])) for i in (0, 1))) > 0:
                     offer("go_home", f"ten steps toward the house, {max(abs(home[0] - s['pos'][0]), abs(home[1] - s['pos'][1]))} "
                           "m away; its walls and doors slow them down, few can reach you there at once",
-                          lambda: self.steps_to(s, home, 10))
+                          lambda: self.steps_home(s, home, foes[0]["dist"] <= 8 and breath >= 2.5))
                 if places:
                     offer("walk_away", f"six steps away at a walk, ending {places[0][0]:.0f} m ahead of {'the slow ones' if quick else 'them'}; "
                           "breath comes back slowly", lambda: self.leave(s, places))
@@ -1855,7 +1873,7 @@ class Autopilot:
                    for cx, cy, when in self.trips.get("cleared", [])):
                 town /= 3
             risk = met / 9 + town / 14 + (0 if route else 9)  # in the dark: by day three times that
-            out.append((worth / (3 + dist) / (1 + risk) ** 2, name, x, y, dist, risk))
+            out.append((worth / (3 + dist) / (1 + risk) ** 3, name, x, y, dist, risk))
         return sorted(out, reverse=True)
 
     def food_left(self):
@@ -2012,6 +2030,7 @@ class Autopilot:
         self.treat()
         while self.hours(s := self.state()) < end:
             if self.hostiles(s, 8) and self.fight(8) != "alone":
+                self.pulp(8)  # or it gets up again, in the house
                 continue
             self.ask("act wait")
             self.ask("pick Wait a while")
@@ -2021,6 +2040,7 @@ class Autopilot:
     def trip(self, times=1):
         for _ in range(times):
             self.home()
+            self.pulp(8)
             self.fit_for_trip()
             self.note_items(self.do("look 12"))  # what the store holds now
             best = self.options()[:4]
@@ -2059,6 +2079,7 @@ class Autopilot:
             raise Stop(f"not going out, {bad}: " + self.describe(s, []))
         try:
             self.activity("wear gym bag")
+            self.flashlight(False)
             if target:  # or here
                 self.go(target)
             self.search(24, haul=True)
@@ -2138,7 +2159,8 @@ class Autopilot:
             if self.last:  # a place to keep away from
                 x, y = (p // 24 for p in self.last["pos"][:2])
                 foes = self.hostiles(self.last, 12)
-                self.trips["hazards"].append([x, y, round(2 * self.danger(foes), 1), round(self.hours(self.last)),
+                # by night only the nearest of them were in sight
+                self.trips["hazards"].append([x, y, max(25, round(2 * self.danger(foes), 1)), round(self.hours(self.last)),
                                               "died here"])
                 self.say(f"at map tile {x},{y}: {self.describe(self.last, foes)}")
         except Stop as why:
