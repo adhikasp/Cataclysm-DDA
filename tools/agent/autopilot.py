@@ -163,7 +163,7 @@ class Autopilot:
         r = self.ask(line)
         self.messages += [m for m in r.get("messages", []) if "safe mode" not in m]
         if r.get("category") == "POPUP_WAIT":  # only news, such as an achievement
-            r = {"stopped": "a popup came up", **self.ask("act QUIT")}
+            r = {"stopped": "a popup came up", **self.ask("act ANY_INPUT")}
         if r.get("category") == "CANCEL_ACTIVITY_OR_IGNORE_QUERY":  # an enemy came in sight meanwhile
             r = {"stopped": "interrupted", **self.ask("act YES")}
         if "struggle to continue" in r.get("menu", {}).get("title", ""):  # out of breath
@@ -444,12 +444,18 @@ class Autopilot:
         unarmed = False  # there is no weapon that these hands can hold
         weapon = None
         bags, bags_at = [], None
+        lurking, unseen = False, 0
         ignored, last = 0, 99  # waits in a row in which nothing came closer
         for _ in range(400):
             s = self.state()
             foes = sorted(self.hostiles(s), key=lambda c: c["dist"])
+            if not foes and lurking and unseen < 15:  # darts out of sight between its bites, and comes back
+                unseen += 1
+                self.do("act pause")
+                continue
             if not foes or foes[0]["dist"] > within:
                 break
+            lurking, unseen = foes[0]["dist"] <= 4 and self.pace(foes[0]) >= 1.25, 0
             closer, last = foes[0]["dist"] < last, foes[0]["dist"]
             ignored = ignored + 1 if moves[-1:] == ["wait"] and not closer else 0
             if ignored >= 3 and last > 8 and self.bars(s["stamina"]) >= 4:
@@ -459,7 +465,7 @@ class Autopilot:
                 weapon = weapon or s["wielding"]
             elif weapon and not unarmed and moves[-1:] != ["take_weapon"]:
                 self.say(f"the {weapon} is out of our hands: " + " ".join(self.messages[-8:]))
-            if bags_at is None and foes[0]["dist"] > 2:
+            if bags_at is None and foes[0]["dist"] > (1 if len(foes) == 1 else 2):
                 bags_at = s["pos"]
                 if bags := self.lighten():
                     continue
@@ -634,6 +640,17 @@ class Autopilot:
                         self.say(f"treated {part}: {best}")
                     continue
                 self.ask("act QUIT")
+                unclean = re.search(r"Clean .*?(?:\(x(\d+)\))?  ?\(disabled\)", str(r.get("menu", {}).get("entries")))
+                if unclean and not bleeds and (part, "soap") not in failed and \
+                        re.search(r"\bbandage", str(self.ask("inv"))):  # two portions a wound
+                    failed.add((part, "soap"))
+                    try:
+                        self.make(f"{2 * min(4, int(unclean[1] or 1))} soapy water")
+                        continue
+                    except Died:
+                        raise
+                    except Stop as e:
+                        self.say(f"no soapy water: {e}")
                 try:
                     if "bandages" in failed:
                         raise Stop("no more bandages to make")
@@ -763,13 +780,19 @@ class Autopilot:
             where = r.get("category", "DEFAULTMODE")
             if where == "DEFAULTMODE":
                 return r["ok"]
-            if where == "UILIST":  # out of breath, half built already, or a step of a craft
+            if where == "UILIST":
+                asked = str(r.get("menu", ""))
+                # out of breath, half built already, or a step of a craft
                 for choice in ("Continue after a break", "Resume", "Wait for it to finish",
-                               "Put it down and start working", "Pour into a container"):
+                               "Put it down and start working", "Pour into a container",
+                               "makeshift bandage", "liquid soap", "soap bar"):  # which one to use up
                     r = self.ask(f"pick {choice}")
                     if r["ok"]:
                         break
                 else:
+                    if "Use which" in asked:
+                        r = self.ask("pick 0")
+                        continue
                     if other == "stop" and "hat to do with" in str(r.get("menu", "")):
                         raise Stop("the game asks where to put it, see `state`")
                     self.ask("act QUIT")
@@ -1402,6 +1425,43 @@ class Autopilot:
         else:
             self.say("some doors may still be open")
 
+    def close(self):
+        """Close whatever menus are open."""
+        for _ in range(4):
+            r = self.ask("act QUIT")
+            if not r.get("ok"):  # a notice takes any key instead
+                r = self.ask("act ANY_INPUT")
+            if not r.get("ok"):  # some must be answered
+                r = self.ask("pick 0")
+            if r.get("category", "DEFAULTMODE") == "DEFAULTMODE":
+                break
+
+    def fill(self):
+        """Fill every empty container from the water he stands in or next to."""
+        done = {}
+        for _ in range(60):
+            if self.hostiles(self.state(), 8):
+                self.fight(10)
+            r = self.ask("act examine")
+            if "Examine terrain" in str(r.get("windows")):  # which tile: his own
+                r = self.ask("act pause")
+            menu = r.get("menu", {})
+            if "water" not in menu.get("title", "") or not any("Pour into" in str(e) for e in menu.get("entries", [])):
+                self.close()
+                raise Stop("no water to draw here: " + (menu.get("title") or "nothing to examine"))
+            r = self.ask("pick Pour into")
+            into = re.search(r"(?:\d+ )?(\S.*?)\s\s+[\d.]+ L", " ".join(r.get("highlighted", [])))
+            if r.get("category") != "INVENTORY" or not into:
+                self.close()
+                break
+            r = self.ask("act CONFIRM")
+            if r.get("category", "DEFAULTMODE") != "DEFAULTMODE":
+                self.close()
+                break
+            name = re.sub(r"(?<=[a-z])s$", "", into[1])
+            done[name] = done.get(name, 0) + 1
+        self.say("filled: " + (", ".join(f"{n} {name}" for name, n in done.items()) or "nothing"))
+
     def shut(self, x, y, name):
         """Shut the thing at that tile; answers why not, or nothing if it is shut."""
         r = self.ask(f"goto @{x},{y} 1")
@@ -1660,6 +1720,8 @@ class Autopilot:
     def run(self, words):
         name, args = words[0], words[1:]
         try:
+            if self.ask("state").get("category") in ("UILIST", "INVENTORY", "POPUP_WAIT"):  # left open by hand
+                self.close()
             if name == "go":
                 self.go(" ".join(args))
             elif name == "fight":
@@ -1674,7 +1736,7 @@ class Autopilot:
                 self.pass_time(int(args[0]) if args else 60)
             elif name == "seen":
                 self.find_seen(" ".join(args))
-            elif name in ("base", "home", "stash", "needs", "secure", "den", "places", "treat", "bandages", "post"):
+            elif name in ("base", "home", "stash", "needs", "secure", "den", "places", "treat", "bandages", "post", "fill"):
                 getattr(self, name)()
             elif name == "build":
                 self.build(args[0], " ".join(args[1:]))

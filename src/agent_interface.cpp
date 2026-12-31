@@ -1607,14 +1607,24 @@ wait_result use_named( const std::string &how, const std::string &wanted )
     avatar &u = get_avatar();
     std::string why;
     std::optional<item_location> best;
+    // The very name first, then what the thing itself is called, then a container of it:
+    // "water" is not soapy water, and "pistol" not the holster with one in it.
+    int best_rank = 3;
     for( const item_location &loc : items_in_reach( how == "takeoff" ) ) {
         const std::string name = plain_name( *loc );
         if( !lcmatch( name, wanted ) ) {
             continue;
         }
+        const std::string own = loc->type_name();
+        const int rank = ( lcmatch( own, wanted ) && lcmatch( wanted, own ) ) ? 0 : lcmatch( own, wanted ) ? 1 : 2;
+        if( rank >= best_rank ) {
+            continue;
+        }
         bool fits = true;
         if( how == "eat" ) {
-            fits = loc->is_comestible() || loc->is_medical_tool();
+            const ret_val<edible_rating> can = u.can_eat( *loc );
+            fits = loc->is_medical_tool() || ( loc->is_comestible() && can.success() );
+            why = can.success() || !loc->is_comestible() ? why : can.str();
         } else if( how == "wear" ) {
             const ret_val<void> can = u.can_wear( *loc );
             fits = !u.is_worn( *loc ) && can.success();
@@ -1632,7 +1642,7 @@ wait_result use_named( const std::string &how, const std::string &wanted )
         }
         if( fits ) {
             best = loc;
-            break;
+            best_rank = rank;
         }
     }
     if( !best ) {
