@@ -383,6 +383,7 @@ static const zone_type_id zone_type_NO_AUTO_PICKUP( "NO_AUTO_PICKUP" );
 
 #if defined(TILES)
 #include "cata_tiles.h"
+#include "night_light.h"
 #endif // TILES
 
 #if defined(_WIN32)
@@ -7463,6 +7464,13 @@ bool game::disable_robot( const tripoint_bub_ms &p )
 bool game::is_dangerous_tile( const tripoint_bub_ms &dest_loc ) const
 {
     return !get_dangerous_tile( dest_loc, 1 ).empty();
+}
+
+bool is_lit_at_night( const Character &who, const tripoint_bub_ms &p )
+{
+    const map &here = get_map();
+    return is_night( calendar::turn ) && here.is_outside( p ) &&
+           here.ambient_light_at( p ) >= LIGHT_AMBIENT_LIT && who.sees( here, p );
 }
 
 bool game::prompt_dangerous_tile( const tripoint_bub_ms &dest_loc,

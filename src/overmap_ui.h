@@ -179,6 +179,11 @@ struct map_view_state {
 bool map_redraw_needed( const std::string &action, const map_view_state &drawn,
                         const map_view_state &now, bool animated_tiles );
 
+// The way to go on the overmap, on foot or in the vehicle being driven, in reverse order; empty if none is known.
+std::vector<tripoint_abs_omt> get_overmap_path_to( const tripoint_abs_omt &dest, bool driving,
+        bool direct_travel = false,
+        bool through_danger = false );
+
 weather_type_id get_weather_at_point( const tripoint_abs_omt &pos );
 std::tuple<char, nc_color, size_t> get_note_display_info( std::string_view note );
 bool is_generated_omt( const point_abs_omt &omp );

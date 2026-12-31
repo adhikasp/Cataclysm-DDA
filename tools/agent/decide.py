@@ -19,13 +19,15 @@ class Decider:
     def __init__(self, state_dir):
         self.log = state_dir / "decisions.jsonl"
         self.count_file = state_dir / "decider-calls.json"
-        self.model = os.environ.get("CDDA_DECIDER", "perplexity/pplx-decider-v1.3:free")
+        self.models = os.environ.get("CDDA_DECIDER", "perplexity/pplx-decider-v1.3:free,"
+                                     "perplexity/pplx-decider-flash-v1.3:free").split(",")
+        self.busy_until = {}  # a model that is busy rests while the next one is asked
         self.most = int(os.environ.get("CDDA_DECIDER_MAX", "900"))
         self.key = os.environ.get("OPENROUTER_API_KEY")
         self.conn = None
         self.pause_until = 0
         self.trouble = None  # why the model last gave no answer
-        if not self.model.endswith(":free") and os.environ.get("CDDA_DECIDER_PAID") != "1":
+        if not all(m.endswith(":free") for m in self.models) and os.environ.get("CDDA_DECIDER_PAID") != "1":
             self.key = None
 
     def _spend_call(self):
@@ -44,10 +46,17 @@ class Decider:
         """The model's answers, {question: choice}, or None if it cannot be asked."""
         if not self.key or time.monotonic() < self.pause_until:
             return None
+        for model in self.models:
+            if self.key and time.monotonic() >= self.busy_until.get(model, 0):
+                if (answers := self._ask_model(model, text, questions)) is not None:
+                    return answers
+        return None
+
+    def _ask_model(self, model, text, questions):
         if not self._spend_call():
             self.trouble = f"the cap of {self.most} calls a day is reached"
             return None
-        body = json.dumps({"model": self.model, "state": TASK + "\n" + text, "questions": questions})
+        body = json.dumps({"model": model, "state": TASK + "\n" + text, "questions": questions})
         try:
             if self.conn is None:
                 self.conn = http.client.HTTPSConnection("openrouter.ai", timeout=8)
@@ -64,8 +73,8 @@ class Decider:
             self.trouble = f"{reply.status} {data[:200].decode(errors='replace')}"
             if reply.status in (400, 401, 402, 403, 404):
                 self.key = None  # asking again would not help
-            else:  # busy or too many calls: rules for a moment, then the model again
-                self.pause_until = time.monotonic() + 5
+            else:  # busy or too many calls
+                self.busy_until[model] = time.monotonic() + 5
                 self.conn = None
             return None
         self.trouble = None

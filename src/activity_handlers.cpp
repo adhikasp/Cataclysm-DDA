@@ -22,6 +22,7 @@
 #include "iuse.h"
 #include "iuse_actor.h"
 #include "map.h"
+#include "night_light.h"
 #include "overmap_ui.h"
 #include "pathfinding.h"
 #include "player_activity.h"
@@ -427,8 +428,21 @@ void autotravel_activity_actor::do_turn( player_activity &act, Character &who )
         }
         map &here = get_map();
         tripoint_bub_ms centre_sub = here.get_bub( waypoint );
-        const std::vector<tripoint_bub_ms> route_to =
-            here.route( who, pathfinding_target::radius( centre_sub, 2 ) );
+        // By night around the lit ground, if there is a way. The place aimed at can be walled in:
+        // then any other spot of that map tile will do.
+        std::vector<tripoint_bub_ms> route_to;
+        for( const bool in_the_light : { false, true } ) {
+            for( const int radius : { 2, 6, 11 } ) {
+                if( route_to.empty() ) {
+                    route_to = here.route( who.pos_bub(), pathfinding_target::radius( centre_sub, radius ),
+                                           who.get_pathfinding_settings(),
+                    [&]( const tripoint_bub_ms & p ) {
+                        return g->is_dangerous_tile( p ) ||
+                               ( !in_the_light && is_lit_at_night( who, p ) );
+                    } );
+                }
+            }
+        }
         if( !route_to.empty() ) {
             who.set_destination( route_to, player_activity( autotravel_activity_actor() ) );
         } else {

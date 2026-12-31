@@ -48,6 +48,7 @@
 #include "debug.h"
 #include "display.h"
 #include "effect.h"
+#include "fault.h"
 #include "field.h"
 #include "game.h"
 #include "inventory.h"
@@ -65,10 +66,12 @@
 #include "monster.h"
 #include "move_mode.h"
 #include "mtype.h"
+#include "night_light.h"
 #include "omdata.h"
 #include "options.h"
 #include "output.h"
 #include "overmap.h"
+#include "overmap_ui.h"
 #include "overmapbuffer.h"
 #include "pathfinding.h"
 #include "player_activity.h"
@@ -636,6 +639,7 @@ void write_status( JsonOut &json )
     json.member( "time", display::time_string( u ) );
     json.member( "weather", text( display::weather_text_color( u ) ) );
     json.member( "light", get_light_level( u.fine_detail_vision_mod() ).first );
+    json.member( "lit_at_night", is_lit_at_night( u, u.pos_bub() ) );
     json.member( "place", display::current_position_text( u.pos_abs_omt() ) );
     json.member( "outside", get_map().is_outside( u.pos_bub() ) );
     json.member( "pos" );
@@ -738,6 +742,50 @@ std::string name_with_volume( const item &it )
            string_format( "%s [%.2f L]", name, units::to_milliliter<double>( it.volume() ) / 1000 ) : name;
 }
 
+bool knows_tile( const tripoint_bub_ms &p );
+
+// Where the known floor of a building ends in something not yet looked at: a dark corner, the room
+// behind an open door. Nearest first, a few tiles apart. Only from what was seen or is remembered.
+void write_unexplored( JsonOut &json, int radius )
+{
+    map &here = get_map();
+    avatar &u = get_avatar();
+    const auto known_ter = [&]( const tripoint_bub_ms & p ) {
+        return u.sees( here, p ) ? here.ter( p ) :
+               ter_id( ter_str_id( u.get_memorized_tile( here.get_abs( p ) ).get_ter_id() ) );
+    };
+    std::vector<tripoint_bub_ms> found;
+    std::vector<tripoint_bub_ms> points;
+    for( const tripoint_bub_ms &p : here.points_in_radius( u.pos_bub(), radius ) ) {
+        points.push_back( p );
+    }
+    std::stable_sort( points.begin(), points.end(), [&u]( const auto & a, const auto & b ) {
+        return rl_dist( u.pos_bub(), a ) < rl_dist( u.pos_bub(), b );
+    } );
+    json.member( "unexplored" );
+    json.start_array();
+    for( const tripoint_bub_ms &p : points ) {
+        if( found.size() >= 12 ) {
+            break;
+        }
+        if( !knows_tile( p ) || here.is_outside( p ) || known_ter( p )->movecost == 0 ||
+        std::any_of( found.begin(), found.end(), [&p]( const tripoint_bub_ms & f ) {
+        return rl_dist( f, p ) < 3;
+        } ) ) {
+            continue;
+        }
+        const tripoint_range<tripoint_bub_ms> around = here.points_in_radius( p, 1 );
+        if( std::all_of( around.begin(), around.end(), knows_tile ) ) {
+            continue;
+        }
+        found.push_back( p );
+        json.start_object();
+        write_offset( json, p - u.pos_bub() );
+        json.end_object();
+    }
+    json.end_array();
+}
+
 void write_surroundings( JsonOut &json, int radius, const std::string &filter )
 {
     map &here = get_map();
@@ -788,6 +836,19 @@ void write_surroundings( JsonOut &json, int radius, const std::string &filter )
             json.write( n.second > 1 ? string_format( "%d x %s", n.second, n.first ) : n.first );
         }
         json.end_array();
+        // next to it one can go through the pockets of the dead
+        if( rl_dist( u.pos_bub(), p ) <= 1 ) {
+            json.member( "inside" );
+            json.start_array();
+            for( const item_location &it : items_at( p ) ) {
+                if( it->is_corpse() ) {
+                    for( const item *inside : it->all_items_container_top() ) {
+                        json.write( name_with_volume( *inside ) );
+                    }
+                }
+            }
+            json.end_array();
+        }
         json.end_object();
     }
     json.end_array();
@@ -1145,7 +1206,15 @@ wait_result begin_job( running_command cmd, const std::function<void()> &job )
 
 std::string plain_name( const item &it )
 {
-    return remove_color_tags( it.tname() );
+    std::string name = remove_color_tags( it.tname() );
+    const item *const mag = it.is_magazine() ? &it : it.magazine_current();
+    if( it.is_gun() || it.is_magazine() ) {
+        const itype *const ammo = mag ? mag->ammo_data() : it.ammo_data();
+        const int capacity = ammo && ammo->ammo ? ( mag ? *mag : it ).ammo_capacity( ammo->ammo->type ) : 0;
+        name += capacity > 0 ? string_format( " [%d/%d rounds]", it.ammo_remaining(), capacity ) :
+                string_format( " [%d rounds]", it.ammo_remaining() );
+    }
+    return name;
 }
 
 // "2 x rag, backpack (rope, 3 x nail)"
@@ -1203,6 +1272,72 @@ void write_inventory( JsonOut &json )
     json.end_array();
 }
 
+// What the character sheet and the item screens tell about fighting: what hinders, and how good each weapon is.
+void write_gear( JsonOut &json )
+{
+    avatar &u = get_avatar();
+    json.member( "encumbrance" );
+    json.start_object();
+    for( const bodypart_id &bp : u.get_all_body_parts() ) {
+        if( const int amount = u.encumb( bp ) ) {
+            json.member( body_part_name( bp ), amount );
+        }
+    }
+    json.end_object();
+    json.member( "worn" );
+    json.start_array();
+    for( const item_location &worn : u.worn.top_items_loc( u ) ) {
+        json.write( string_format( "%s: encumbrance %d, %.1f kg", plain_name( *worn ),
+                                   worn->get_avg_encumber( u ), units::to_gram<double>( worn->weight() ) / 1000 ) );
+    }
+    json.end_array();
+    std::map<std::string, std::pair<double, std::string>> weapons;
+    const auto rate = [&]( const item & it, const std::string & where ) {
+        const std::map<std::string, double> dps = it.dps( true, false );
+        double best = 0;
+        std::string text;
+        for( const std::pair<const std::string, double> &d : dps ) {
+            best = std::max( best, d.second );
+            text += string_format( "%s %.1f, ", d.first, d.second );
+        }
+        const std::string name = plain_name( it );
+        if( best < 3 || weapons.count( name ) ) {
+            return;
+        }
+        weapons[name] = { best, string_format( "%s (%s): damage per second %s%d moves, %.1f%% of stamina per blow%s",
+                                               name, where, text, it.attack_time( u ),
+                                               -100.0 * u.get_total_melee_stamina_cost( &it ) / u.get_stamina_max(),
+                                               it.reach_range( u ).second > 1 ? ", reaches 2 m" : "" )
+                        };
+    };
+    if( const item_location wielded = u.get_wielded_item() ) {
+        rate( *wielded, "wielded" );
+    }
+    // with what is in the pockets of what is worn
+    u.visit_items( [&rate]( const item_location & it ) {
+        rate( *it, "carried" );
+        return VisitResponse::NEXT;
+    } );
+    for( const tripoint_bub_ms &p : get_map().points_in_radius( u.pos_bub(), PICKUP_RANGE ) ) {
+        if( u.sees( get_map(), p ) || square_dist( p, u.pos_bub() ) <= 1 ) {
+            for( const item_location &loc : items_at( p ) ) {
+                rate( *loc, "nearby" );
+            }
+        }
+    }
+    std::vector<std::pair<double, std::string>> sorted;
+    for( const auto &w : weapons ) {
+        sorted.push_back( w.second );
+    }
+    std::sort( sorted.rbegin(), sorted.rend() );
+    json.member( "weapons" );
+    json.start_array();
+    for( size_t i = 0; i < sorted.size() && i < 15; i++ ) {
+        json.write( sorted[i].second );
+    }
+    json.end_array();
+}
+
 // Cuts "2 " off "2 hammer" and returns 2; 0 without a count. The 3 of "3 L glass jar" is part of the name.
 int leading_count( std::string &name )
 {
@@ -1220,18 +1355,29 @@ wait_result take_items( const std::string &line, const std::vector<std::string> 
 {
     avatar &u = get_avatar();
     size_t at = 1;
-    const tripoint_bub_ms tile = tile_argument( words, at );
-    if( rl_dist( u.pos_bub(), tile ) > 1 || tile.z() != u.posz() ) {
-        reply_error( "too far to reach, goto it first" );
-        return wait_result::idle;
-    }
-    if( !get_map().accessible_items( tile ) ) {
-        reply_error( "the items there cannot be reached" );
-        return wait_result::idle;
+    std::vector<item_location> pile;
+    if( words[1][0] == '@' || words[1].find_first_not_of( "-0123456789" ) == std::string::npos ) {
+        const tripoint_bub_ms tile = tile_argument( words, at );
+        if( rl_dist( u.pos_bub(), tile ) > 1 || tile.z() != u.posz() ) {
+            reply_error( "too far to reach, goto it first" );
+            return wait_result::idle;
+        }
+        if( !get_map().accessible_items( tile ) ) {
+            reply_error( "the items there cannot be reached" );
+            return wait_result::idle;
+        }
+        pile = items_at( tile );
+    } else {
+        // Without a tile: all that can be reached from here.
+        for( const tripoint_bub_ms &p : get_map().points_in_radius( u.pos_bub(), 1 ) ) {
+            if( get_map().accessible_items( p ) ) {
+                const std::vector<item_location> there = items_at( p );
+                pile.insert( pile.end(), there.begin(), there.end() );
+            }
+        }
     }
     std::string text = rest_of_line( line, at );
     const bool all = text.empty() || text == "all";
-    std::vector<item_location> pile = items_at( tile );
     std::vector<item_location> targets;
     std::vector<int> quantities;
     std::string note;
@@ -1363,7 +1509,7 @@ std::vector<std::string> comma_list( const std::string &text )
     return result;
 }
 
-// drop [@X,Y] NAMES, or drop [@X,Y] all [but NAMES]: from the pockets onto the character's own
+// drop [@X,Y] NAMES, or drop [@X,Y] all [but NAMES]: worn things by name, or from the pockets, onto the character's own
 // tile, or onto the one given next to it.
 wait_result drop_items( const std::string &line, const std::vector<std::string> &words )
 {
@@ -1387,6 +1533,14 @@ wait_result drop_items( const std::string &line, const std::vector<std::string> 
     std::list<const item *> dropped;
     for( const item_location &worn : u.worn.top_items_loc( u ) ) {
         item_location outer = worn;
+        // a bag with all that is in it, the quick way to get rid of the load
+        if( !all && std::any_of( names.begin(), names.end(), [&worn]( const std::pair<std::string, int> &n ) {
+        return lcmatch( worn->type_name(), n.first );
+        } ) ) {
+            what.emplace_back( worn, worn->count() );
+            dropped.push_back( &*worn );
+            continue;
+        }
         for( item *it : outer->all_items_container_top() ) {
             const std::string name = plain_name( *it );
             const auto match = std::find_if( names.begin(), names.end(),
@@ -1543,24 +1697,106 @@ wait_result travel( const std::string &line, const std::vector<std::string> &wor
         reply_error( "that part of the map is unknown to you" );
         return wait_result::idle;
     }
-    const std::vector<tripoint_abs_omt> path = overmap_buffer.get_travel_path( from, to,
-            overmap_path_params::for_player() ).points;
+    const bool driving = u.in_vehicle && u.controlling_vehicle;
+    std::vector<tripoint_abs_omt> path = overmap_ui::get_overmap_path_to( to, driving );
+    if( path.empty() && words.back() == "anyway" ) {
+        path = overmap_ui::get_overmap_path_to( to, driving, true, true );
+    }
     if( path.empty() ) {
-        reply_error( "no known way there" );
+        reply_error( "no known way there that keeps clear of the places marked as dangerous; "
+                     "with 'anyway' at the end it may lead through them" );
         return wait_result::idle;
     }
     running_command cmd;
     cmd.name = "travel";
     cmd.target_omt = to;
-    cmd.note = string_format( "to %s, %d map tiles of walking",
+    cmd.note = string_format( "to %s, %d map tiles of %s",
                               overmap_buffer.ter( to )->get_name( overmap_buffer.seen( to ) ),
-                              static_cast<int>( path.size() ) - 1 );
-    return begin_job( std::move( cmd ), [path]() {
+                              static_cast<int>( path.size() ) - 1, driving ? "driving" : "walking" );
+    return begin_job( std::move( cmd ), [path, driving]() {
         avatar &who = get_avatar();
         who.omt_path = path;
+        if( driving ) {
+            who.assign_activity( autodrive_activity_actor() );
+            return;
+        }
         who.reset_move_mode();
         who.assign_activity( autotravel_activity_actor() );
     } );
+}
+
+// The map tiles that travel would pass, from here on.
+void write_route( JsonOut &json, const tripoint_rel_omt &to )
+{
+    const avatar &u = get_avatar();
+    const tripoint_abs_omt from = u.pos_abs_omt();
+    std::vector<tripoint_abs_omt> path = overmap_ui::get_overmap_path_to( from + to,
+                                         u.in_vehicle && u.controlling_vehicle );
+    std::reverse( path.begin(), path.end() );
+    json.member( "route" );
+    json.start_array();
+    for( const tripoint_abs_omt &p : path ) {
+        const tripoint_rel_omt d = p - from;
+        json.start_array();
+        json.write( d.x() );
+        json.write( d.y() );
+        json.end_array();
+    }
+    json.end_array();
+}
+
+// What the examine screen of the vehicle next to the character tells, in short.
+void write_vehicle( JsonOut &json, vehicle &veh )
+{
+    map &here = get_map();
+    std::vector<std::string> engines;
+    std::vector<std::string> fuel;
+    std::vector<std::string> broken;
+    std::set<tripoint_abs_ms> controls;
+    int wheels = 0;
+    for( const vpart_reference &vpr : veh.get_all_parts() ) {
+        const vehicle_part &part = vpr.part();
+        if( part.removed ) {
+            continue;
+        }
+        if( part.is_broken() ) {
+            broken.push_back( remove_color_tags( part.name( false ) ) );
+            continue;
+        }
+        if( part.is_engine() ) {
+            std::string text = remove_color_tags( part.name( false ) );
+            for( const fault_id &f : part.faults() ) {
+                text += ", " + f->name();
+            }
+            engines.push_back( text );
+        } else if( part.is_tank() || part.is_battery() ) {
+            fuel.push_back( remove_color_tags( part.name() ) + ( part.is_battery() ?
+                            string_format( " %d", part.ammo_remaining() ) : std::string() ) +
+                            ( part.is_leaking() ? ", leaking" : "" ) );
+        } else if( part.is_wheel() ) {
+            wheels++;
+        }
+        if( vpr.info().has_flag( "CONTROLS" ) ) {
+            controls.insert( vpr.pos_abs() );
+        }
+    }
+    json.member( "vehicle", veh.name );
+    json.member( "engines", engines );
+    json.member( "fuel", fuel );
+    json.member( "wheels", wheels );
+    json.member( "enough_wheels", veh.sufficient_wheel_config() );
+    json.member( "broken", broken );
+    json.member( "safe_speed", veh.safe_velocity( here ) / 100 );
+    json.member( "locked", veh.is_locked );
+    json.member( "controls" );
+    json.start_array();
+    for( const tripoint_abs_ms &p : controls ) {
+        json.start_array();
+        json.write( p.x() );
+        json.write( p.y() );
+        json.end_array();
+    }
+    json.end_array();
 }
 
 std::string missing_for( const recipe &r )
@@ -1813,6 +2049,7 @@ wait_result start_command( const std::string &line )
                                         words[1].find_first_not_of( "0123456789" ) == std::string::npos;
                 write_surroundings( json, has_radius ? number( 1, 25 ) : 25,
                                     rest_of_line( line, has_radius ? 2 : 1 ) );
+                write_unexplored( json, has_radius ? number( 1, 25 ) : 25 );
             } else {
                 write_overmap( json, number( 1, 15 ) );
             }
@@ -1826,6 +2063,42 @@ wait_result start_command( const std::string &line )
         } else {
             reply_error( "the game could not be saved" );
         }
+    } else if( ( name == "route" && words.size() >= 3 ) || ( name == "unmark" && words.size() >= 3 ) ||
+               ( name == "mark" && words.size() >= 5 ) ) {
+        if( !in_game() ) {
+            reply_error( "no game is running yet" );
+            return wait_result::idle;
+        }
+        const tripoint_rel_omt to( std::stoi( words[1] ), std::stoi( words[2] ), 0 );
+        const tripoint_abs_omt there = get_avatar().pos_abs_omt() + to;
+        if( name == "mark" ) {
+            // the same as a note with a danger radius made on the map screen; travel keeps out of it
+            const int radius = std::stoi( words[3] );
+            overmap_buffer.add_note( there, rest_of_line( line, 4 ) );
+            overmap_buffer.mark_note_dangerous( there, radius, true );
+        } else if( name == "unmark" ) {
+            overmap_buffer.delete_note( there );
+        }
+        reply( [&]( JsonOut & json ) {
+            if( name == "route" ) {
+                write_route( json, to );
+            }
+        } );
+    } else if( name == "car" && words.size() >= 2 ) {
+        if( !in_game() ) {
+            reply_error( "no game is running yet" );
+            return wait_result::idle;
+        }
+        size_t at = 1;
+        const tripoint_bub_ms tile = tile_argument( words, at );
+        const optional_vpart_position vp = get_map().veh_at( tile );
+        if( !vp || rl_dist( tile, get_avatar().pos_bub() ) > 1 ) {
+            reply_error( "no vehicle there next to you" );
+            return wait_result::idle;
+        }
+        reply( [&vp]( JsonOut & json ) {
+            write_vehicle( json, vp->vehicle() );
+        } );
     } else if( name == "messages" ) {
         reply( [&number]( JsonOut & json ) {
             write_messages( json, number( 1, 30 ) );
@@ -1958,8 +2231,8 @@ wait_result start_command( const std::string &line )
             // Out of sight but remembered: go there by the tiles that are known.
             const std::vector<tripoint_bub_ms> known = get_map().route( u.pos_bub(),
             pathfinding_target{ target, number( at, 0 ) }, u.get_pathfinding_settings(),
-            []( const tripoint_bub_ms & p ) {
-                return g->is_dangerous_tile( p ) || !knows_tile( p );
+            [&u]( const tripoint_bub_ms & p ) {
+                return g->is_dangerous_tile( p ) || !knows_tile( p ) || is_lit_at_night( u, p );
             } );
             if( known.empty() ) {
                 why = "no way there that you know of";
@@ -1990,7 +2263,7 @@ wait_result start_command( const std::string &line )
         if( !route->empty() ) {
             u.set_destination( *route );
         }
-    } else if( name == "inv" || name == "recipes" || ( name == "info" && words.size() >= 2 ) ) {
+    } else if( name == "inv" || name == "gear" || name == "recipes" || ( name == "info" && words.size() >= 2 ) ) {
         if( !in_game() ) {
             reply_error( "no game is running yet" );
         } else if( name == "info" ) {
@@ -1999,6 +2272,8 @@ wait_result start_command( const std::string &line )
             reply( [&]( JsonOut & json ) {
                 if( name == "inv" ) {
                     write_inventory( json );
+                } else if( name == "gear" ) {
+                    write_gear( json );
                 } else {
                     write_recipes( json, rest_of_line( line, 1 ) );
                 }

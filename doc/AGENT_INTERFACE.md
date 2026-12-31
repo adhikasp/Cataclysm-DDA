@@ -20,7 +20,7 @@ tools/agent/cdda-agent stop         # kills the process, does NOT save
 ```
 
 Saves, settings and the log are in `~/.local/share/cdda-agent` (or
-`$CDDA_AGENT_DIR`). To save, use `act quicksave`. The newest
+`$CDDA_AGENT_DIR`). To save, use `save`. The newest
 `cataclysm-tiles` in the source folder or in `BUILD/src` is used, or the one given
 with `--bin PATH`.
 
@@ -34,6 +34,7 @@ or is cut short. `--json` prints the raw replies.
 | `state` | Date, health, wounds, needs, visible creatures, map around you, new messages |
 | `look [RADIUS] [TEXT]` | Visible items, furniture, doors, stairs and vehicles with offsets, or only those with TEXT in their name. Fire, smoke and the like come first, as DANGER |
 | `inv` | What you carry, bag by bag |
+| `gear` | What is worn, with its encumbrance and weight, and every weapon in reach with the damage per second the game shows for it |
 | `info ITEM` | The game's description of an item on you or next to you |
 | `overmap [RADIUS]` | The known world map around you, with the nearest place of each kind |
 | `messages [N]` | The message log |
@@ -41,10 +42,13 @@ or is cut short. `--json` prints the raw replies.
 | `actions` | Every action the current screen accepts, with its key and name |
 | `act ID [COUNT]` | Do an action by its ID, for example `act RIGHT 5`, `act pickup`, `act QUIT` |
 | `goto TILE [NEAR] [STEPS]` | Walk to a tile by a safe route, or to within NEAR tiles of it, at most STEPS |
-| `travel DX DY\|NAME` | Walk on the overmap, in map tiles of 24x24, or to the nearest place of that name |
-| `take TILE all\|NAMES` | Pick up there, NAMES separated by commas; `goto` it first if it is far |
+| `travel DX DY\|NAME [anyway]` | Walk on the overmap, in map tiles of 24x24, or to the nearest place of that name; drive there if you are at the wheel. It goes around places marked as dangerous unless told `anyway` |
+| `route DX DY` | The way `travel` would take, without going |
+| `mark DX DY RADIUS NOTE`, `unmark DX DY` | Put a note on a map tile and mark that many tiles around it as dangerous; remove it |
+| `car TILE` | What is known of the vehicle there: parts, fuel, what is broken |
+| `take [TILE] all\|NAMES` | Pick up there, or from your own tile and those around it; NAMES separated by commas. `goto` it first if it is far |
 | `haul [NAMES]` | Drag things along the ground that fit no bag, such as planks |
-| `drop [@X,Y] NAMES`, `drop [@X,Y] all [but NAMES]` | On your tile or one next to you. A number in front is an amount: `drop 2 nail` |
+| `drop [@X,Y] NAMES`, `drop [@X,Y] all [but NAMES]` | On your tile or one next to you. A number in front is an amount: `drop 2 nail`. Worn things too |
 | `eat`, `use`, `wear`, `takeoff`, `wield`, `read` + NAME | With an item on you or in reach |
 | `recipes [TEXT]` | What can be made here and now, and what is missing for the rest |
 | `make [N] NAME` | Craft it |
@@ -70,6 +74,11 @@ Good to know when playing:
 - Popups and questions take actions too: `act YES`, `act NO`. Beware of `act
   IGNORE`: it silences that kind of warning until the activity ends, so a sleeper
   no longer wakes up for attacks.
+- Next to a corpse, `look` also shows what the dead carried. Worth a glance: some
+  have a gun.
+- `goto` and `travel` keep out of lit ground at night where another way exists:
+  most of the dead see 40 tiles by day but 3 in the dark. `state` says when you
+  stand in the light. A flashlight left on behind a window has the same effect.
 - Crafting and building use what lies up to 6 tiles away.
 - A loose liquid: `act examine` and its direction, `pick Pour into a container`,
   then `act CONFIRM`.
@@ -95,13 +104,16 @@ lines. You set the goals, it does the steps:
 | `places`, `trip [TIMES]` | Which known places are worth going to, and how risky; pick one, save, loot it, come home |
 | `go NAME\|DX DY\|@X,Y`, `home` | Travel, dealing with what comes up |
 | `search [RADIUS] [TEXT]`, `seen TEXT` | Take what is worth having; where something was noticed |
-| `fight [RADIUS]`, `pulp [RADIUS]` | Until nothing hostile is near; make corpses stay dead |
+| `fight [RADIUS]`, `pulp [RADIUS]` | Until nothing hostile is near, then search the fallen; make corpses stay dead |
 | `hunt DX DY`, `post` | Draw enemies from that side to a doorway and fight them there, one at a time; make this tile that doorway |
+| `campaign HOURS` | One hunt after another around the house, with rest in between |
 | `treat`, `bandages`, `recover NAME` | Stop bleeding and bandage; make bandages; fetch a lost weapon |
 | `base`, `den` | Make this tile the store, or the place to rest and sleep |
 | `stash`, `needs` | Drop the loot at the store; eat, drink and take painkillers, from there too |
-| `rest [MINUTES]`, `sleep` | Behind shut doors, getting up for whatever attacks |
+| `rest [MINUTES]`, `sleep`, `wait MINUTES` | Behind shut doors, getting up for whatever attacks |
+| `read NAME` | Read a book, chapter after chapter: for a skill, or for the mood |
 | `secure`, `board [RADIUS]` | Shut the doors; nail planks, from within reach, over the windows |
+| `push @X,Y @X,Y` | Drag furniture from one tile to another, to block a gap with a rack |
 | `smash @X,Y` | Break furniture for planks and nails |
 | `make [N] NAME`, `build @X,Y NAME`, `haul @X,Y @X,Y NAMES` | As above, taken up again after each fight |
 
@@ -109,18 +121,20 @@ Code does the walking and the chores. In a fight every move is a choice between
 those that are possible right now (strike, wait, approach, walk away, run, go
 home, take up a weapon), made by a small decision model through OpenRouter if
 `OPENROUTER_API_KEY` is set, and by a plain rule if not or if it does not answer.
-Only a free model is used unless `CDDA_DECIDER_PAID=1`; `CDDA_DECIDER_MAX` caps
+Only free models are used, a second one when the first is busy, unless `CDDA_DECIDER_PAID=1`; `CDDA_DECIDER_MAX` caps
 the calls per day. `decisions.jsonl` in the state directory has every choice, what
 the rule would have done, and why the model gave no answer, if so.
 
 A skill turns back when the survivor is badly hurt, in strong pain, unarmed or
-bleeding, or when the enemies ahead are more than 2.5 times as strong. It cannot
-treat bleeding.
+bleeding, or when the enemies ahead are more than 1.2 times as strong. Before a
+fight it takes up the weapon that suits the enemy: a blade is quick and cheap in
+breath but does nothing to armour, there a heavy bar is better.
 
 What helped, in the order to do it: a house with a windowless room next to the
 kitchen; smash its furniture and board every window on the first day (minutes of
 play, planks and nails come from the furniture); trips to quiet places by
-the overmap; back home before health or breath is low. Keep fires 6 tiles from
+the overmap; back home before health or breath is low. Sleep by day and travel at night. Wear
+little that hinders: breath and encumbrance decide most fights. Keep fires 6 tiles from
 anything made of wood. Try a new dish with one portion. Copy the save folder before
 every trip that could go wrong.
 

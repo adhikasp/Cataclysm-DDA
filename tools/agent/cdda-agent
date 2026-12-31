@@ -196,6 +196,8 @@ def show(r, seen=None):
         add("highlighted: " + re.sub(" {3,}", "  ", " | ".join(marked)))
     for i in r.get("items", []):
         add(f"item {where(i)} on {i['on']}: " + ", ".join(i["names"]))
+        if i.get("inside"):
+            add("  on the dead there: " + ", ".join(i["inside"]))
     for i in r.get("features", []):
         add(f"feature {where(i)} {i['name']}")
     if "overmap" in r:
@@ -204,6 +206,10 @@ def show(r, seen=None):
     if "inventory" in r:
         add("carrying " + r["weight"])
         out.extend("  " + i for i in r["inventory"])
+    if "weapons" in r:
+        add("encumbrance (0 is free, over 20 hinders a lot): " + ", ".join(f"{k} {v}" for k, v in r["encumbrance"].items()))
+        out.extend("  " + i for i in r["worn"])
+        out.extend(["weapons, best first:"] + ["  " + i for i in r["weapons"]])
     if "can_make" in r:
         add("can make: " + ", ".join(f"{k} ({v})" for k, v in r["can_make"].items()))
         out.extend(f"  not {k}: {v}" for k, v in list(r["cannot_make"].items())[:12])
