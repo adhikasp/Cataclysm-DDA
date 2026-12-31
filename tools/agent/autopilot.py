@@ -1554,6 +1554,8 @@ class Autopilot:
                     self.to_den()
                 self.pass_time(120)
                 continue
+            if self.food_left() < 20 and not self.dark(s) and self.fetch_food(clock):
+                continue
             if self.food_left() < 12 and not self.dark(s) and self.forage_trip(clock):
                 self.keep_save()
                 continue
@@ -1562,6 +1564,33 @@ class Autopilot:
                 return
             self.trip()
             self.keep_save()
+
+    def thin_out(self):
+        """By day: lure the nearest of what is known to roam within four map tiles to the door of the house.
+        What blocks every way out is beaten there one by one, never where it was met."""
+        home = [p // 24 for p in self.base_tile()[:2]]
+        now, bad = self.hours(self.state()), {}
+        for h in self.trips["hazards"]:
+            bad[h[0], h[1]] = bad.get((h[0], h[1]), 0) + self.left(h, now)
+        near = sorted((max(abs(x - home[0]), abs(y - home[1])), -n, x, y) for (x, y), n in bad.items() if n >= 2)
+        for dist, n, x, y in near:
+            if not 1 <= dist <= 4 or any(max(abs(x - cx), abs(y - cy)) < 1 and now - when < 48
+                                         for cx, cy, when in self.trips.get("lured", [])):
+                continue
+            self.say(f"--- {self.state()['time']}: luring what roams at ({x - home[0]:+d},{y - home[1]:+d}), danger {-n:.0f}")
+            self.trips.setdefault("lured", []).append([x, y, round(now)])
+            self.keep_save()
+            try:
+                self.hunt(f"{(x - home[0]) * 24} {(y - home[1]) * 24}", 1)
+            except Died:
+                raise
+            except Stop as why:
+                self.say(f"cut short: {why}")
+            self.home()
+            self.treat()
+            self.pulp(12)
+            return True
+        return False
 
     def next_hunt(self, clock):
         """Hunt toward the best place that is not quiet yet."""
@@ -2184,6 +2213,54 @@ class Autopilot:
             return True
         return False
 
+    EATABLE = re.compile("|".join(map(re.escape, FOOD)) + r"|tortilla|potato|flour|\bclam|rice\b|pasta|macaroni|spaghetti", re.I)
+
+    def fetch_food(self, clock="now"):
+        """Bring home food that was seen somewhere and left there: nearest first, with quiet ways only.
+        @return whether he went."""
+        base, now = self.base_tile(), self.hours(self.state())
+        been = self.trips.setdefault("fetched", {})
+        spots = {}
+        for at, names in self.seen.items():
+            x, y, z = map(int, at.split(","))
+            good = [n for n in names if self.EATABLE.search(re.sub(r"^.*> ", "", n)) and
+                    not re.search(r"rotten|poor fit|filthy|board|pills|empty|\+\+|\|", n)]
+            far = max(abs(x - base[0]), abs(y - base[1]))
+            if good and z == base[2] and 8 < far < 150 and now - been.get(f"{x // 24},{y // 24}", -999) > 72:
+                spots.setdefault((x // 24, y // 24), []).append((x, y, good))
+        home = [p // 24 for p in self.state()["pos"][:2]]  # ways are counted from where he stands
+        for (mx, my), lots in sorted(spots.items(), key=lambda a: max(abs(a[0][0] - home[0]), abs(a[0][1] - home[1]))):
+            dx, dy = mx - home[0], my - home[1]
+            route = self.do(f"route {dx} {dy}").get("route", [])
+            if (dx or dy) and (not route or self.met(home, route, now) / 9 > 1.5):
+                self.say(f"food at ({dx:+d},{dy:+d}), but no quiet way there")
+                continue
+            self.say(f"--- {clock}: fetching food from ({dx:+d},{dy:+d}): " + "; ".join(n for _, _, g in lots for n in g)[:120])
+            been[f"{mx},{my}"] = now
+            self.trips_file.write_text(json.dumps(self.trips))
+            self.keep_save()
+            try:
+                self.activity("wear gym bag")
+                if dx or dy:
+                    self.go(f"{dx} {dy}")
+                for x, y, good in lots:
+                    if not self.do(f"goto @{x},{y} 1")["ok"]:  # next to it: a rack or a table is not stood on
+                        self.go(f"@{x},{y}")
+                        self.do(f"goto @{x},{y} 1")
+                    names = [re.split(r" [(\[]", re.sub(r"^\d+ x |⁺", "", n.split(" > ")[0]))[0].strip() for n in good]
+                    r = self.do(f"take @{x},{y} " + ", ".join(names))
+                    self.say("; ".join(m for m in r.get("messages", []) if "pick up" in m)[:200] or f"nothing taken at @{x},{y}")
+                    self.seen.pop(f"{x},{y},{base[2]}", None)
+            except Died:
+                raise
+            except Stop as why:
+                self.say(f"cut short: {why}")
+            self.home()
+            self.stash()
+            self.note_items(self.do("look 4"))
+            return True
+        return False
+
     def pick_plant(self, at):
         """Harvest the plant on that tile, next to us, and take what it gave."""
         x, y = self.state()["pos"][:2]
@@ -2696,7 +2773,8 @@ class Autopilot:
                         not self.unfit(s) and self.trips.get("siege", [""])[0] != day + str(int(self.clock(s)) // 4) and \
                         "storm" not in str(s.get("weather")).lower() and self.carried_bandages():
                     self.trips["siege"] = [day + str(int(self.clock(s)) // 4)]
-                    self.siege()
+                    if not self.thin_out():
+                        self.siege()
                     continue
                 self.to_den()
                 self.pass_time(60)
@@ -2851,6 +2929,8 @@ class Autopilot:
                 self.haul(args[0], args[1], " ".join(args[2:]))
             elif name == "forage":
                 self.forage(" ".join(args[:2]), float(args[2]) if len(args) > 2 else 3)
+            elif name == "fetch":
+                self.fetch_food()
             elif name == "hunt":
                 self.hunt(" ".join(args[:2]))
             elif name == "campaign":
