@@ -13,6 +13,7 @@
 #include "action.h"
 #include "activity_actor_definitions.h"
 #include "advanced_inv.h"
+#include "agent_interface.h"
 #include "auto_note.h"
 #include "auto_pickup.h"
 #include "avatar.h"
@@ -3360,7 +3361,7 @@ bool game::handle_action()
                     return false;
                 }
             }
-        } else if( act != ACTION_TIMEOUT ) {
+        } else if( act != ACTION_TIMEOUT && !agent::starts_walk() ) {
             // act has not been set for an auto-move, so clearing possible
             // auto-move destinations. Since initializing an auto-move with
             // the mouse may span across multiple actions, we do not clear the

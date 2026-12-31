@@ -1,6 +1,7 @@
 #include "cursesdef.h" // IWYU pragma: associated
 #include "sdltiles.h" // IWYU pragma: associated
 
+#include "agent_interface.h"
 #include "cata_shader.h"
 #include "cuboid_rectangle.h"
 #include "point.h"
@@ -4088,6 +4089,7 @@ bool renderer_recovery_test_support::draw_test_minimap_window( const catacurses:
 
 void cata_cursesport::curses_drawwindow( const catacurses::window &w )
 {
+    agent::record_window( w );
     display_buffer_draw_scope draw_scope;
     if( !draw_scope.should_draw() ) {
         // Leave last_render_epoch stale so the next foreground draw replays this
@@ -7135,6 +7137,80 @@ static int input_wait_ms( const std::optional<uint32_t> &input_ms )
 }
 #endif
 
+#if !defined(__ANDROID__)
+// Queues the SDL events a real key press would produce. The agent interface
+// calls this for one key per input wait, since CheckMessages() keeps only the
+// last key it finds.
+static bool push_agent_key( const std::string &name )
+{
+    static const std::map<std::string, SDL_Keycode> named_keys = {
+        { "ENTER", SDLK_RETURN }, { "ESC", SDLK_ESCAPE }, { "ESCAPE", SDLK_ESCAPE }, { "TAB", SDLK_TAB },
+        { "BACKSPACE", SDLK_BACKSPACE }, { "SPACE", SDLK_SPACE }, { "DELETE", SDLK_DELETE },
+        { "UP", SDLK_UP }, { "DOWN", SDLK_DOWN }, { "LEFT", SDLK_LEFT }, { "RIGHT", SDLK_RIGHT },
+        { "HOME", SDLK_HOME }, { "END", SDLK_END }, { "PAGE_UP", SDLK_PAGEUP },
+        { "PAGE_DOWN", SDLK_PAGEDOWN }, { "F1", SDLK_F1 }, { "F2", SDLK_F2 }, { "F3", SDLK_F3 },
+        { "F4", SDLK_F4 }, { "F5", SDLK_F5 }, { "F6", SDLK_F6 }, { "F7", SDLK_F7 },
+        { "F8", SDLK_F8 }, { "F9", SDLK_F9 }, { "F10", SDLK_F10 }, { "F11", SDLK_F11 },
+        { "F12", SDLK_F12 }
+    };
+    // SDL keeps only the pointer.
+    static std::string text;
+    std::string key = name;
+    SDL_Keymod mod = SDL_KMOD_NONE;
+    for( bool found = true; found; ) {
+        found = false;
+        for( const auto &[prefix, flag] : {
+                 std::pair<std::string, SDL_Keymod>( "CTRL+", SDL_KMOD_LCTRL ),
+                 std::pair<std::string, SDL_Keymod>( "SHIFT+", SDL_KMOD_LSHIFT ),
+                 std::pair<std::string, SDL_Keymod>( "ALT+", SDL_KMOD_LALT )
+             } ) {
+            if( key.size() > prefix.size() && key.compare( 0, prefix.size(), prefix ) == 0 ) {
+                key.erase( 0, prefix.size() );
+                mod = static_cast<SDL_Keymod>( mod | flag );
+                found = true;
+            }
+        }
+    }
+    const SDL_WindowID window_id = SDL_GetWindowID( ::window.get() );
+    const auto push_press = [&]( SDL_Keycode code ) {
+        SDL_Event ev{};
+        ev.type = SDL_EVENT_KEY_DOWN;
+        ev.key.windowID = window_id;
+        ev.key.key = code;
+        ev.key.mod = mod;
+        ev.key.scancode = SDL_GetScancodeFromKey( code, nullptr );
+        ev.key.down = true;
+        bool ok = SDL_PushEvent( &ev );
+        ev.type = SDL_EVENT_KEY_UP;
+        ev.key.down = false;
+        ok = SDL_PushEvent( &ev ) && ok;
+        return ok;
+    };
+    const bool typing = IsTextInputActive( ::window.get() );
+    const auto named = named_keys.find( key );
+    if( named != named_keys.end() && !( typing && key == "SPACE" ) ) {
+        return push_press( named->second );
+    }
+    text = key == "SPACE" ? " " : key;
+    if( utf8_width( text ) != 1 ) {
+        return false;
+    }
+    if( typing && ( mod & ~SDL_KMOD_SHIFT ) == 0 ) {
+        SDL_Event ev{};
+        ev.type = SDL_EVENT_TEXT_INPUT;
+        ev.text.windowID = window_id;
+        ev.text.text = text.c_str();
+        return SDL_PushEvent( &ev );
+    }
+    SDL_Keycode code = UTF8_getch( text );
+    if( code >= 'A' && code <= 'Z' ) {
+        code += 'a' - 'A';
+        mod = static_cast<SDL_Keymod>( mod | SDL_KMOD_LSHIFT );
+    }
+    return push_press( code );
+}
+#endif
+
 input_event input_manager::get_input_event( const keyboard_mode preferred_keyboard_mode )
 {
     if( test_mode ) {
@@ -7149,6 +7225,10 @@ input_event input_manager::get_input_event( const keyboard_mode preferred_keyboa
     drain_renderer_recovery();
 
 #if !defined(__ANDROID__) && !(defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE == 1)
+    if( agent::enabled() ) {
+        // A hidden window never gets the focus, but its keys come from the agent.
+        window_focus = true;
+    }
     if( actual_keyboard_mode( preferred_keyboard_mode ) == keyboard_mode::keychar ) {
         focus_aware_start_text_input();
     } else {
@@ -7157,6 +7237,12 @@ input_event input_manager::get_input_event( const keyboard_mode preferred_keyboa
 #else
     // TODO: support keycode mode if hardware keyboard is connected?
     ( void ) preferred_keyboard_mode;
+#endif
+
+#if !defined(__ANDROID__)
+    if( agent::enabled() && !agent::push_key ) {
+        agent::push_key = push_agent_key;
+    }
 #endif
 
     previously_pressed_key = 0;
@@ -7205,7 +7291,20 @@ input_event input_manager::get_input_event( const keyboard_mode preferred_keyboa
         CheckMessages();
     }
 #else
-    if( inputdelay < 0 ) {
+    if( agent::enabled() && inputdelay != 0 ) {
+        const uint32_t starttime = GetTicks();
+        CheckMessages();
+        while( last_input.type == input_event_t::error ) {
+            const agent::wait_result waited = agent::wait_for_command( inputdelay );
+            if( waited == agent::wait_result::timeout ||
+                ( waited == agent::wait_result::idle && inputdelay > 0 &&
+                  ms_until_elapsed_reaches( starttime, GetTicks(), inputdelay ) == 0 ) ) {
+                last_input.type = input_event_t::timeout;
+                break;
+            }
+            CheckMessages();
+        }
+    } else if( inputdelay < 0 ) {
         CheckMessages();
         while( last_input.type == input_event_t::error ) {
             WaitForEvent( input_wait_ms( std::nullopt ) );
@@ -7543,7 +7642,7 @@ bool save_screenshot( const std::string &file_path )
     }
 
     // Save screenshot as PNG file
-    if( printErrorIf( IMG_SavePNG( surface.get(), file_path.c_str() ) != 0,
+    if( printErrorIf( !IMG_SavePNG( surface.get(), file_path.c_str() ),
                       std::string( "save_screenshot: cannot save screenshot file: " + file_path ).c_str() ) ) {
         return false;
     }

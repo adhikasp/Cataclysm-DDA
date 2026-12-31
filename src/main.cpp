@@ -31,6 +31,7 @@
 
 #include <flatbuffers/util.h>
 
+#include "agent_interface.h"
 #include "cached_options.h"
 #include "cata_allocator.h"
 #include "cata_path.h"
@@ -441,6 +442,16 @@ cli_opts parse_commandline( int argc, const char **argv )
     // The following arguments are dependent on one or more of the previous flags and are run
     // in a second pass.
     const std::vector<arg_handler> second_pass_arguments = {{
+            {
+                "--agent-socket", "<path>",
+                "Lets a program play the game through a unix socket, see doc/AGENT_INTERFACE.md",
+                {},
+                1,
+                []( int, const char **params ) -> int {
+                    agent::init( params[0] );
+                    return 1;
+                }
+            },
             {
                 "--worldmenu", {},
                 "Enables the world menu in the map-sharing code",

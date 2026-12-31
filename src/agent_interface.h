@@ -1,0 +1,94 @@
+#pragma once
+#ifndef CATA_SRC_AGENT_INTERFACE_H
+#define CATA_SRC_AGENT_INTERFACE_H
+
+#include <string>
+#include <vector>
+
+class input_context;
+class uilist;
+
+namespace catacurses
+{
+class window;
+} // namespace catacurses
+
+/**
+ * Lets another program (an AI agent, a script) play the game over a unix socket.
+ *
+ * Everything runs on the main thread: whenever the game would wait for the
+ * keyboard it waits for a command here instead, so a reply always describes a
+ * game that is standing still. One text line in, one JSON line out.
+ * The protocol is documented in doc/AGENT_INTERFACE.md.
+ */
+namespace agent
+{
+
+/** Start listening on @p socket_path. Call once, before the first input wait. */
+void init( const std::string &socket_path );
+bool enabled();
+/** Whether the action just given is the first step of a walk whose route must be kept. */
+bool starts_walk();
+
+enum class wait_result : int {
+    /** Nothing to hand over yet; pump window events and call again. */
+    idle,
+    /** Return a timeout from the input wait, so animations and menus advance. */
+    timeout,
+    /** Keys were queued as window events. */
+    keys,
+};
+
+/**
+ * Called by the input wait while it has no input.
+ * @param inputdelay the wait's timeout in ms, negative when it blocks.
+ */
+wait_result wait_for_command( int inputdelay );
+
+/** What the game is reading input for right now. */
+struct reading_context {
+    input_context *ctxt;
+    const std::string *category;
+    const std::vector<std::string> *actions;
+};
+
+/** Tells the interface which context is reading input, for the scope's lifetime. */
+class context_scope
+{
+    public:
+        context_scope( input_context &ctxt, const std::string &category,
+                       const std::vector<std::string> &actions );
+        ~context_scope();
+        context_scope( const context_scope & ) = delete;
+        context_scope &operator=( const context_scope & ) = delete;
+    private:
+        const reading_context *previous;
+        reading_context current;
+};
+
+/** Same for the list menu being shown. */
+class menu_scope
+{
+    public:
+        explicit menu_scope( uilist &menu );
+        ~menu_scope();
+        menu_scope( const menu_scope & ) = delete;
+        menu_scope &operator=( const menu_scope & ) = delete;
+    private:
+        uilist *previous;
+};
+
+/** An action the agent asked for by name, or nullptr. Cleared by the call. */
+const std::string *take_action();
+/** Whether the last input was such an action, so that no key event goes with it. */
+bool action_given();
+
+/** Remember the text of a curses window that was just drawn. */
+void record_window( const catacurses::window &w );
+
+/** Set by the SDL front end: queue one key press as real window events. */
+extern bool ( *push_key )( const std::string &name );
+
+} // namespace agent
+
+#endif // CATA_SRC_AGENT_INTERFACE_H

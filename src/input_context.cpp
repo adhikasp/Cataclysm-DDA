@@ -15,6 +15,7 @@
 #include <utility>
 
 #include "action.h"
+#include "agent_interface.h"
 #include "cata_imgui.h"
 #include "cata_utility.h"
 #include "catacharset.h"
@@ -485,7 +486,21 @@ const std::string &input_context::handle_input( const int timeout )
     const std::string *result = &CATA_ERROR;
     while( true ) {
 
-        next_action = inp_mngr.get_input_event( preferred_keyboard_mode );
+        {
+            const agent::context_scope reading( *this, category, registered_actions );
+            next_action = inp_mngr.get_input_event( preferred_keyboard_mode );
+        }
+        if( const std::string *const asked_for = agent::take_action() ) {
+            result = asked_for;
+            // Some callers look at the key again, but in a list it could be an entry's hotkey.
+            if( category != "UILIST" ) {
+                const std::vector<input_event> keys = keys_bound_to( *asked_for );
+                if( !keys.empty() ) {
+                    next_action = keys.front();
+                }
+            }
+            break;
+        }
         if( next_action.type == input_event_t::timeout ) {
             result = &TIMEOUT;
             break;

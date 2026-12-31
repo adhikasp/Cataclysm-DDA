@@ -1,0 +1,242 @@
+#!/usr/bin/env python3
+"""Play Cataclysm: DDA from a shell, see doc/AGENT_INTERFACE.md.
+
+  cdda-agent start [--bin PATH] [-- GAME ARGS]   start the game, hidden
+  cdda-agent stop                                            end the process, unsaved
+  cdda-agent [--json] COMMAND [ARGS]                         one command
+  cdda-agent [--json] -                                      commands from stdin, one per line
+
+The state directory is $CDDA_AGENT_DIR, or ~/.local/share/cdda-agent.
+"""
+import json
+import os
+import re
+import signal
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+STATE = Path(os.environ.get("CDDA_AGENT_DIR", Path.home() / ".local/share/cdda-agent"))
+LEGEND = ("@ you  A-Z creature  # wall  + door  ' open door  \" window  < > stairs  T tree  "
+          "! items  f/F furniture (F blocks)  v/V vehicle  ^ danger  ~ - water  ` remembered")
+
+
+def sock_path():
+    return STATE / "agent.sock"
+
+
+def alive():
+    try:
+        pid = int((STATE / "pid").read_text())
+        if "cataclysm" in Path(f"/proc/{pid}/cmdline").read_bytes().decode(errors="replace"):
+            return pid
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def ask(lines, timeout=300):
+    with socket.socket(socket.AF_UNIX) as s:
+        s.settimeout(timeout)
+        s.connect(str(sock_path()))
+        f = s.makefile("rw", encoding="utf-8", errors="replace")
+        for line in lines:
+            f.write(line + "\n")
+            f.flush()
+            answer = f.readline()
+            if not answer:
+                sys.exit("the game closed the connection")
+            yield json.loads(answer)
+
+
+def start(args):
+    if alive():
+        sys.exit("already running")
+    # the Makefile and debug CMake builds put the game in the root, release CMake builds in BUILD/src
+    built = [ROOT / "cataclysm-tiles", *ROOT.glob("*/src/cataclysm-tiles")]
+    built = [b for b in built if b.is_file()]
+    binary = max(built, key=lambda b: b.stat().st_mtime) if built else None
+    game_args = []
+    while args:
+        a = args.pop(0)
+        if a == "--bin":
+            binary = Path(args.pop(0)).resolve()
+        elif a == "--":
+            game_args, args = args, []
+        else:
+            sys.exit(f"unknown option {a}")
+    if not binary:
+        sys.exit("no cataclysm-tiles found, build it or pass --bin PATH")
+    STATE.mkdir(parents=True, exist_ok=True)
+    sock_path().unlink(missing_ok=True)
+    env = dict(os.environ, SDL_VIDEODRIVER="offscreen", SDL_AUDIODRIVER="dummy",
+               SDL_RENDER_DRIVER="software")
+    with open(STATE / "game.log", "w") as log:
+        p = subprocess.Popen(
+            [binary, "--userdir", f"{STATE}/user/", "--agent-socket", str(sock_path()), *game_args],
+            cwd=ROOT, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+            start_new_session=True)
+    (STATE / "pid").write_text(str(p.pid))
+    for _ in range(600):
+        if p.poll() is not None:
+            sys.exit(f"the game ended with code {p.returncode}, see {STATE}/game.log")
+        if sock_path().exists():
+            print(f"running hidden, pid {p.pid}")
+            return
+        time.sleep(0.1)
+    sys.exit("the game did not open its socket")
+
+
+def stop():
+    pid = alive()
+    if pid:
+        os.kill(pid, signal.SIGKILL)
+    print("stopped" if pid else "not running")
+
+
+def where(o):
+    z = {1: " above", -1: " below"}.get(o.get("dz", 0), "")
+    return f"({o['dx']:+d},{o['dy']:+d}){z}"
+
+
+def tidy(lines):
+    """Drop borders and drawings made of punctuation, and wide gaps."""
+    kept = []
+    for t in lines:
+        t = re.sub(r"(?<=\S) {3,}", "  ", t.strip(" |│"))
+        letters = len(re.findall(r"[^\W_]", t))
+        if letters > 3 or letters and len(t) < 12:
+            kept.append(t)
+    return kept
+
+
+def show(r, seen=None):
+    if not r["ok"]:
+        return f"ERROR: {r['error']} [{r['category']}]"
+    out = []
+    add = out.append
+    old = dict(seen or {})
+    if seen is not None:
+        seen.clear()
+
+    def block(name, lines):
+        """A window: not repeated while it stays the same."""
+        while seen is not None and name in seen:
+            name += "+"
+        if seen is not None:
+            seen[name] = lines
+        if old.get(name) == lines and len(lines) > 3:
+            add(f"--- {name} (unchanged)")
+        elif lines:
+            add(f"--- {name}")
+            out.extend(lines)
+
+    if "stopped" in r:
+        add(f"STOPPED after {r['steps_done']}: {r['stopped']}")
+    if "date" in r:
+        add(f"{r['date']} {r['time']} | {r['weather']} | {r.get('light', '')} | {r['place']}"
+            f"{' (outside)' if r['outside'] else ''} | on {r['standing_on']} | pos {r['pos']}")
+        hurt = [f"{k} {v}" for k, v in r["hp"].items() if v != "|||||"]
+        add("health " + ("  ".join(hurt) or "full") + f"  stamina {r['stamina']}" +
+            (f"  {r['pain']}" if r["pain"].strip() else "") +
+            (f"  speed {r['speed']}" if r["speed"] < 90 else "") +
+            "".join(f"  {k} down to {v}" for k, v in r["lowered_stats"].items()))
+        add(f"{r['move_mode']}, wielding {r['wielding']}, carry {r['carry']}")
+        needs = [r[k] for k in ("hunger", "thirst", "tiredness", "warmth") if r[k].strip()]
+        add("needs: " + ", ".join(needs) + ("  effects: " + ", ".join(r["effects"]) if r["effects"] else ""))
+        if "activity" in r:
+            add("activity: " + r["activity"])
+        if r["safe_mode_stopped"]:
+            add("SAFE MODE is stopping you")
+    groups = {}
+    for c in r.get("creatures", []):
+        health = "unhurt" if c["health"] == "|||||" else f"health {c['health']}"
+        text = f"{c['name']} {c['attitude']} {health}" + (f", {c['speed']}" if "speed" in c else "")
+        # far away, a crowd is one line; close by, every one of them counts
+        groups.setdefault(text if c["dist"] > 15 else (text, c["glyph"]), []).append((c, text))
+    for members in groups.values():
+        c, text = members[0]
+        many = f"{len(members)}x nearest " if len(members) > 1 else ""
+        add(f"  {many}{c['glyph']} {where(c)} dist {c['dist']}: {text}")
+    if "map" in r:
+        rx, ry = r["map_radius"]
+        rows = r["map"]
+        if any(row.strip() for row in rows):
+            used = [i for i, row in enumerate(rows) if row.strip()]
+            left = min(len(row) - len(row.lstrip()) for row in rows if row.strip())
+            right = max(len(row.rstrip()) for row in rows)
+            add(f"map, x from {left - rx:+d} to {right - 1 - rx:+d}")
+            for i in range(used[0], used[-1] + 1):
+                add(f"{i - ry:+4d} |{rows[i][left:right]}")
+    if "category" in r and r["category"] != "DEFAULTMODE":
+        add(f"[input: {r['category'] or 'plain key'}]")
+    if "menu" in r:
+        add("MENU " + r["menu"]["title"])
+        out.extend("  " + e for e in r["menu"]["entries"])
+    for w in r.get("windows", []):
+        # the menu's own window, already listed above
+        if "menu" in r and w["name"].startswith("UILIST"):
+            continue
+        block(w["name"], tidy(w["lines"]))
+    text = tidy(r.get("text", []))
+    if text:
+        add("--- text")
+        out.extend(text)
+    marked = [h for h in r.get("highlighted", []) if re.search(r"[^\W_]", h)]
+    if marked:
+        add("highlighted: " + re.sub(" {3,}", "  ", " | ".join(marked)))
+    for i in r.get("items", []):
+        add(f"item {where(i)} on {i['on']}: " + ", ".join(i["names"]))
+    for i in r.get("features", []):
+        add(f"feature {where(i)} {i['name']}")
+    if "overmap" in r:
+        out.extend("|" + row for row in r["overmap"])
+        add("nearest (map tiles of 24x24): " + ", ".join(f"{p['name']} {where(p)}" for p in r["nearest"]))
+    if r.get("messages"):
+        add("new messages:")
+        out.extend("  " + m for m in r["messages"])
+    if isinstance(r.get("actions"), dict):
+        out.extend(f"  {k}: {v}" for k, v in r["actions"].items())
+    if "path" in r:
+        add("saved " + r["path"])
+    return "\n".join(out)
+
+
+def main():
+    args = sys.argv[1:]
+    if not args or args[0] in ("-h", "--help"):
+        print(__doc__ + "\nMap: " + LEGEND)
+        return
+    if args[0] == "start":
+        return start(args[1:])
+    if args[0] == "stop":
+        return stop()
+    raw = args[0] == "--json"
+    if raw:
+        args = args[1:]
+    if args == ["-"]:
+        lines = [x for x in sys.stdin.read().splitlines() if x.strip()]
+    else:
+        lines = [" ".join(args)]
+    if not alive():
+        sys.exit("the game is not running, use start")
+    cache = STATE / "shown.json"
+    try:
+        seen = json.loads(cache.read_text())
+    except (OSError, ValueError):
+        seen = {}
+    for line, r in zip(lines, ask(lines)):
+        if len(lines) > 1:
+            print(f"== {line}")
+        print(json.dumps(r, ensure_ascii=False) if raw else
+              show(r, {} if line in ("state", "screen") else seen))
+        if not r["ok"] or "stopped" in r:
+            break
+    cache.write_text(json.dumps(seen))
+
+
+if __name__ == "__main__":
+    main()

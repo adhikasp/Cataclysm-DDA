@@ -1513,10 +1513,16 @@ void ImDrawList::AddLineV(float x, float min_y, float max_y, ImU32 col, float th
     PathStroke(col, thickness);
 }
 
+// CDDA: lets the agent interface read what is drawn, see src/agent_interface.h
+void (*ImAgentTextHook)(const ImDrawList* list, const ImVec2& pos, const char* begin, const char* end) = nullptr;
+void (*ImAgentRectHook)(const ImDrawList* list, const ImVec2& min, const ImVec2& max, ImU32 col) = nullptr;
+
 // p_min = upper-left, p_max = lower-right
 // Note we don't render 1 pixels sized rectangles properly.
 void ImDrawList::AddRect(const ImVec2& p_min, const ImVec2& p_max, ImU32 col, float rounding, float thickness, ImDrawFlags flags)
 {
+    if (ImAgentRectHook) // CDDA: see src/agent_interface.h
+        ImAgentRectHook(this, p_min, p_max, col);
     // If this assert triggers on legacy code:
     // - 1.92.8 (2025/04): swapped two last parameters order: flags, thickness --> thickness, flags. This should normally be caught by compile-time type-checking. 
     // - 1.82.0 (2021/03): changed ImDrawCornerFlags to ImDrawFlags_RoundCornersXXX values.
@@ -1538,6 +1544,8 @@ void ImDrawList::AddRect(const ImVec2& p_min, const ImVec2& p_max, ImU32 col, fl
 
 void ImDrawList::AddRectFilled(const ImVec2& p_min, const ImVec2& p_max, ImU32 col, float rounding, ImDrawFlags flags)
 {
+    if (ImAgentRectHook) // CDDA: see src/agent_interface.h
+        ImAgentRectHook(this, p_min, p_max, col);
     if ((col & IM_COL32_A_MASK) == 0)
         return;
     if (rounding < 0.5f || (flags & ImDrawFlags_RoundCornersMask_) == ImDrawFlags_RoundCornersNone)
@@ -1745,6 +1753,8 @@ void ImDrawList::AddText(ImFont* font, float font_size, const ImVec2& pos, ImU32
     // Accept null ranges
     if (text_begin == text_end || text_begin[0] == 0)
         return;
+    if (ImAgentTextHook) // CDDA: see src/agent_interface.h
+        ImAgentTextHook(this, pos, text_begin, text_end);
     // No need to strlen() here: font->RenderText() will do it and may early out.
 
     // Pull default font/size from the shared ImDrawListSharedData instance

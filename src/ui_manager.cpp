@@ -247,6 +247,22 @@ static bool overlap( const rectangle<point> &lhs, const rectangle<point> &rhs )
            rhs.p_min.x < lhs.p_max.x && rhs.p_min.y < lhs.p_max.y;
 }
 
+std::vector<rectangle<point>> ui_adaptor::curses_dimensions( size_t skip )
+{
+    std::vector<rectangle<point>> found;
+    for( size_t i = skip; i < ui_stack.size(); ++i ) {
+        if( !ui_stack[i].get().is_imgui ) {
+            found.push_back( ui_stack[i].get().dimensions );
+        }
+    }
+    return found;
+}
+
+bool ui_adaptor::has_imgui_on_top()
+{
+    return !ui_stack.empty() && ui_stack.back().get().is_imgui;
+}
+
 size_t ui_adaptor::ui_stack_size()
 {
     return ui_stack.size();

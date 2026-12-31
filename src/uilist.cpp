@@ -8,6 +8,7 @@
 #include <memory>
 #include <set>
 
+#include "agent_interface.h"
 #include "avatar.h"
 #include "cached_options.h" // IWYU pragma: keep
 #include "cata_assert.h"
@@ -999,7 +1000,10 @@ bool uilist::query_setup()
 void uilist::query_once( input_context &ctxt, int timeout,
                          bool allow_unfiltered_hotkeys )
 {
-    ret_act = ctxt.handle_input( timeout );
+    {
+        const agent::menu_scope reading( *this );
+        ret_act = ctxt.handle_input( timeout );
+    }
     const input_event event = ctxt.get_raw_input();
     ret_evt = event;
     const auto iter = keymap.find( ret_evt );

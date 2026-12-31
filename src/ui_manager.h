@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include <functional>
 #include <memory>
+#include <vector>
 
 #include "cuboid_rectangle.h"
 #include "point.h"
@@ -235,6 +236,9 @@ class ui_adaptor
         // mark all UI for resize and redraw without drawing, for callers inside a frame
         static void mark_all_for_resize();
         static size_t ui_stack_size();
+        // Pixel dimensions of the open curses UIs, without the `skip` lowest UIs.
+        static std::vector<rectangle<point>> curses_dimensions( size_t skip );
+        static bool has_imgui_on_top();
     private:
         static void invalidation_consistency_and_optimization();
 

@@ -4,6 +4,7 @@
 #include <array>
 #include <memory>
 
+#include "agent_interface.h"
 #include "cached_options.h"
 #include "cata_imgui.h"
 #include "catacharset.h"
@@ -373,7 +374,8 @@ query_popup::result query_popup::query_once()
         for( size_t ind = 0; ind < options.size(); ++ind ) {
             if( res.action == options[ind].action ) {
                 impl->keyboard_selected_option = ind;
-                if( options[ind].filter( res.evt ) ) {
+                // an action chosen by an agent has no key that the filter could test
+                if( agent::action_given() || options[ind].filter( res.evt ) ) {
                     res.wait_input = false;
                     break;
                 }
