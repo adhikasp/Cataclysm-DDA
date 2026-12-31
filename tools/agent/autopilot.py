@@ -117,12 +117,13 @@ def danger_of(name):
 
 
 # What stays in the pockets when the loot is dropped at home.
-KIT = ["glock", "holster", "pistol", "revolver", "ACP", "9x19", "1 hammer", "Halligan", "screwdriver set", "pipe mace", "4 plastic bottle > 500mL", "bandage", "gauze", "first aid", "naproxen", "ibuprofen", "aspirin", "antiseptic", "1 lighter", "matches", "1 flashlight",
+KIT = ["glock", "holster", "pistol", "revolver", "ACP", "9x19", "1 hammer", "Halligan", "bread knife", "screwdriver set", "pipe mace", "4 plastic bottle > 500mL", "bandage", "gauze", "first aid", "naproxen", "ibuprofen", "aspirin", "antiseptic", "1 lighter", "matches", "1 flashlight",
        "stun gun", "tear gas", "ballistic plate", "smartphone (UPS)", "protein ration", "pocket watch", "whistle", "ear plugs", "inhaler", "4 soap bar"]
 # In the order to try; the plain and the perishable first.
 FOOD = ["soup", "canned", "cheese spread", "protein ration", "jerky", "oatmeal", "fruit", "jam", "cereal", "cracker",
         "chips", "granola", "nuts", "peanut butter", "pastries", "bread", "bacon", "sausage", "cheese", "pickles", "beans",
         "fast noodles", "chocolate", "candy", "honey", "tomato sauce", "pesto", "cattail stalk", "lotus", "berries", "boiled noodles", "cooked ",
+        "potato", "tortilla", "flatbread",
         "dog food", "cat food"]  # not nice, but a day's food each
 DRINK = ["clean water", "apple cider", "juice", "soda", "cola", "milk", "tea", "broth", "soup", "canned fruit",
          "water"]  # from a tap or a tank: seldom bad, thirst is worse
@@ -168,6 +169,7 @@ class Autopilot:
         self.frisked = set()  # weapon: where it was let go for a better one
         self.lost = None  # the weapon last reported as knocked away
         self.against = None  # whether the weapon in hand was chosen for armour
+        self.useless = 0  # blows in a row that did no harm
         self.heavy = self.no_lamp = False  # whether a blow with the weapon in hand costs much breath
         self.soapless = -99  # the hour when soap could last not be made
         self.torch = None  # not known yet: it may have been left on
@@ -530,18 +532,23 @@ class Autopilot:
                 self.ask("act toggle_run")
 
     BLADES = r"knife|cleaver|machete|sword|dagger|hatchet"  # as good as nothing against armour
-    ARMOURED = r"\bcop\b|soldier|swat|guard|skelet|armou?red|hulk|brute|riot|armor|bio-op"
+    BROKEN = r"no handle|broken"
+    ARMOURED = r"\bcop\b|hazmat|fireman|firefighter|soldier|swat|guard|skelet|armou?red|hulk|brute|riot|armor|bio-op"
 
     def suit(self, foes):
         """The right weapon in hand for what comes: a blade does nothing to armour, a bar costs breath."""
         first = min(foes, key=lambda c: c["dist"])
         hard = bool(re.search(self.ARMOURED, first["name"], re.I)) or \
             self.shrugged.get(first["name"], 0) >= 3 and self.pace(first) < 1.15  # slow blows miss the quick ones
-        if hard == self.against or sum(c["dist"] <= 4 for c in foes) > 1:  # a change among many costs more than it gives
-            return
-        self.against = hard
         s = self.do("state")
         before = s["wielding"]
+        # a knife without its handle, or blow after blow without harm: any change is better, also among many
+        broken = bool(re.search(self.BROKEN, before))
+        if broken or self.useless >= 3:
+            hard, self.useless = hard or not broken, 0
+        elif hard == self.against or sum(c["dist"] <= 4 for c in foes) > 1:  # else it costs more than it gives
+            return
+        self.against = hard
         self.arm(hard)
         after = self.do("state")["wielding"]
         if after != before:
@@ -553,7 +560,7 @@ class Autopilot:
         best, against = [], "Vs. Armored" if hard else "Vs. Agile"
         for text in self.ask("gear").get("weapons", []):
             m = re.match(rf"(.*) \((wielded|carried|nearby)\): .*{against} ([\d.]+), .*?([\d.]+)% of stamina", text)
-            if m and "stun gun" not in m[1]:  # breath runs out long before the enemies do
+            if m and not re.search("stun gun|" + self.BROKEN, m[1]):  # breath runs out long before the enemies do
                 best.append((float(m[3]) / (2 + float(m[4])), m[1], m[2], float(m[4])))
         # a change costs time and leaves the old one lying about: only for something clearly better
         mine = max((b[0] for b in best if b[2] == "wielded"), default=0)
@@ -751,8 +758,9 @@ class Autopilot:
                 sprayed[near[int(choice[6:]) - 1]["name"]] = len(moves)
             moves.append(choice)
             done = act[choice]()
-            if held and choice in self.WALKS:
-                done = True  # broke loose or tried to, that took the turn
+            if held and choice in self.WALKS:  # broke loose or tried to, that took the turn, unless the clock stood still
+                now = self.ask("state")
+                done = (now["time"], now["pos"]) != (s["time"], s["pos"])
             with open(self.state_dir / "moves.log", "a") as f:  # to see afterwards what each move came to
                 f.write(f"{s['time']} {s['pos'][:2]} {choice} {done} " + " ".join(
                     f"{c['name']}{c['dx']:+d}{c['dy']:+d}" for c in foes[:5]) + f" | {s['stamina']} | {self.refused}\n")
@@ -772,7 +780,8 @@ class Autopilot:
         if moves:
             self.say("fight: " + "; ".join(dead[:6]) + " (" + ", ".join(
                 f"{k} {moves.count(k)}x" for k in dict.fromkeys(moves)) + ")")
-            if weapon and self.plain(self.state()["wielding"]) != self.plain(weapon):
+            if weapon and not re.search(self.BROKEN, self.state()["wielding"]) and \
+                    self.plain(self.state()["wielding"]) != self.plain(weapon):
                 self.recover(weapon)
                 self.against = None
             self.treat()
@@ -822,8 +831,11 @@ class Autopilot:
         before = len(self.messages)
         self.blow(foe)
         for m in self.messages[before:]:  # what this weapon does to them is learnt by using it
-            if m.startswith("You ") and foe["name"] in m and self.against is not True and \
+            if m.startswith("You ") and foe["name"] in m and \
                     not re.match(r"You (punch|kick|elbow|knee|headbutt|bite|slap|jab|claw)", m):  # fists prove nothing
+                self.useless = self.useless + 1 if "no damage" in m else 0
+                if self.against is True or re.search(self.BROKEN, self.last["wielding"] if self.last else ""):
+                    continue
                 self.shrugged[foe["name"]] = max(0, self.shrugged.get(foe["name"], 0) + (1 if "no damage" in m else -1))
 
     def blow(self, foe):
@@ -1470,8 +1482,7 @@ class Autopilot:
             foes = foes or self.hostiles(self.state(), 32)
             if not foes:
                 x, y, _z = self.state()["pos"]
-                self.tame(x // 24, y // 24, 6)
-                self.trips.setdefault("cleared", []).append([x // 24, y // 24, round(self.hours(self.state()))])
+                self.quiet(x // 24, y // 24)
                 self.say(f"nobody there, map tile {x // 24},{y // 24}")
                 return True
             self.say(f"seen: {self.describe(self.state(), foes)}")
@@ -1530,6 +1541,23 @@ class Autopilot:
         self.to_den()
         return self.killed > before
 
+    def quiet(self, x, y):
+        """Seen with own eyes: nobody is left around that map tile."""
+        for h in self.trips["hazards"]:
+            if max(abs(h[0] - x), abs(h[1] - y)) <= 1 and not re.search("turret|searchlight", h[4]):
+                h[2] = round(h[2] / 4, 1)
+        self.trips.setdefault("cleared", []).append([x, y, round(self.hours(self.state()))])
+        self.trips_file.write_text(json.dumps(self.trips))
+
+    def one_horde(self):
+        """Restored saves repeat a death: what killed at about the same time and place is one crowd, not three."""
+        kept = []
+        for h in sorted(self.trips["hazards"], key=lambda h: -h[2]):
+            if h[4] != "died here" or not any(k[4] == h[4] and abs(k[3] - h[3]) <= 24 and
+                                              max(abs(k[0] - h[0]), abs(k[1] - h[1])) <= 2 for k in kept):
+                kept.append(h)
+        self.trips["hazards"] = kept
+
     def tame(self, x, y, power):
         """Fewer of them roam around that map tile now."""
         for h in sorted(self.trips["hazards"], key=lambda h: max(abs(h[0] - x), abs(h[1] - y))):
@@ -1539,6 +1567,7 @@ class Autopilot:
 
     def campaign(self, hours):
         """Days on its own: sleep, heal, go to quiet places, and thin out what guards the others."""
+        self.one_horde()
         end = self.hours(self.state()) + hours
         while self.hours(self.state()) < end:
             s = self.state()
@@ -1562,7 +1591,17 @@ class Autopilot:
             if not self.options():
                 self.say(f"--- {clock}: nothing left on the map within reach")
                 return
-            self.trip()
+            try:
+                self.trip()
+            except Died:
+                raise
+            except Stop as why:
+                if "worth a trip" not in str(why):
+                    raise
+                self.say(f"{why}: the next daylight is for luring")
+                self.to_den()
+                while self.dark(self.state()):
+                    self.pass_time(120)
             self.keep_save()
 
     def thin_out(self):
@@ -1579,9 +1618,12 @@ class Autopilot:
                 continue
             self.say(f"--- {self.state()['time']}: luring what roams at ({x - home[0]:+d},{y - home[1]:+d}), danger {-n:.0f}")
             self.trips.setdefault("lured", []).append([x, y, round(now)])
+            self.trips_file.write_text(json.dumps(self.trips))
             self.keep_save()
             try:
-                self.hunt(f"{(x - home[0]) * 24} {(y - home[1]) * 24}", 1)
+                before = self.killed
+                if not self.hunt(f"{(x - home[0]) * 24} {(y - home[1]) * 24}", 1):
+                    self.tame(x, y, 6 * (self.killed - before))
             except Died:
                 raise
             except Stop as why:
@@ -1917,7 +1959,9 @@ class Autopilot:
               ("fillet of fish", "cooked fish", True), ("chunk of porkbelly", "cooked fatty meat", True),
               ("scrap of meat", "cooked scrap of meat", False), ("scrap of poultry", "cooked scrap of poultry", False),
               ("scrap of fish", "cooked scrap of fish", False), ("wild vegetables", "cooked wild vegetables", True),
-              ("uncooked TV dinner", "cooked TV dinner", True), ("raw (?:macaroni|spaghetti)", "boiled noodles", False)]
+              ("uncooked TV dinner", "cooked TV dinner", True), ("raw (?:macaroni|spaghetti)", "boiled noodles", False),
+              ("raw potato", "boiled potato", True), ("dried lentils", "cooked lentils", False),
+              ("bread flour", "flatbread", True)]
     HEARTH = "oven", "fireplace", "wood stove", "brazier", "fire ring"
 
     def at_hand(self, pattern, radius=1):
@@ -2027,10 +2071,12 @@ class Autopilot:
             made = []
             for n, raw, dish, _own in self.to_cook():
                 n = min(n, 4) if dish == "boiled noodles" else n
+                if dish == "flatbread":  # 11 spoons and two glasses each
+                    n = min(n // 11, 3)
                 if dish == "boiled noodles" and self.at_hand("clean water") < n:
                     self.boil(tile, 8)
                 while n > 0:
-                    some = min(n, 4)
+                    some = min(n, 1 if dish == "flatbread" else 4)
                     self.light(tile, 5)
                     try:
                         self.make(f"{some} {dish}")
@@ -2088,7 +2134,7 @@ class Autopilot:
             if self.at_hand("corpse of a " + self.PREY[1:]) or re.search("corpse of a " + self.PREY[1:], str(self.ask("inv"))):
                 self.butcher()
             todo = self.to_cook()
-            if any(own for *_, own in todo) or todo and self.food_left() < 4 or \
+            if any(own and (n >= 11 or dish != "flatbread") for n, _raw, dish, own in todo) or todo and self.food_left() < 4 or \
                     self.at_hand("clean water") < 2 and self.at_hand("(?<!clean )water") and self.litres() >= 2:
                 self.cook()
         except Stop as e:
@@ -2505,6 +2551,9 @@ class Autopilot:
                 found.append((name, kcal, quench, joy, bool(re.search(r"day|\b[1-4] week", cut[4]))))
         return found, today, r
 
+    # one keeps awake, five slow to a crawl for hours
+    STIMULANT = r"cola|energy drink|coffee|caffein|Roy Rogers|Foodplace|Sugar Chomps|karsk"
+
     def consume(self, drink):
         """Eat or drink the best thing at hand; its name, or None."""
         now = self.hours(self.state())  # before the menu opens
@@ -2515,8 +2564,11 @@ class Autopilot:
             strong = bool(re.search(self.ALCOHOL, name, re.I))
             if strong and now - 6 < self.tipsy <= now:  # one glass is a drink, five are a poison
                 continue
+            awake = bool(re.search(self.STIMULANT, name, re.I))
+            if awake and 0 <= now - self.trips.get("awake", -99) < 8:
+                continue
             if drink and quench >= 10:
-                best.append((quench / 5 + joy - 60 * strong, name))
+                best.append((quench / 5 + joy - 60 * strong - 30 * awake, name))
             elif not drink and kcal >= 50 and quench < 40 and not strong:
                 best.append((kcal / 25 + joy + 10 * soon + min(quench, 0) / 4, name))
         if not drink and today > 3500:  # hunger comes back sooner than the body needs anything
@@ -2532,8 +2584,12 @@ class Autopilot:
                 if re.search(self.ALCOHOL, name, re.I):
                     self.tipsy = self.trips["tipsy"] = now
                     self.trips_file.write_text(json.dumps(self.trips))
+                if re.search(self.STIMULANT, name, re.I):
+                    self.trips["awake"] = now
+                    self.trips_file.write_text(json.dumps(self.trips))
                 return name
             if self.too_full:
+                self.close()
                 return None
             r = {}
         self.close()
@@ -2769,10 +2825,10 @@ class Autopilot:
                     min(map(self.bars, s["hp"].values())) < 3 or \
                     pain and re.search("moderate|distract|" + self.TOO_SORE, s["pain"], re.I):
                 day = s["date"]
-                if 7 <= self.clock(s) <= 17 and self.worst_hp(s) >= 3.5 and self.bars(s["stamina"]) >= 4 and \
-                        not self.unfit(s) and self.trips.get("siege", [""])[0] != day + str(int(self.clock(s)) // 4) and \
+                if 7 <= self.clock(s) <= 18.5 and self.worst_hp(s) >= 3.5 and self.bars(s["stamina"]) >= 4 and \
+                        not self.unfit(s) and self.trips.get("siege", [""])[0] != day + str(int(self.clock(s)) // 2) and \
                         "storm" not in str(s.get("weather")).lower() and self.carried_bandages():
-                    self.trips["siege"] = [day + str(int(self.clock(s)) // 4)]
+                    self.trips["siege"] = [day + str(int(self.clock(s)) // 2)]
                     if not self.thin_out():
                         self.siege()
                     continue
