@@ -2265,11 +2265,18 @@ wait_result start_command( const std::string &line )
             }
         } else if( knows_tile( target ) ) {
             // Out of sight but remembered: go there by the tiles that are known.
-            const std::vector<tripoint_bub_ms> known = get_map().route( u.pos_bub(),
-            pathfinding_target{ target, number( at, 0 ) }, u.get_pathfinding_settings(),
-            [&u]( const tripoint_bub_ms & p ) {
-                return g->is_dangerous_tile( p ) || !knows_tile( p ) || is_lit_at_night( u, p );
-            } );
+            const auto known_route = [&]( bool in_the_dark ) {
+                return get_map().route( u.pos_bub(), pathfinding_target{ target, number( at, 0 ) },
+                                        u.get_pathfinding_settings(),
+                [&]( const tripoint_bub_ms & p ) {
+                    return g->is_dangerous_tile( p ) || !knows_tile( p ) ||
+                           ( in_the_dark && is_lit_at_night( u, p ) );
+                } );
+            };
+            std::vector<tripoint_bub_ms> known = known_route( true );
+            if( known.empty() ) {
+                known = known_route( false );  // through the lamplight, if there is no other way
+            }
             if( known.empty() ) {
                 why = "no way there that you know of";
             } else {

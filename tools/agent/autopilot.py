@@ -137,6 +137,7 @@ class Autopilot:
     def __init__(self, ask, decider, state_dir):
         self.ask, self.decider = ask, decider
         self.log_lines = []
+        self.refused = ""  # why the last walk was not possible
         self.seen_file = state_dir / "seen.json"
         try:
             self.seen = json.loads(self.seen_file.read_text())
@@ -155,6 +156,7 @@ class Autopilot:
         self.in_need = False  # the last long activity stopped for food, drink or sleep
         self.retries = {}
         self.treating = False
+        self.tipsy = -99
         self.enemies = set()  # kinds that were hostile; one that bites and backs off is "neutral" meanwhile
         self.base_file = state_dir / "base.json"
         self.den_file = state_dir / "den.json"
@@ -221,7 +223,9 @@ class Autopilot:
 
     def hostiles(self, s, within=60):
         return [c for c in s.get("creatures", []) if c["dist"] <= within and not c.get("dz") and
-                (c["attitude"] == "hostile" or c["attitude"] == "neutral" and c["name"] in self.enemies)]
+                (c["attitude"] == "hostile" or c["attitude"] == "neutral" and
+                 # one that stands right here in between bites blocks the way just the same
+                 (c["name"] in self.enemies or c["dist"] <= 2 and first_match(DANGER, c["name"], None) is not None))]
 
     @staticmethod
     def bars(text):
@@ -363,6 +367,7 @@ class Autopilot:
 
     def steps_to(self, s, pos, steps):
         r = self.do(f"goto @{pos[0]},{pos[1]} 0 {steps}")
+        self.refused = r.get("error", "") or r.get("stopped", "")
         return r["ok"] and r["pos"] != s["pos"]
 
     def steps_home(self, s, home, run=False):
@@ -372,12 +377,17 @@ class Autopilot:
         # far off or in the dark the game knows no way to the door: the tile on this map that is nearest to it
         nearest = sorted((max(abs(px + x - home[0]), abs(py + y - home[1])) + .4 * n, x, y)
                          for (x, y), n in self.spread(s, [(0, 0)]).items()
-                         if n and s["map"][y + ry][x + rx] in ".`',!$")
+                         if 3 <= n <= 12 and s["map"][y + ry][x + rx] in ".`',!$")
+        nearest = [min(some) for some in (  # one for each way to go, the best first
+            [t for t in nearest if (t[1] > 2) - (t[1] < -2) == a and (t[2] > 2) - (t[2] < -2) == b]
+            for a in (-1, 0, 1) for b in (-1, 0, 1)) if some]
+        there = max(abs(px - home[0]), abs(py - home[1]))
+        nearest = sorted(t for t in nearest if t[0] - .4 * 12 < there)
         if run:
             self.do("act toggle_run")
         try:
             return self.steps_to(s, home, 10) or \
-                any(self.steps_to(s, (px + x, py + y), 10) for _far, x, y in nearest[:12:3])
+                any(self.steps_to(s, (px + x, py + y), 10) for _far, x, y in nearest[:4])
         finally:
             if run and self.ask("state")["move_mode"] == "run":
                 self.ask("act toggle_run")
@@ -641,7 +651,12 @@ class Autopilot:
             if choice.startswith("spray"):
                 sprayed[near[int(choice[6:]) - 1]["name"]] = len(moves)
             moves.append(choice)
-            if act[choice]() is False:
+            done = act[choice]()
+            with open(self.state_dir / "moves.log", "a") as f:  # to see afterwards what each move came to
+                f.write(f"{s['time']} {s['pos'][:2]} {choice} {done} " + " ".join(
+                    f"{c['name']}{c['dx']:+d}{c['dy']:+d}" for c in foes[:5]) + f" | {s['stamina']} | {self.refused}\n")
+            self.refused = ""
+            if done is False:
                 useless.add(choice)
                 unarmed |= choice == "take_weapon"
             else:
@@ -804,7 +819,8 @@ class Autopilot:
                 self.close()
                 self.say(f"BITTEN ({bite}) and no antiseptic at hand")
                 return
-            self.ask("pick " + re.search(r"\d+", parts[0])[0])
+            # "a wound here can be treated, do that instead?": no, the bite first
+            self.activity("pick " + re.search(r"\d+", parts[0])[0], other="no")
             self.close()  # the game shows its list again afterwards
             self.say(f"disinfected the bite ({bite})")
 
@@ -978,6 +994,9 @@ class Autopilot:
                 no_vessel |= "suitable container" in text
                 if "don't have the required" in text:
                     raise Stop(re.sub(r"\s+", " ", text).strip())
+            elif where == "YESNO" and re.search("Stop (waiting|resting)", self.question(r)):  # tired: go to bed
+                self.ask("act YES")
+                return False
             elif where == "INVENTORY" and re.search(r"Pour .* into", str(self.ask("screen").get("text"))):
                 r = self.ask("act CONFIRM")  # the game lists only what can hold it
             elif other == "no":
@@ -1623,6 +1642,8 @@ class Autopilot:
 
     def stash(self):
         self.home()
+        self.torch = None
+        self.flashlight(False)
         self.reload("flashlight (off")
         r = self.do("drop all but " + ", ".join(KIT))
         self.say(r.get("note", r.get("error", "")))
@@ -1795,21 +1816,31 @@ class Autopilot:
             wants = []
             if re.search("thirst|dehydr|parched", s["thirst"], re.I):
                 wants.append((s["thirst"], DRINK))
-            if re.search("hungry|peckish|famish|starv", s["hunger"], re.I):
+            if re.search("hungry|famish|starv", s["hunger"], re.I):
                 wants.append((s["hunger"], FOOD))
             if re.search(self.BAD_PAIN, s["pain"], re.I) and self.dose_due(s):
-                wants.append((s["pain"], ["naproxen", "ibuprofen", "aspirin", "codeine"]))
+                wants.append((s["pain"], self.PILLS))
             wants = [w for w in wants if w[0] not in failed]
             if not wants:
                 break
             why, options = wants[0]
+            if options is not self.PILLS:
+                had = self.consume(options is DRINK)
+                if had:
+                    self.say("had " + had)
+                    continue
+                if self.too_full:
+                    self.say(f"{why}, but the stomach is full: later")
+                    full.add(why)
+                if self.too_full or not self.at_base():
+                    failed.add(why)
+                continue
             for what in options:
                 first = len(self.messages)
                 if self.activity(f"eat {what}", other="no") and \
                         re.search("You (eat|drink|consume|swallow|take|slurp|chew)", " ".join(self.messages[first:])):
                     self.say("had " + what)
-                    if options[0] == "naproxen":
-                        self.dose_file.write_text(str(self.hours(s)))
+                    self.dose_file.write_text(str(self.hours(s)))
                     break
                 if self.too_full:  # forcing it down ends in vomiting: later, when the stomach has emptied
                     self.say(f"{why}, but the stomach is full: later")
@@ -1823,6 +1854,68 @@ class Autopilot:
         self.lacking |= failed - full
         if news:
             self.say("nothing at hand against: " + ", ".join(news))
+
+    PILLS = ["naproxen", "ibuprofen", "aspirin", "codeine"]
+    ALCOHOL = r"wine|stout|pilsner|\bale\b|lager|beer|seltzer|hobo|vodka|whisk|\brum\b|\bgin\b|sunrise|alcohol|brandy|tequila|liquor|cocktail"
+
+    def pantry(self):
+        """What the game's own eating menu offers here, in packs inside packs too, as (name, kcal, quench,
+        joy, keeps for less than a month), the menu left open; and the kcal eaten today."""
+        r = self.ask("act eat")
+        lines = (r.get("text") or []) if r.get("category") == "INVENTORY" else []
+        today = int((re.search(r"Today: (\d+) kcal", "\n".join(lines)) or [0, 0])[1])
+        found, ends = [], None
+        for line in lines:
+            if "CALORIES" in line and "QUENCH" in line:
+                ends = [line.index(h) + len(h) for h in ("CALORIES", "QUENCH", "JOY/MAX", "HEALTH", "SHELF LIFE")]
+            elif re.match(r"\W*Drugs", line):
+                break
+            elif ends and re.search(r"[+-]\d", line) and not re.search("rotten|dirty|edible|Can't|tainted", line):
+                name = re.split(r"\s{3,}", re.sub(r"^[|\s]*(\w(?=[ ▶]))?[ ▶]*", "", line))[0].strip()
+                cut = [line[a:b] for a, b in zip([len(name)] + ends, ends)]
+                kcal, quench, joy = (int((re.search(r"[+-]\d+", c) or ["0"])[0]) for c in cut[:3])
+                found.append((name, kcal, quench, joy, bool(re.search(r"day|\b[1-4] week", cut[4]))))
+        return found, today, r
+
+    def consume(self, drink):
+        """Eat or drink the best thing at hand; its name, or None."""
+        found, today, r = self.pantry()
+        self.too_full = False
+        best = []
+        for name, kcal, quench, joy, soon in found:
+            strong = bool(re.search(self.ALCOHOL, name, re.I))
+            if strong and self.tipsy > self.hours(self.state()) - 6:  # one glass is a drink, five are a poison
+                continue
+            if drink and quench >= 10:
+                best.append((quench / 5 + joy - 60 * strong, name))
+            elif not drink and kcal >= 50 and quench < 40 and not strong:
+                best.append((kcal / 25 + joy + 10 * soon + min(quench, 0) / 4, name))
+        if not drink and today > 3500:  # hunger comes back sooner than the body needs anything
+            self.close()
+            self.too_full = True
+            return None
+        for _score, name in sorted(best, reverse=True)[:3]:
+            if r.get("category") != "INVENTORY":
+                r = self.ask("act eat")
+            first = len(self.messages)
+            if self.choose(re.escape(name), r, take=False) and self.activity("act CONFIRM", other="no") and re.search(
+                    "You (eat|drink|consume|swallow|take|slurp|chew)", " ".join(self.messages[first:])):
+                if re.search(self.ALCOHOL, name, re.I):
+                    self.tipsy = self.hours(self.state())
+                return name
+            if self.too_full:
+                return None
+            r = {}
+        self.close()
+        return None
+
+    def at_base(self):
+        """Walk to the store at home, once a call; False if already there or too far."""
+        home, pos = self.base_tile(), self.state()["pos"]
+        if not home or home[2] != pos[2] or max(abs(home[0] - pos[0]), abs(home[1] - pos[1])) > 25 or \
+                max(abs(home[0] - pos[0]), abs(home[1] - pos[1])) <= 1:
+            return False
+        return self.undisturbed(f"goto @{home[0]},{home[1]}")
 
     def at_store(self, wanted):
         """At home: walk to where such food or drink stands in the house, each place once a call."""
@@ -1925,13 +2018,14 @@ class Autopilot:
                 a.rename(b)
         shutil.copytree(self.state_dir / "user" / "save", old[0])
 
-    def choose(self, text, r):
+    def choose(self, text, r, take=True):
         """Put the cursor of an item menu on that line and take it; r is the answer that opened the menu."""
         first = None
         for _ in range(200):
             line = " ".join(r.get("highlighted") or [])
             if re.search(text, line):
-                self.ask("act CONFIRM")
+                if take:
+                    self.ask("act CONFIRM")
                 return True
             if r.get("category") != "INVENTORY" or line and line == first:
                 break
@@ -2031,6 +2125,10 @@ class Autopilot:
         while self.hours(s := self.state()) < end:
             if self.hostiles(s, 8) and self.fight(8) != "alone":
                 self.pulp(8)  # or it gets up again, in the house
+                continue
+            self.needs()
+            if re.search("tired|exhaust", s["tiredness"], re.I):  # sleep heals more than waiting
+                self.sleep()
                 continue
             self.ask("act wait")
             self.ask("pick Wait a while")
