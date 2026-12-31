@@ -24,6 +24,10 @@ Saves, settings and the log are in `~/.local/share/cdda-agent` (or
 `cataclysm-tiles` in the source folder or in `BUILD/src` is used, or the one given
 with `--bin PATH`.
 
+To start in half the time, set `SKIP_VERIFICATION` to `true` in
+`user/config/options.json` there: the game then does not check all its data
+again at every start. Leave it off after changing data files.
+
 `cdda-agent -` reads commands from stdin and stops at the first one that fails
 or is cut short. `--json` prints the raw replies.
 
@@ -46,10 +50,10 @@ or is cut short. `--json` prints the raw replies.
 | `route DX DY` | The way `travel` would take, without going |
 | `mark DX DY RADIUS NOTE`, `unmark DX DY` | Put a note on a map tile and mark that many tiles around it as dangerous; remove it |
 | `car TILE` | What is known of the vehicle there: parts, fuel, what is broken |
-| `take [TILE] all\|NAMES` | Pick up there, or from your own tile and those around it; NAMES separated by commas. `goto` it first if it is far |
+| `take [TILE] all\|NAMES` | Pick up there, or from your own tile and those around it; NAMES separated by commas. `goto` it first if it is far. `take empty jug` takes only one with nothing in it |
 | `haul [NAMES]` | Drag things along the ground that fit no bag, such as planks |
 | `drop [@X,Y] NAMES`, `drop [@X,Y] all [but NAMES]` | On your tile or one next to you. A number in front is an amount: `drop 2 nail`. Worn things too |
-| `eat`, `use`, `wear`, `takeoff`, `wield`, `read` + NAME | With an item on you or in reach |
+| `eat`, `use`, `wear`, `takeoff`, `wield`, `read`, `reload` + NAME | With an item on you or in reach. The best fit counts: `water` is not soapy water, `pistol` not the holster with one in it |
 | `recipes [TEXT]` | What can be made here and now, and what is missing for the rest |
 | `make [N] NAME` | Craft it |
 | `build TILE [NAME]` | Build it on that tile next to you, or go on with what is half built; without NAME, what is possible |
@@ -80,6 +84,7 @@ Good to know when playing:
   most of the dead see 40 tiles by day but 3 in the dark. `state` says when you
   stand in the light. A flashlight left on behind a window has the same effect.
 - Crafting and building use what lies up to 6 tiles away.
+- `eat` refuses what the stomach has no room for, since it may all come up again.
 - A loose liquid: `act examine` and its direction, `pick Pour into a container`,
   then `act CONFIRM`.
   When the game asks for a direction, answer with `act LEFT`, `act UP` and so on.
@@ -106,8 +111,9 @@ lines. You set the goals, it does the steps:
 | `search [RADIUS] [TEXT]`, `seen TEXT` | Take what is worth having; where something was noticed |
 | `fight [RADIUS]`, `pulp [RADIUS]` | Until nothing hostile is near, then search the fallen; make corpses stay dead |
 | `hunt DX DY`, `post` | Draw enemies from that side to a doorway and fight them there, one at a time; make this tile that doorway |
-| `campaign HOURS` | One hunt after another around the house, with rest in between |
-| `treat`, `bandages`, `recover NAME` | Stop bleeding and bandage; make bandages; fetch a lost weapon |
+| `campaign HOURS` | Trips by night and healing by day, for that long |
+| `water`, `fill` | By night with all empty bottles to the nearest known water, and back; fill them where he stands |
+| `treat`, `bandages`, `recover NAME` | Stop bleeding, clean bites with antiseptic and other wounds with soapy water, bandage; make bandages; fetch a lost weapon |
 | `base`, `den` | Make this tile the store, or the place to rest and sleep |
 | `stash`, `needs` | Drop the loot at the store; eat, drink and take painkillers, from there too |
 | `rest [MINUTES]`, `sleep`, `wait MINUTES` | Behind shut doors, getting up for whatever attacks |
@@ -119,7 +125,7 @@ lines. You set the goals, it does the steps:
 
 Code does the walking and the chores. In a fight every move is a choice between
 those that are possible right now (strike, wait, approach, walk away, run, go
-home, take up a weapon), made by a small decision model through OpenRouter if
+home, take up a weapon, tear gas for those that breathe), made by a small decision model through OpenRouter if
 `OPENROUTER_API_KEY` is set, and by a plain rule if not or if it does not answer.
 Only free models are used, a second one when the first is busy, unless `CDDA_DECIDER_PAID=1`; `CDDA_DECIDER_MAX` caps
 the calls per day. `decisions.jsonl` in the state directory has every choice, what
@@ -128,7 +134,10 @@ the rule would have done, and why the model gave no answer, if so.
 A skill turns back when the survivor is badly hurt, in strong pain, unarmed or
 bleeding, or when the enemies ahead are more than 1.2 times as strong. Before a
 fight it takes up the weapon that suits the enemy: a blade is quick and cheap in
-breath but does nothing to armour, there a heavy bar is better.
+breath but does nothing to armour, there a heavy bar is better. By night it
+counts on more of them than it sees, and after one trip it goes out again the
+same night only if he is whole. He gets up for hunger and thirst about every
+hour, and his lamp is put out before he sleeps.
 
 What helped, in the order to do it: a house with a windowless room next to the
 kitchen; smash its furniture and board every window on the first day (minutes of

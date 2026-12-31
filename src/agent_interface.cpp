@@ -1828,12 +1828,12 @@ void write_vehicle( JsonOut &json, vehicle &veh )
     json.end_array();
 }
 
-std::string missing_for( const recipe &r )
+std::string missing_for( const recipe &r, int batch = 1 )
 {
     avatar &u = get_avatar();
     const requirement_data &req = r.simple_requirements();
     // fills in what is there and what is not
-    req.can_make_with_inventory( &u, u.crafting_inventory(), r.get_component_filter() );
+    req.can_make_with_inventory( &u, u.crafting_inventory(), r.get_component_filter(), batch );
     std::string text = remove_color_tags( req.list_missing() );
     std::replace( text.begin(), text.end(), '\n', ' ' );
     return trim( text );
@@ -1985,7 +1985,7 @@ wait_result make( const std::string &line, const std::vector<std::string> &words
     }
     if( !u.can_start_craft( best, recipe_filter_flags::none, batch ) ) {
         reply_error( string_format( "%s: %s", remove_color_tags( best->result_name() ),
-                                    missing_for( *best ) ) );
+                                    missing_for( *best, batch ) ) );
         return wait_result::idle;
     }
     running_command cmd;

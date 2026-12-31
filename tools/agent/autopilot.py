@@ -13,7 +13,7 @@
   needs                   eat, drink and take painkillers as far as needed, from what is at hand
   loot NAME | DX DY       go to a place, search it, pulp, and bring everything home
   trip [N]                pick the best place to loot by itself, save, `loot` it, and so N times over (1);
-                          keeps away from where it was too strong, goes by day, rests and sleeps between
+                          keeps away from where it was too strong, goes by night, rests and sleeps between
   hunt DX DY              draw what roams there, in steps from the store, to the doorway and fight it there
   post                    make this tile that doorway
   campaign [HOURS]        all of it by itself for that long (24): sleep, heal, hunt what guards the good places,
@@ -470,6 +470,8 @@ class Autopilot:
         weapon = None
         bags, bags_at = [], None
         lurking, unseen = False, 0
+        gas = "tear gas sprayer" in " ".join(self.ask("inv tear").get("inventory", []))
+        sprayed = {}  # name: the turn it got the gas
         ignored, last = 0, 99  # waits in a row in which nothing came closer
         for _ in range(400):
             s = self.state()
@@ -510,6 +512,10 @@ class Autopilot:
             for i, c in enumerate(near):
                 offer(f"hit_{i + 1}", f"strike the {c['name']} next to you, its health is "
                       f"{self.bars(c['health'])} of 5", lambda c=c: self.strike(c))
+            for i, c in enumerate(near if gas else []):
+                if re.search(self.BREATHES, c["name"], re.I) and len(moves) - sprayed.get(c["name"], -9) > 5:
+                    offer(f"spray_{i + 1}", f"tear gas in the face of the {c['name']}: it loses five seconds and may go "
+                          "blind, for two seconds of yours", lambda c=c: self.spray(c))
             if s["wielding"] == "nothing" and not unarmed:
                 offer("take_weapon", "spend a turn to take up a weapon, bare hands do little", self.arm)
             if not near:
@@ -546,7 +552,9 @@ class Autopilot:
             away = next((k for k in ("go_home", "walk_away", "run_away") if k in options), None)
             hits = [k for k in options if k.startswith("hit")]
             weakest = min(hits, default=None, key=lambda k: self.bars(near[int(k[4:]) - 1]["health"]))
-            rule = ("take_weapon" if "take_weapon" in options else
+            gassed = next((k for k in options if k.startswith("spray")), None)
+            rule = (gassed if gassed and odds > .5 else
+                    "take_weapon" if "take_weapon" in options else
                     "narrow_place" if "narrow_place" in options and len(foes) > 1 and odds > .5 else
                     away if away and (odds > 1 or (breath < 2 and not near)) else
                     weakest or next(k for k in ("wait", "approach", away, *options) if k in options))
@@ -561,6 +569,8 @@ class Autopilot:
                     "\nJust happened: " + (" ".join(self.messages[max(first, len(self.messages) - 4):]) or "nothing"))
             choice = self.decider.pick("move", text, "Which move is best for the survivor now? Kill what can be "
                                        "beaten without much harm, and get away before it turns bad.", options, rule)
+            if choice.startswith("spray"):
+                sprayed[near[int(choice[6:]) - 1]["name"]] = len(moves)
             moves.append(choice)
             if act[choice]() is False:
                 useless.add(choice)
@@ -628,6 +638,14 @@ class Autopilot:
         else:
             self.messages += [m for m in r.get("messages", []) if "safe mode" not in m]
 
+    BREATHES = r"feral|maniac|murderer|scientist|survivalist|militia|bandit"  # the dead do not mind the gas
+
+    def spray(self, foe):
+        r = self.ask("use tear gas sprayer")
+        if not r["ok"] or not any("Spray where" in line for w in r.get("windows", []) for line in w["lines"]):
+            return False
+        return self.do("act " + self.STEPS[foe["dx"], foe["dy"]])["ok"]
+
     TOO_MANY = 1.2  # times our strength; travelling on is not worth it then
 
     def unfit(self, s):
@@ -637,7 +655,7 @@ class Autopilot:
                 "badly hurt" if self.worst_hp(s) < 2.5 else
                 "no weapon" if s["wielding"] == "nothing" and not self.arm() else
                 "bleeding" if self.bleeding(s) or "hypovol" in str(s["effects"]).lower() else
-                "in pain" if re.search("distress|unmanag|severe|intense", s["pain"], re.I) else None)
+                "in pain" if re.search(self.TOO_SORE, s["pain"], re.I) else None)
 
     @staticmethod
     def bleeding(s):
@@ -673,7 +691,15 @@ class Autopilot:
                         re.search(r"\bbandage", str(self.ask("inv"))):  # two portions a wound
                     failed.add((part, "soap"))
                     try:
-                        self.make(f"{2 * min(4, int(unclean[1] or 1))} soapy water")
+                        for much in dict.fromkeys((2 * min(4, int(unclean[1] or 1)), 2, 1)):
+                            try:
+                                self.make(f"{much} soapy water")
+                                break
+                            except Died:
+                                raise
+                            except Stop:
+                                if much == 1:
+                                    raise
                         continue
                     except Died:
                         raise
@@ -701,8 +727,8 @@ class Autopilot:
                 self.close()
                 self.say(f"BITTEN ({bite}) and no antiseptic at hand")
                 return
-            self.activity("pick " + re.search(r"\d+", parts[0])[0])
-            self.close()
+            self.ask("pick " + re.search(r"\d+", parts[0])[0])
+            self.close()  # the game shows its list again afterwards
             self.say(f"disinfected the bite ({bite})")
 
     def turn_back_from(self, s, foes):
@@ -791,6 +817,7 @@ class Autopilot:
                  f"{'locked, ' if v['locked'] else ''}controls at {v['controls']}, broken: {', '.join(sorted(set(v['broken'])))}")
         return v
 
+    TOO_SORE = "distress|unmanag|severe|intense"
     BAD_PAIN = "moderate|distract|distress|unmanage|intense|severe"
 
     def rest(self, minutes=60, stamina=4.5, pain=True):
@@ -1558,6 +1585,13 @@ class Autopilot:
 
     EMPTIES = "empty gallon jug, 12 empty plastic bottle, 4 empty glass jar"
 
+    def litres(self):
+        """How much clean water stands at the store."""
+        self.home()
+        names = [n for i in self.ask("look 1 water").get("items", []) for n in i["names"]]
+        found = [re.search(r"^(?:(\d+) x )?.*> (?:([\d.]+) ?(m?)L )?(?:clean )?water\b(?! purif)", n) for n in names]
+        return sum(int(m[1] or 1) * float(m[2] or .25) / (1000 if m[3] else 1) for m in found if m)
+
     def water(self):
         """By night with all empty jugs and bottles to the best known water, and home again."""
         self.home()
@@ -1566,13 +1600,17 @@ class Autopilot:
         hx, hy, hz = self.base_tile()
         spots = [(10, *at) for at in self.trips.get("water", [])]  # a spring, for all that is known
         for at, names in self.seen.items():
-            litres = [re.match(r"([\d.]+) ?(m?)L water\b", n) for n in names]
-            spots += [(float(m[1]) / (1000 if m[2] else 1), *map(int, at.split(","))) for m in litres if m]
+            litres = [re.match(r"water \[([\d.]+) L\]", n) for n in names]  # in a toilet or a tub
+            spots += [(float(m[1]), *map(int, at.split(","))) for m in litres if m]
         spots = sorted((-min(10, much) / (3 + max(abs(x - hx), abs(y - hy)) / 24), x, y)
                        for much, x, y, z in spots if z == hz)
         if not spots:
             raise Stop("no water known, look at toilets, tubs and streams with `search`")
         _score, x, y = spots[0]
+        state = self.state()
+        why = self.unfit(state)
+        if why and max(abs(x - hx), abs(y - hy)) > 100 and not re.search("parched|dehydr", state["thirst"], re.I):
+            raise Stop(f"{why}: rest first, the water is far")
         self.say(f"to the water @{x},{y}")
         try:
             self.keep_save()
@@ -1769,10 +1807,12 @@ class Autopilot:
         for _ in range(48):
             self.needs()
             s = self.state()
-            if re.search("dead|exhaust|sleep" if self.dark(s, 1) else "tired|exhaust|sleep", s["tiredness"], re.I):
+            again = self.hours(s) - self.trips.get("back", -99) < 6  # the second trip of a night starts whole
+            night = self.dark(s, 1) or self.clock(s) >= 17  # or soon: whoever goes to bed now misses it
+            if re.search("dead|exhaust|sleep" if night else "tired|exhaust|sleep", s["tiredness"], re.I):
                 self.sleep()  # by day if it can wait that long, or the days turn round
-            elif not self.dark(s, 1) or self.worst_hp(s) < hp or \
-                    pain and re.search(self.BAD_PAIN, s["pain"], re.I):
+            elif not self.dark(s, 1) or self.worst_hp(s) < (4.2 if again else hp) or \
+                    pain and re.search("distract|" + self.TOO_SORE, s["pain"], re.I):
                 self.to_den()
                 self.pass_time(60)
             else:
@@ -1803,6 +1843,10 @@ class Autopilot:
         for _ in range(times):
             self.home()
             self.fit_for_trip()
+            if self.trips.get("water") and (much := self.litres()) < 3:
+                self.say(f"only {much:.1f} L of water left")
+                self.water()
+                self.fit_for_trip()
             best = self.options()[:4]
             best = [o for o in best if o[0] >= .7 * best[0][0]]  # no choice between a quiet house and a crowd
             if not best:
@@ -1827,6 +1871,7 @@ class Autopilot:
                 tries[f"{x},{y}"] = tries.get(f"{x},{y}", 0) + 1
                 if tries[f"{x},{y}"] >= 2:
                     self.trips["visited"][f"{x},{y}"] = name + " (given up)"
+            self.trips["back"] = self.hours(self.state())
             self.trips_file.write_text(json.dumps(self.trips))
 
     def loot(self, target):

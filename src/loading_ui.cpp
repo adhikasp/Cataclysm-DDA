@@ -1,5 +1,6 @@
 #include "loading_ui.h"
 
+#include "agent_interface.h"
 #include "cached_options.h"
 #include "input.h"
 #include "options.h"
@@ -258,7 +259,7 @@ static void update_state( const std::string &context, const std::string &step )
 
 void loading_ui::show( const std::string &context, const std::string &step )
 {
-    if( test_mode ) {
+    if( test_mode || agent::enabled() ) { // nobody watches the bar
         return;
     }
     update_state( context, step );
