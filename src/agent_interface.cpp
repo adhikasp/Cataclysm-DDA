@@ -1416,7 +1416,7 @@ wait_result take_items( const std::string &line, const std::vector<std::string> 
         for( std::string part; std::getline( parts, part, ',' ); ) {
             part = trim( part );
             const int most = leading_count( part );
-            // "empty jug" is one to fill, whatever else stands there in jugs
+            // "empty jug" is one worth filling, whatever else stands there in jugs
             const bool hollow = string_starts_with( part, "empty " );
             if( hollow ) {
                 part = part.substr( 6 );
@@ -1424,7 +1424,8 @@ wait_result take_items( const std::string &line, const std::vector<std::string> 
             int found = 0;
             for( const item_location &loc : pile ) {
                 if( part.empty() || !lcmatch( plain_name( *loc ), part ) ||
-                    ( hollow && !( loc->is_watertight_container() && loc->is_container_empty() ) ) ) {
+                    ( hollow && !( loc->is_watertight_container() && loc->is_container_empty() &&
+                                  loc->get_volume_capacity() >= 250_ml ) ) ) {
                     continue;
                 }
                 if( u.has_weapon() && !u.can_stash_partial( *loc ) ) {
