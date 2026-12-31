@@ -12,6 +12,9 @@
   home                    just go there
   needs                   eat, drink and take painkillers as far as needed, from what is at hand
   loot NAME | DX DY       go to a place, search it, pulp, and bring everything home
+  trip [N]                pick the best place to loot by itself, save, `loot` it, and so N times over (1);
+                          keeps away from where it was too strong, goes by day, rests and sleeps between
+  places                  how it ranks what is on the map
   build @X,Y NAME         build something on that tile, taking it up again after each fight
   make [N] NAME           the same for crafting, or go on with one lying half done
   haul @X,Y @X,Y NAMES    drag what fits no bag from one tile to another
@@ -19,15 +22,17 @@
   secure                  shut the doors around
   smash @X,Y              break furniture for planks and nails
   board [RADIUS]          nail planks over the windows around (10)
+  recover NAME            fetch a weapon lying around and take it in hand
   den                     make this tile the place to rest and sleep, best a room without windows
 """
 import json
 import re
-from datetime import datetime
+import shutil
 import sys
+from datetime import datetime
 
 # How dangerous one of them is, a plain zombie being 1. First match counts.
-DANGER = [("amalgamation", 8), ("hulk", 30), ("brute", 9), ("turret", 40), ("soldier", 4), ("shocker", 5), ("tough", 1.8),
+DANGER = [("amalgamation", 4), ("hulk", 30), ("brute", 9), ("turret", 40), ("soldier", 4), ("shocker", 5), ("tough", 1.8),
           ("spitter", 2.5), ("boomer", 1.5), ("skeleton", 2), ("grabber", 2.5), ("bear", 8),
           ("moose", 6), ("cougar", 5), ("wolf", 3), ("mi-go", 20), ("child", .5), ("brainless", .7),
           ("swimmer", 1.5), ("hunter", 4), ("predator", 7), ("necro", 5), ("zombie", 1),
@@ -69,13 +74,23 @@ def first_match(table, name, other):
 
 
 # What stays in the pockets when the loot is dropped at home.
-KIT = ["1 hammer", "clean water", "bandage", "first aid", "naproxen", "aspirin", "1 lighter", "matches", "1 flashlight",
+KIT = ["1 hammer", "clean water", "bandage", "gauze", "first aid", "naproxen", "aspirin", "1 lighter", "matches", "1 flashlight",
        "smartphone (UPS)", "protein ration", "pocket watch", "whistle", "ear plugs", "inhaler"]
-WEAPONS = ["Halligan", "axe", "machete", "crowbar", "bat", "spear", "hammer", "knife"]
+WEAPONS = ["Halligan", "axe", "machete", "crowbar", "baseball bat", "spear", "hammer", "knife"]
 # In the order to try; the plain and the perishable first.
 FOOD = ["soup", "canned", "cheese spread", "protein ration", "jerky", "oatmeal", "fruit", "jam", "cereal", "cracker",
         "chips", "granola", "nuts", "chocolate", "candy"]
 DRINK = ["clean water", "apple cider", "juice", "soda", "cola", "milk", "tea", "broth", "soup", "canned fruit"]
+
+# What a place promises, by its name on the map; 0 is not worth the walk.
+PLACES = [(r"lab|microlab|military|bunker|nest|hive|crater|triffid|anthill|mine|sewer|subway|prison", 0),
+          (r"hardware|home improvement|outdoors|\bgun\b|hunting|sporting|army surplus", 12),
+          (r"garage|police|pawn|fire station|farm|cabin|lumber|workshop|scrap", 9),
+          (r"grocer|supermarket|butcher|food|megastore|warehouse|pharmacy|library|book", 8),
+          (r"^house|home|mansion|duplex|apartment|gas station|doctor|clinic|electronic", 7),
+          (r"restaurant|diner|bakery|bar$|liquor|cafe|coffee|orchard (stall|proc)|station|storefront", 5),
+          (r"road|field|park|pond|lake|river|court|cemetery|garden|space|trail|manhole|spring|forest|swamp|"
+           r"playground|orchard|dump|roof|bridge", 0)]
 
 # Furniture that hides what is in it until one stands next to it.
 CONTAINER = re.compile(r"locker|cupboard|dresser|fridge|refrigerator|wardrobe|desk|crate|cabinet|"
@@ -101,13 +116,22 @@ class Autopilot:
         except (OSError, ValueError):
             self.seen = {}
         self.messages = []
+        self.last = None  # the latest look around
         self.turns_fought = 0
         self.lacking = set()  # needs already reported as unmet
         self.retries = {}
+        self.treating = False
         self.enemies = set()  # kinds that were hostile; one that bites and backs off is "neutral" meanwhile
         self.base_file = state_dir / "base.json"
         self.den_file = state_dir / "den.json"
+        self.post_file = state_dir / "post.json"
         self.dose_file = state_dir / "last_dose"
+        self.state_dir = state_dir
+        self.trips_file = state_dir / "trips.json"
+        try:
+            self.trips = json.loads(self.trips_file.read_text())
+        except (OSError, ValueError):
+            self.trips = {"visited": {}, "hazards": []}
 
     # --- talking to the game
 
@@ -120,10 +144,14 @@ class Autopilot:
             r = self.ask("pick Continue after a break")
         # a question or a window in the way is for the caller to answer
         if r.get("category", "DEFAULTMODE") != "DEFAULTMODE":
-            if "In memory of" in str(self.ask("screen")):
-                raise Died("THE SURVIVOR DIED: " + " ".join(self.messages[-6:]))
+            self.check_alive()
             raise Stop("the game asks something, see `state`")
         return r
+
+    def check_alive(self):
+        """For when a window came up that nobody asked for."""
+        if re.search("In memory of|The End|Watch the last moments", str(self.ask("screen"))):
+            raise Died("THE SURVIVOR DIED: " + " ".join(self.messages[-6:]))
 
     def say(self, text):
         self.log_lines.append(text)
@@ -133,6 +161,8 @@ class Autopilot:
         if s.get("safe_mode_stopped"):
             # the skills watch the enemies themselves
             self.do("act ignore_enemy")
+        if self.bars(s["hp"].get("torso", "")):
+            self.last = s
         self.enemies |= {c["name"] for c in s.get("creatures", []) if c["attitude"] == "hostile"}
         return s
 
@@ -164,12 +194,15 @@ class Autopilot:
 
     # --- skills
 
-    def odds(self, s, foes):
-        """The enemies' strength over ours; 1 is an even fight."""
+    def odds(self, s, foes, narrow=False):
+        """The enemies' strength over ours; 1 is an even fight. In the open several at once hold, crush and
+        surround, so a group is worth much more than its members; in a @p narrow place they come one by one."""
+        group = sum(min(1, 15 / max(c["dist"], 1)) for c in foes)
+        crowd = .7 if narrow else 1 + .25 * max(0, group - 1)
         pain = first_match([("mild", .95), ("moderate", .85), ("distract", .7), (".", .5)], s["pain"], 1)
         ours = (4.5 * self.worst_hp(s) / 5 * (.35 + .65 * self.bars(s["stamina"]) / 5) * pain *
                 (.5 if s["wielding"] == "nothing" else 1))
-        return self.danger(foes) / max(ours, .1)
+        return self.danger(foes) * crowd / max(ours, .1)
 
     @staticmethod
     def pace(foe):
@@ -199,6 +232,47 @@ class Autopilot:
                     places.append((lead - .1 * far(px + x, py + y, *home), lead, px + x, py + y))
         places.sort(reverse=True)
         return [p[1:] for p in places[::max(1, len(places) // 40)][:5]]
+
+    BLOCKED = "#\"+ T"  # walls, windows, shut doors, never seen, trees
+
+    def spread(self, s, starts, wall=None):
+        """Steps from the nearest of @p starts to every tile on the map around us that can be walked to."""
+        rx, ry = s["map_radius"]
+        steps = dict.fromkeys(starts, 0)
+        todo = list(steps)
+        for x, y in todo:
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    n = x + dx, y + dy
+                    if n in steps or n == wall or abs(n[0]) > rx or abs(n[1]) > ry or \
+                            s["map"][n[1] + ry][n[0] + rx] in self.BLOCKED:
+                        continue
+                    steps[n] = steps[x, y] + 1
+                    todo.append(n)
+        return steps
+
+    @staticmethod
+    def sides(steps, x, y):
+        """On how many sides of that tile they arrive; those with a long way round come too late to count."""
+        near = [steps[x + dx, y + dy] for dx in (-1, 0, 1) for dy in (-1, 0, 1)
+                if (dx or dy) and (x + dx, y + dy) in steps]
+        return sum(n <= min(near) + 12 for n in near)
+
+    def narrow(self, s, foes):
+        """(on how many sides they can stand next to us here, the nearest tile where that is one, or None)"""
+        rx, ry = s["map_radius"]
+        starts = [(max(-rx, min(rx, c["dx"])), max(-ry, min(ry, c["dy"]))) for c in foes[:12]]
+        here = self.sides(self.spread(s, starts, (0, 0)), 0, 0)
+        if here <= 1:
+            return here, None
+        theirs, best = self.spread(s, starts), None
+        for (x, y), n in self.spread(s, [(0, 0)]).items():
+            if not 0 < n <= 14 or best and n >= best[0] or (x, y) in starts or \
+                    s["map"][y + ry][x + rx] not in ".`',!$" or theirs.get((x, y), 99) <= n + 1:
+                continue
+            if self.sides(theirs, x, y) <= 4 and self.sides(self.spread(s, starts, (x, y)), x, y) == 1:
+                best = n, x, y
+        return here, best and (best[0], s["pos"][0] + best[1], s["pos"][1] + best[2])
 
     def base_tile(self):
         return json.loads(self.base_file.read_text()) if self.base_file.exists() else None
@@ -239,8 +313,36 @@ class Autopilot:
     def arm(self):
         """Take up a weapon again after losing it."""
         for weapon in WEAPONS:
-            if self.ask("wield " + weapon)["ok"] and self.do("state")["wielding"] != "nothing":
+            if self.wield(weapon):
                 return True
+        return False
+
+    def wield(self, weapon):
+        """Take the weapon in hand; the one held before goes to its holster or bag, else to the ground."""
+        r = self.ask("wield " + weapon)
+        entries = [re.sub(r"^>? *\d+: ", "", e) for e in r.get("menu", {}).get("entries", []) if "(disabled)" not in e]
+        put = next((e for start in ("Store in ++", "Store", "Drop") for e in entries if e.startswith(start)), None)
+        if put:
+            self.do("pick " + put.split("|")[0].strip())
+        elif entries:
+            self.ask("act QUIT")
+        return weapon.lower() in self.do("state")["wielding"].lower()
+
+    def recover(self, weapon):
+        """Fetch the weapon that a fight took out of the hands."""
+        look = self.ask(f"look 25 {weapon}")
+        for i in look.get("items", []):
+            x, y = look["center"][0] + i["dx"], look["center"][1] + i["dy"]
+            try:
+                self.do(f"goto @{x},{y}")
+            except Died:
+                raise
+            except Stop:
+                continue
+            if self.wield(weapon):
+                self.say(f"got the {weapon} back")
+                return True
+        self.say(f"LOST: {weapon}")
         return False
 
     def fight(self, within=20):
@@ -248,6 +350,7 @@ class Autopilot:
         first = len(self.messages)
         moves, useless = [], set()
         unarmed = False  # there is no weapon that these hands can hold
+        weapon = None
         ignored, last = 0, 99  # waits in a row in which nothing came closer
         for _ in range(400):
             s = self.state()
@@ -259,9 +362,14 @@ class Autopilot:
             if ignored >= 3 and last > 8 and self.bars(s["stamina"]) >= 4:
                 self.say(f"left alone: {foes[0]['name']} {last} m away does not come")
                 return "alone"
+            if s["wielding"] != "nothing":
+                weapon = weapon or s["wielding"]
+            elif weapon and not unarmed and moves[-1:] != ["take_weapon"]:
+                self.say(f"the {weapon} is out of our hands: " + " ".join(self.messages[-8:]))
             near = [c for c in foes if c["dist"] <= 1]
             held = "Grabbed" in str(s["effects"])
-            odds, breath = self.odds(s, foes), self.bars(s["stamina"])
+            sides, gap = self.narrow(s, foes)
+            odds, breath = self.odds(s, foes, sides <= 1), self.bars(s["stamina"])
             options, act = {}, {}
 
             def offer(key, text, call):
@@ -278,6 +386,9 @@ class Autopilot:
                 if 2 < foes[0]["dist"] <= 12:  # at 2 m, waiting gives the first blow and climbs no window
                     offer("approach", f"walk up to the {foes[0]['name']}, {foes[0]['dist']} m away",
                           lambda: self.do(f"goto {foes[0]['dx']} {foes[0]['dy']} 1 3")["ok"])
+            if not held and gap:
+                offer("narrow_place", f"{gap[0]} steps to a narrow place where only one of them can reach you at a "
+                      "time", lambda: self.steps_to(s, gap[1:], 15))
             if not held:
                 places = self.way_out(s, foes)
                 home = self.base_tile()
@@ -301,11 +412,14 @@ class Autopilot:
             if max(map(self.pace, foes[:3])) >= 1.25 and away:  # running from it only costs the breath
                 away = "go_home" if "go_home" in options else None
             rule = ("take_weapon" if "take_weapon" in options else
+                    "narrow_place" if "narrow_place" in options and len(foes) > 1 and odds > .5 else
                     away if away and (odds > 1 or (breath < 2 and not near)) else
                     weakest or next(k for k in ("wait", "approach", away, *options) if k in options))
             text = (self.describe(s, foes) + (" You are held and cannot walk." if held else "") +
                     f"\nBy strength, health and breath together the enemies are {odds:.1f} times as strong as "
                     "the survivor. A blow takes much breath, and without breath blows are slow and weak." +
+                    (" You stand in a narrow place, only one of them can reach you at a time." if sides <= 1 else
+                     f" They can stand on {sides} sides of you; several at once hold and crush.") +
                     "\nLast moves: " + (", ".join(moves[-5:]) or "none") + "." +
                     "\nJust happened: " + (" ".join(self.messages[max(first, len(self.messages) - 4):]) or "nothing"))
             choice = self.decider.pick("move", text, "Which move is best for the survivor now? Kill what can be "
@@ -323,6 +437,9 @@ class Autopilot:
         if moves:
             self.say("fight: " + "; ".join(dead[:6]) + " (" + ", ".join(
                 f"{k} {moves.count(k)}x" for k in dict.fromkeys(moves)) + ")")
+            if weapon and self.state()["wielding"] != weapon:
+                self.recover(weapon)
+            self.treat()
 
     def wait(self, foes):
         """One turn, or a few while nothing is close."""
@@ -339,7 +456,7 @@ class Autopilot:
         else:
             self.messages += [m for m in r.get("messages", []) if "safe mode" not in m]
 
-    TOO_MANY = 2.5  # times our strength; travelling on is not worth it then
+    TOO_MANY = 1.5  # times our strength; travelling on is not worth it then
 
     def unfit(self, s):
         """Why the survivor should not go on, or None."""
@@ -347,8 +464,59 @@ class Autopilot:
         return ("broken " + ", ".join(broken) if broken else
                 "badly hurt" if self.worst_hp(s) < 2.5 else
                 "no weapon" if s["wielding"] == "nothing" and not self.arm() else
-                "bleeding" if re.search("bleed|hypovol", str(s["effects"]), re.I) else
+                "bleeding" if self.bleeding(s) or "hypovol" in str(s["effects"]).lower() else
                 "in pain" if re.search("distress|unmanag|severe|intense", s["pain"], re.I) else None)
+
+    @staticmethod
+    def bleeding(s):
+        return [w for w in s.get("wounds", []) if w.get("bleeding")]
+
+    def treat(self):
+        """Stop the bleeding, then clean and bandage the other wounds, with what is at hand."""
+        if self.treating:  # making bandages may lead to a fight, and that back to here
+            return
+        self.treating = True
+        failed = set()
+        try:
+            for _ in range(15):
+                s = self.state()
+                todo = sorted((w for w in s["wounds"] if w["can_treat"] and w["part"] not in failed),
+                              key=lambda w: not w.get("bleeding"))
+                if not todo or self.hostiles(s, 6):
+                    return
+                part, bleeds = todo[0]["part"], bool(todo[0].get("bleeding"))
+                r = self.ask(f"treat {part}")
+                can = [re.sub(r"^>? *\d+: | \(x\d+\)$", "", e.strip()) for e in r.get("menu", {}).get("entries", [])
+                       if "(disabled)" not in e]
+                best = next((e for word in (("staunch",) if bleeds else ("bandage ", "")) for e in can
+                             if word in e.lower()), None)
+                if best:
+                    if self.activity(f"pick {best}"):
+                        self.say(f"treated {part}: {best}")
+                    continue
+                self.ask("act QUIT")
+                try:
+                    if "bandages" in failed:
+                        raise Stop("no more bandages to make")
+                    self.make("makeshift bandage")
+                except Died:
+                    raise
+                except Stop:
+                    failed |= {"bandages", part}
+                    if bleeds:
+                        self.say(f"BLEEDING ({part}) and nothing to stop it with")
+        finally:
+            self.treating = False
+
+    def turn_back_from(self, s, foes):
+        """Not on against such odds, and remember where that was."""
+        if self.odds(s, foes) <= self.TOO_MANY:
+            return
+        x, y, _z = s["pos"]
+        near = min(foes, key=lambda c: c["dist"])
+        self.trips["hazards"].append([(x + near["dx"]) // 24, (y + near["dy"]) // 24,
+                                      round(self.danger(foes), 1), round(self.hours(s)), near["name"]])
+        raise Stop(f"too many on the way: {self.describe(s, foes)}")
 
     def go(self, target):
         # "DX DY" counts from where the walk begins, so an interrupted one does not start over from there
@@ -359,13 +527,14 @@ class Autopilot:
             s = self.state()
             foes = self.hostiles(s, 20)
             if foes:
+                if min(c["dist"] for c in foes) > 6:  # there is still time to leave
+                    self.turn_back_from(s, self.hostiles(s))
                 self.fight()
                 s = self.state()
                 if bad := self.unfit(s):
                     raise Stop(f"turning back, {bad}: {self.describe(s, [])}")
             ahead = self.hostiles(s)
-            if self.odds(s, ahead) > self.TOO_MANY:
-                raise Stop(f"too many on the way: {self.describe(s, ahead)}")
+            self.turn_back_from(s, ahead)
             if goal:
                 target = " ".join(str(g - p // size) for g, p in zip(goal, self.state()["pos"]))
                 if target == "0 0":
@@ -395,6 +564,7 @@ class Autopilot:
     def rest(self, minutes=60, stamina=4.5, pain=True):
         """Until breath (and pain) are fine again; fights what comes close meanwhile."""
         shut, end = False, None
+        self.treat()
         for _ in range(minutes * 2):
             s = self.state()
             end = end or self.hours(s) + minutes / 60
@@ -456,6 +626,7 @@ class Autopilot:
                     self.ask("act QUIT")
                 return False
             else:
+                self.check_alive()
                 raise Stop(f"the game asks something ({where}), see `state`")
         return False
 
@@ -575,16 +746,19 @@ class Autopilot:
             self.needs()
             self.to_den()
             r = self.ask("act sleep")
-            for answer in ("pick Yes", "pick No", "act NO"):
-                if r.get("category", "DEFAULTMODE") == "DEFAULTMODE":
-                    break
-                r = self.ask(answer)
-            for _ in range(8):
+            for _ in range(40):
                 self.messages += r.get("messages", [])
-                if "trouble sleeping" not in str(r.get("menu", "")):
+                where = r.get("category", "DEFAULTMODE")
+                if where == "DEFAULTMODE":
                     break
-                r = self.ask("pick Continue trying to fall asleep and")
-            if r.get("category", "DEFAULTMODE") != "DEFAULTMODE":
+                if "trouble sleeping" in str(r.get("menu", "")):
+                    r = self.ask("pick Continue trying to fall asleep and")
+                elif where == "CANCEL_ACTIVITY_OR_IGNORE_QUERY":
+                    close = self.hostiles(self.ask("state"), 8)
+                    r = self.ask("act YES" if close else "act NO")
+                else:  # sleep now? set the alarm?
+                    r = next((r for r in map(self.ask, ("pick Yes", "pick No", "act NO")) if r["ok"]), r)
+            else:
                 raise Stop("the game asks something, see `state`")
             self.say(f"slept until {self.state()['time']}")
 
@@ -593,6 +767,51 @@ class Autopilot:
         """The text of the window on top."""
         windows = r.get("windows") or [{}]
         return str(windows[-1])
+
+    def hunt(self, target, times=3):
+        """Thin out what roams near the house: go and be seen, then meet them one by one in the doorway."""
+        for _ in range(times):
+            self.needs()
+            self.rest(60, 4.5, False)
+            if bad := self.unfit(self.state()):
+                raise Stop(f"no hunting, {bad}")
+            x, y, _z = self.state()["pos"]
+            dx, dy = (int(n) for n in target.split())
+            foes = []
+            for i in range(1, 9):
+                s = self.state()
+                if foes := self.hostiles(s, 32):
+                    break
+                self.do(f"goto @{x + dx * i // 8},{y + dy * i // 8} 1 40")
+            if not foes:
+                self.say("nobody there")
+                return
+            self.say(f"seen: {self.describe(self.state(), foes)}")
+            self.yell()
+            post = self.base_tile() if not self.post_file.exists() else json.loads(self.post_file.read_text())
+            for _step in range(12):
+                s = self.state()
+                if self.hostiles(s, 1) or not self.steps_to(s, post, 15) or self.state()["pos"] == post:
+                    break
+            for waited in range(24):
+                if self.hostiles(self.state(), 12):
+                    self.fight(12)
+                    continue
+                if waited in (0, 8):
+                    self.yell()
+                elif waited > 12 and not self.hostiles(self.state(), 45):
+                    break
+                self.do("act pause 5")
+            s = self.state()
+            self.say(f"after it: {self.describe(s, self.hostiles(s))}")
+
+    def yell(self):
+        self.ask("act chat")
+        self.messages += self.ask("pick 0").get("messages", [])
+
+    def post(self):
+        """Fight from this tile when hunting: just inside a door is best."""
+        self.post_file.write_text(json.dumps(self.do("state")["pos"]))
 
     def pulp(self, radius=12):
         failed = {}
@@ -632,6 +851,10 @@ class Autopilot:
             s = self.state()
             if self.hostiles(s, 15):
                 self.fight()
+                s = self.state()
+                if bad := self.unfit(s):
+                    raise Stop(f"leaving, {bad}: {self.describe(s, [])}")
+                self.turn_back_from(s, self.hostiles(s))
             look = self.do(f"look {radius}")
             self.note_items(look)
             cx, cy, z = look["center"]
@@ -796,6 +1019,7 @@ class Autopilot:
     def needs(self):
         failed = set()
         self.visited = set()
+        self.treat()
         for _ in range(12):
             s = self.state()
             if self.hostiles(s, 15) and self.fight() != "alone":
@@ -844,6 +1068,136 @@ class Autopilot:
                         return True
         return False
 
+    # --- trips
+
+    def options(self):
+        """Places worth looting as (score, name, x, y, distance, risk), best first, x and y in map tiles."""
+        s = self.state()
+        here = [p // 24 for p in s["pos"][:2]]
+        home = [p // 24 for p in (self.base_tile() or s["pos"])[:2]]
+        now = self.hours(s)
+        found = [(name, here[0] + dx, here[1] + dy) for name, dx, dy in self.do("overmap 15")["places"]]
+        built = [(x, y) for name, x, y in found if first_match(PLACES, name, 3)]
+        out = []
+        for name, x, y in found:
+            worth = first_match(PLACES, name, 3)
+            if not worth or f"{x},{y}" in self.trips["visited"] or [x, y] == home:
+                continue
+            dist = max(abs(x - home[0]), abs(y - home[1]))
+            # the way there passes by what was met before; they wander off with the days
+            way = [(home[0] + (x - home[0]) * i / max(dist, 1), home[1] + (y - home[1]) * i / max(dist, 1))
+                   for i in range(dist + 1)]
+            met = sum(power / 2 ** (abs(now - at) / 48) for hx, hy, power, at, *_ in self.trips["hazards"]
+                      if min(max(abs(hx - wx), abs(hy - wy)) for wx, wy in way) <= 1.5)
+            town = sum(max(abs(x - bx), abs(y - by)) <= 2 for bx, by in built) - 1
+            risk = met / 3 + town / 6
+            out.append((worth / (3 + dist) / (1 + risk), name, x, y, dist, risk))
+        return sorted(out, reverse=True)
+
+    def places(self):
+        home = [p // 24 for p in (self.base_tile() or self.state()["pos"])[:2]]
+        self.say("score, place, map tiles from home, risk: " + "; ".join(
+            f"{score:.2f} {name} ({x - home[0]:+d},{y - home[1]:+d}) {risk:.1f}"
+            for score, name, x, y, _d, risk in self.options()[:15]))
+
+    def keep_save(self):
+        """The way back if a trip ends badly: before-trip-1 is the newest of three."""
+        r = self.ask("save")
+        if not r["ok"]:
+            raise Stop(f"not saved: {r.get('error', '')}")
+        old = [self.state_dir / f"before-trip-{i}" for i in (1, 2, 3)]
+        shutil.rmtree(old[2], ignore_errors=True)
+        for a, b in ((old[1], old[2]), (old[0], old[1])):
+            if a.exists():
+                a.rename(b)
+        shutil.copytree(self.state_dir / "user" / "save", old[0])
+
+    def bandages(self, enough=6):
+        """Some to take along: a wound that bleeds does not wait until home."""
+        for _ in range(10):
+            have = sum(int(n or 1) for n in re.findall(
+                r"(?:(\d+) x )?(?:makeshift |adhesive |bleached |boiled )*bandage", str(self.ask("inv")["inventory"])))
+            if have >= enough:
+                return
+            look = self.ask("look 6 bandage")
+            lying = [i for i in look["items"] if any("progress" not in n for n in i["names"])]
+            if lying:
+                cx, cy, _z = look["center"]
+                self.do(f"take @{cx + lying[0]['dx']},{cy + lying[0]['dy']} bandage")
+                continue
+            try:
+                self.make("makeshift bandage")
+            except Died:
+                raise
+            except Stop as why:
+                self.say(f"only {have} bandages: {why}")
+                return
+
+    def fit_for_trip(self):
+        """Sleep, heal and wait for daylight at home."""
+        for _ in range(48):
+            self.needs()
+            s = self.state()
+            night = not 5 <= self.clock(s) <= 19
+            if re.search("tired|exhaust|sleep" if night else "dead|exhaust|sleep", s["tiredness"], re.I):
+                self.sleep()  # by night if it can wait that long, or the days turn round
+            elif not 5.5 <= self.clock(s) <= 17.5 or self.worst_hp(s) < 3.5 or \
+                    re.search(self.BAD_PAIN, s["pain"], re.I):
+                self.to_den()
+                self.pass_time(60)
+            else:
+                self.rest(60, 4.5, False)
+                self.bandages()
+                return
+        s = self.state()
+        if self.worst_hp(s) < 3 or not 5.5 <= self.clock(s) <= 17.5:
+            raise Stop("still not fit to go out: " + self.describe(s, []))
+
+    @staticmethod
+    def clock(s):
+        at = datetime.strptime(s["time"].replace(" ", ""), "%I:%M:%S%p")
+        return at.hour + at.minute / 60
+
+    def pass_time(self, minutes):
+        end = self.hours(self.state()) + minutes / 60
+        self.treat()
+        while self.hours(s := self.state()) < end:
+            if self.hostiles(s, 8) and self.fight(8) != "alone":
+                continue
+            self.ask("act wait")
+            self.ask("pick Wait a while")
+            if not self.activity("pick 1 hour" if minutes >= 60 else "pick 30 minutes"):
+                self.do("act pause 30")
+
+    def trip(self, times=1):
+        for _ in range(times):
+            self.home()
+            self.fit_for_trip()
+            best = self.options()[:4]
+            if not best:
+                raise Stop("nothing left on the map that is worth a trip")
+            options = {f"place_{i + 1}": f"{name}, {dist} map tiles away, risk {risk:.1f} (0 is quiet, over 2 is bad)"
+                       for i, (_v, name, _x, _y, dist, risk) in enumerate(best)}
+            s = self.state()
+            choice = self.decider.pick("trip", self.describe(s, []) + " The house is safe and has food for some days; "
+                                       "a gun, a saw, a wrench, books and more food are wanted.",
+                                       "Where should the survivor go looting next, and come back alive?",
+                                       options, "place_1")
+            _v, name, x, y, dist, risk = best[int(choice[6:]) - 1]
+            self.say(f"--- {s['date'].split(', ')[-1]} {s['time']}: to the {name}, {dist} map tiles, risk {risk:.1f}")
+            self.keep_save()
+            before = len(self.log_lines)
+            hx, hy = (p // 24 for p in s["pos"][:2])
+            self.loot(f"{x - hx} {y - hy}")
+            if not any("cut short" in line for line in self.log_lines[before:]):
+                self.trips["visited"][f"{x},{y}"] = name
+            else:  # a place that cannot be reached is not tried for ever
+                tries = self.trips.setdefault("tries", {})
+                tries[f"{x},{y}"] = tries.get(f"{x},{y}", 0) + 1
+                if tries[f"{x},{y}"] >= 2:
+                    self.trips["visited"][f"{x},{y}"] = name + " (given up)"
+            self.trips_file.write_text(json.dumps(self.trips))
+
     def loot(self, target):
         self.needs()
         self.rest(60, 4.5, False)
@@ -882,7 +1236,7 @@ class Autopilot:
                 self.rest(int(args[0]) if args else 60)
             elif name == "seen":
                 self.find_seen(" ".join(args))
-            elif name in ("base", "home", "stash", "needs", "secure", "den"):
+            elif name in ("base", "home", "stash", "needs", "secure", "den", "places", "treat", "bandages", "post"):
                 getattr(self, name)()
             elif name == "build":
                 self.build(args[0], " ".join(args[1:]))
@@ -892,8 +1246,14 @@ class Autopilot:
                 self.board(int(args[0]) if args else 10)
             elif name == "make":
                 self.make(" ".join(args))
+            elif name == "recover":
+                self.recover(" ".join(args))
             elif name == "haul":
                 self.haul(args[0], args[1], " ".join(args[2:]))
+            elif name == "hunt":
+                self.hunt(" ".join(args[:2]))
+            elif name == "trip":
+                self.trip(int(args[0]) if args else 1)
             elif name == "loot":
                 self.loot(" ".join(args))
             elif name == "search":
@@ -901,9 +1261,20 @@ class Autopilot:
                 self.search(radius, " ".join(args))
             else:
                 sys.exit(__doc__)
+        except Died as why:
+            self.say(f"STOPPED: {why}")
+            if self.last:  # a place to keep away from
+                x, y = (p // 24 for p in self.last["pos"][:2])
+                foes = self.hostiles(self.last, 12)
+                self.trips["hazards"].append([x, y, round(2 * self.danger(foes), 1), round(self.hours(self.last)),
+                                              "died here"])
+                self.say(f"at map tile {x},{y}: {self.describe(self.last, foes)}")
         except Stop as why:
             self.say(f"STOPPED: {why}")
         self.seen_file.write_text(json.dumps(self.seen, ensure_ascii=False))
+        self.trips_file.write_text(json.dumps(self.trips))
+        with open(self.state_dir / "messages.log", "a") as log:
+            log.write(f"--- {' '.join(words)}\n" + "\n".join(self.messages) + "\n")
         if self.turns_fought:
             self.say(f"({self.turns_fought} turns of fighting)")
         return self.log_lines, self.messages

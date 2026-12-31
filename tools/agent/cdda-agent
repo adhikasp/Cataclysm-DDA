@@ -147,6 +147,11 @@ def show(r, seen=None):
             "".join(f"  {k} down to {v}" for k, v in r["lowered_stats"].items()))
         add(f"{r['move_mode']}, wielding {r['wielding']}, carry {r['carry']}")
         needs = [r[k] for k in ("hunger", "thirst", "tiredness", "warmth") if r[k].strip()]
+        if r.get("wounds"):
+            wounds = [w["part"] + " " + w["name"] + (" BLEEDING" if w.get("bleeding") else "")
+                      for w in r["wounds"] if "bruising" not in w["name"]]
+            bruises = len(r["wounds"]) - len(wounds)
+            add("wounds: " + ", ".join(wounds + ([f"{bruises} bruises"] if bruises else [])))
         add("needs: " + ", ".join(needs) + ("  effects: " + ", ".join(r["effects"]) if r["effects"] else ""))
         if "activity" in r:
             add("activity: " + r["activity"])

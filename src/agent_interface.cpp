@@ -88,6 +88,7 @@
 #include "vpart_position.h"
 #include "weather.h"
 #include "worldfactory.h"
+#include "wound.h"
 
 static const flag_id json_flag_CANNOT_MOVE( "CANNOT_MOVE" );
 
@@ -687,6 +688,22 @@ void write_status( JsonOut &json )
         }
     }
     json.end_array();
+    // The body window lists these. The bleeding ones kill when nothing is done about them.
+    json.member( "wounds" );
+    json.start_array();
+    for( const bodypart_id &bp : u.get_all_body_parts() ) {
+        for( const wound &wd : u.wounds_on( bp ) ) {
+            json.start_object();
+            json.member( "part", body_part_name( bp ) );
+            json.member( "name", wd.type->get_name() );
+            if( wd.type->is_bleeding_wound() ) {
+                json.member( "bleeding", true );
+            }
+            json.member( "can_treat", wd.is_fixable() );
+            json.end_object();
+        }
+    }
+    json.end_array();
     if( u.activity ) {
         json.member( "activity", u.activity.id().str() );
     }
@@ -832,6 +849,7 @@ void write_overmap( JsonOut &json, int radius )
     json.member( "overmap" );
     json.start_array();
     std::map<std::string, std::pair<int, tripoint_rel_omt>> places;
+    std::vector<std::pair<std::string, tripoint_rel_omt>> buildings;
     for( int y = -radius; y <= radius; ++y ) {
         std::string row;
         for( int x = -radius; x <= radius; ++x ) {
@@ -851,9 +869,23 @@ void write_overmap( JsonOut &json, int radius )
                 if( it == places.end() || dist < it->second.first ) {
                     places[name] = { dist, d };
                 }
+                if( name != "field" && !lcmatch( name, "forest" ) && !lcmatch( name, "road" ) ) {
+                    buildings.emplace_back( name, d );
+                }
             }
         }
         json.write( row );
+    }
+    json.end_array();
+    // every one of them, where "nearest" has one of each kind
+    json.member( "places" );
+    json.start_array();
+    for( const auto &[name, d] : buildings ) {
+        json.start_array();
+        json.write( name );
+        json.write( d.x() );
+        json.write( d.y() );
+        json.end_array();
     }
     json.end_array();
     json.member( "nearest" );
@@ -910,7 +942,8 @@ struct running_command {
     std::string stopped;
     // To notice trouble between steps.
     int hp = 0;
-    std::set<const Creature *> hostiles;
+    // With how far away they were.
+    std::map<const Creature *, int> hostiles;
     std::string category;
     tripoint_abs_ms pos;
     bool moving = false;
@@ -931,12 +964,12 @@ std::string pending_action;
 bool has_pending_action = false;
 bool gave_action = false;
 
-std::set<const Creature *> visible_hostiles()
+std::map<const Creature *, int> visible_hostiles()
 {
-    std::set<const Creature *> result;
+    std::map<const Creature *, int> result;
     for( const seen_creature &s : seen_creatures() ) {
         if( is_hostile( *s.critter ) ) {
-            result.insert( s.critter );
+            result[s.critter] = rl_dist( s.critter->pos_abs(), get_avatar().pos_abs() );
         }
     }
     return result;
@@ -1036,9 +1069,15 @@ std::string reason_to_stop( running_command &cmd )
     if( total_hp() < cmd.hp ) {
         return "you were hurt";
     }
-    for( const Creature *c : visible_hostiles() ) {
-        if( cmd.hostiles.count( c ) == 0 ) {
+    for( const auto &[c, dist] : visible_hostiles() ) {
+        const auto known = cmd.hostiles.find( c );
+        if( known == cmd.hostiles.end() ) {
             return "a new hostile came into view: " + remove_color_tags( c->get_name() );
+        }
+        // One seen from afar is not forgotten: again at two thirds of the distance.
+        if( ( cmd.moving || cmd.target || cmd.target_omt ) && dist <= 24 && dist * 3 <= known->second * 2 ) {
+            return string_format( "a hostile is now %d m away: %s", dist,
+                                  remove_color_tags( c->get_name() ) );
         }
     }
     const tripoint_abs_ms pos = get_avatar().pos_abs();
@@ -1634,6 +1673,24 @@ wait_result build( const std::string &line, const std::vector<std::string> &word
     } );
 }
 
+// The menu of treatments for the wounds of one body part, as the body window opens it.
+wait_result treat( const std::string &part )
+{
+    avatar &u = get_avatar();
+    for( const bodypart_id &bp : u.get_all_body_parts() ) {
+        if( u.has_wounds( bp ) && ( part.empty() || lcmatch( body_part_name( bp ), part ) ) ) {
+            running_command cmd;
+            cmd.name = "treat";
+            cmd.note = body_part_name( bp );
+            return begin_job( std::move( cmd ), [bp]() {
+                get_avatar().pick_wound_fix( bp );
+            } );
+        }
+    }
+    reply_error( "no wound there" );
+    return wait_result::idle;
+}
+
 wait_result make( const std::string &line, const std::vector<std::string> &words )
 {
     avatar &u = get_avatar();
@@ -1760,6 +1817,15 @@ wait_result start_command( const std::string &line )
                 write_overmap( json, number( 1, 15 ) );
             }
         } );
+    } else if( name == "save" ) {
+        // unlike the quicksave key, which does nothing if only long activities went by since the last
+        if( !in_game() || category() != "DEFAULTMODE" ) {
+            reply_error( "save only works on the main map" );
+        } else if( g->save() ) {
+            reply( []( JsonOut & ) {} );
+        } else {
+            reply_error( "the game could not be saved" );
+        }
     } else if( name == "messages" ) {
         reply( [&number]( JsonOut & json ) {
             write_messages( json, number( 1, 30 ) );
@@ -1938,6 +2004,12 @@ wait_result start_command( const std::string &line )
                 }
             } );
         }
+    } else if( name == "treat" ) {
+        if( !in_game() || category() != "DEFAULTMODE" ) {
+            reply_error( "treat only works on the main map" );
+            return wait_result::idle;
+        }
+        return treat( rest_of_line( line, 1 ) );
     } else if( name == "haul" ) {
         if( !in_game() || category() != "DEFAULTMODE" ) {
             reply_error( "haul only works on the main map" );

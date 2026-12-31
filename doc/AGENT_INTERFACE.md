@@ -31,7 +31,7 @@ or is cut short. `--json` prints the raw replies.
 
 | Command | What it does |
 |---|---|
-| `state` | Date, health, needs, visible creatures, map around you, new messages |
+| `state` | Date, health, wounds, needs, visible creatures, map around you, new messages |
 | `look [RADIUS] [TEXT]` | Visible items, furniture, doors, stairs and vehicles with offsets, or only those with TEXT in their name. Fire, smoke and the like come first, as DANGER |
 | `inv` | What you carry, bag by bag |
 | `info ITEM` | The game's description of an item on you or next to you |
@@ -49,6 +49,8 @@ or is cut short. `--json` prints the raw replies.
 | `recipes [TEXT]` | What can be made here and now, and what is missing for the rest |
 | `make [N] NAME` | Craft it |
 | `build TILE [NAME]` | Build it on that tile next to you, or go on with what is half built; without NAME, what is possible |
+| `treat [PART]` | Look after a wound: the game's list of what can be done for it |
+| `save` | Save the game now |
 | `pick N\|TEXT` | Choose an entry of the open list menu, by number or by part of its name |
 | `find TEXT` | Move down a list, in screens that are not list menus, until TEXT is highlighted |
 | `key KEY...` | Press keys: `a`, `A`, `ENTER`, `ESC`, `TAB`, `UP`, `F1`, `CTRL+A` |
@@ -77,7 +79,10 @@ Good to know when playing:
 - The game's safe mode asks before every step while a hostile is in view, however
   far away. Commands stop for new hostiles anyway, so `act safemode` can turn it
   off.
-- To fight, walk into the enemy.
+- Walks stop when a new hostile comes in sight, and when a known one has come
+  much nearer.
+- To fight, walk into the enemy. Never in the open against several: they hold
+  and crush, breath runs out, and without breath the weapon drops.
 
 ## Many turns at once: `cdda-agent auto SKILL`
 
@@ -87,9 +92,12 @@ lines. You set the goals, it does the steps:
 | Skill | What it does |
 |---|---|
 | `loot NAME\|DX DY` | Go to a place, search it, pulp the corpses, bring everything home |
+| `places`, `trip [TIMES]` | Which known places are worth going to, and how risky; pick one, save, loot it, come home |
 | `go NAME\|DX DY\|@X,Y`, `home` | Travel, dealing with what comes up |
 | `search [RADIUS] [TEXT]`, `seen TEXT` | Take what is worth having; where something was noticed |
 | `fight [RADIUS]`, `pulp [RADIUS]` | Until nothing hostile is near; make corpses stay dead |
+| `hunt DX DY`, `post` | Draw enemies from that side to a doorway and fight them there, one at a time; make this tile that doorway |
+| `treat`, `bandages`, `recover NAME` | Stop bleeding and bandage; make bandages; fetch a lost weapon |
 | `base`, `den` | Make this tile the store, or the place to rest and sleep |
 | `stash`, `needs` | Drop the loot at the store; eat, drink and take painkillers, from there too |
 | `rest [MINUTES]`, `sleep` | Behind shut doors, getting up for whatever attacks |
