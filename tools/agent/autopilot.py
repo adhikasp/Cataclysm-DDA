@@ -104,7 +104,8 @@ KIT = ["glock", "holster", "pistol", "revolver", "ACP", "9x19", "1 hammer", "Hal
        "stun gun", "tear gas", "ballistic plate", "smartphone (UPS)", "protein ration", "pocket watch", "whistle", "ear plugs", "inhaler"]
 # In the order to try; the plain and the perishable first.
 FOOD = ["soup", "canned", "cheese spread", "protein ration", "jerky", "oatmeal", "fruit", "jam", "cereal", "cracker",
-        "chips", "granola", "nuts", "chocolate", "candy"]
+        "chips", "granola", "nuts", "peanut butter", "pastries", "bread", "bacon", "sausage", "cheese", "pickles", "beans",
+        "fast noodles", "chocolate", "candy", "honey", "tomato sauce", "pesto", "cattail stalk", "lotus", "berries"]
 DRINK = ["clean water", "apple cider", "juice", "soda", "cola", "milk", "tea", "broth", "soup", "canned fruit",
          "water"]  # from a tap or a tank: seldom bad, thirst is worse
 
@@ -182,6 +183,10 @@ class Autopilot:
         if "Diving will destroy" in str(r.get("menu", "")):  # the way led into deep water
             self.ask("act QUIT")
             r = {**self.ask("state"), "stopped": "deep water ahead"}
+        if r.get("category") == "YESNO" and "Really step into" in self.question(r):  # acid, fire, a trap
+            why = re.search(r"Really step into ([^?]*)", self.question(r))[1]
+            self.ask("act NO")
+            r = {**self.ask("state"), "stopped": f"{why} in the way"}
         # a question or a window in the way is for the caller to answer
         if r.get("category", "DEFAULTMODE") != "DEFAULTMODE":
             self.check_alive()
@@ -744,6 +749,7 @@ class Autopilot:
                         re.search(r"\bbandage", str(self.ask("inv"))):  # two portions a wound
                     failed.add((part, "soap"))
                     try:
+                        self.vessel()
                         for much in dict.fromkeys((2 * min(4, int(unclean[1] or 1)), 2, 1)):
                             try:
                                 self.make(f"{much} soapy water")
@@ -909,7 +915,7 @@ class Autopilot:
         Any other question is left to the caller, or refused with other="no"."""
         self.in_need = self.too_full = False
         self.missing = ""
-        r = self.ask(line)
+        r, no_vessel = self.ask(line), False
         for _ in range(60):
             self.messages += r.get("messages", [])
             where = r.get("category", "DEFAULTMODE")
@@ -921,7 +927,10 @@ class Autopilot:
                 # out of breath, half built already, or a step of a craft
                 for choice in ("Continue after a break", "Resume", "Wait for it to finish",
                                "Put it down and start working", "Pour into a container",
-                               "makeshift bandage", "liquid soap", "soap bar"):  # which one to use up
+                               "makeshift bandage", "liquid soap", "soap bar",  # which one to use up
+                               "Pour on the ground"):
+                    if choice == "Pour into a container" and no_vessel:
+                        continue
                     r = self.ask(f"pick {choice}")
                     if r["ok"]:
                         break
@@ -947,7 +956,8 @@ class Autopilot:
                 r = self.ask("act NO")
             elif where == "POPUP_WAIT":  # why it cannot go on
                 text = " ".join((r.get("windows") or [{}])[-1].get("lines", []))
-                r = self.ask("act QUIT")
+                r = self.ask("act ANY_INPUT")
+                no_vessel |= "suitable container" in text
                 if "don't have the required" in text:
                     raise Stop(re.sub(r"\s+", " ", text).strip())
             elif where == "INVENTORY" and re.search(r"Pour .* into", str(self.ask("screen").get("text"))):
@@ -1383,7 +1393,7 @@ class Autopilot:
             cx, cy, _z = look["center"]
             todo = [(max(abs(i["dx"]), abs(i["dy"])), (cx + i["dx"], cy + i["dy"]))
                     for i in look["items"]
-                    if any(re.search("zombie|skelet|zombear", n) and "pulped" not in n for n in i["names"])]
+                    if any(re.search("zombie|skelet|zombear|amalgam", n) and "pulped" not in n for n in i["names"])]
             todo = [t for t in todo if failed.get(t[1], 0) < 3]
             if not todo:
                 break
@@ -1394,7 +1404,8 @@ class Autopilot:
                 self.ask("act smash")
                 self.activity("act pause")
             failed[at] = failed.get(at, 0) + 1
-        self.say(f"pulped the corpses on {len(failed)} tiles")
+        if failed:
+            self.say(f"pulped the corpses on {len(failed)} tiles")
 
     def worth(self, name):
         return first_match(WORTH, name, 0)
@@ -1685,6 +1696,13 @@ class Autopilot:
         found = [re.search(r"^(?:(\d+) x )?.*> (?:([\d.]+) ?(m?)L )?(?:clean )?water\b(?! purif)", n) for n in names]
         return sum(int(m[1] or 1) * float(m[2] or .25) / (1000 if m[3] else 1) for m in found if m)
 
+    def vessel(self):
+        """What is made to pour needs an empty bottle in hand's reach: he takes one along from the store."""
+        home, pos = self.base_tile(), self.state()["pos"]
+        if home and home[2] == pos[2] and max(abs(home[0] - pos[0]), abs(home[1] - pos[1])) <= 25 and \
+                self.undisturbed(f"goto @{home[0]},{home[1]}"):
+            self.undisturbed("take 1 empty jar, 1 empty bottle", 1)
+
     def water_low(self, least=3):
         """Fetch water while there is still some left: healing takes days, and all of them drink."""
         if self.trips.get("water") and (much := self.litres()) < least:
@@ -1819,8 +1837,12 @@ class Autopilot:
         found = [(name, here[0] + dx, here[1] + dy) for name, dx, dy in self.do("overmap 15")["places"]]
         built = self.built = [(x, y) for name, x, y in found if first_match(PLACES, name, 3)]
         out = []
+        hungry = self.food_left() < 20
         for name, x, y in found:
             worth = first_match(PLACES, name, 3)
+            if hungry and re.search(r"grocer|supermarket|butcher|food|megastore|restaurant|diner|bakery|cafe|"
+                                    r"house|home|apartment|gas station", name):
+                worth *= 1.6
             if not worth or f"{x},{y}" in self.trips["visited"] or [x, y] == home:
                 continue
             dist = max(abs(x - home[0]), abs(y - home[1]))
@@ -1835,6 +1857,16 @@ class Autopilot:
             risk = met / 9 + town / 14 + (0 if route else 9)  # in the dark: by day three times that
             out.append((worth / (3 + dist) / (1 + risk) ** 2, name, x, y, dist, risk))
         return sorted(out, reverse=True)
+
+    def food_left(self):
+        """Portions at home, as last seen there."""
+        base = self.base_tile()
+        if not base:
+            return 0
+        lying = [n for at, names in self.seen.items()
+                 if max(abs(a - b) for a, b in zip(map(int, at.split(",")), base)) <= 3 for n in names]
+        return sum(int((re.match(r"(\d+) x ", n) or re.search(r"\((\d+)\)$", n) or [0, 1])[1])
+                   for n in lying if any(f in n.lower() for f in FOOD) and not re.search("rotten|knife|bruised", n, re.I))
 
     @staticmethod
     def left(hazard, now):
@@ -1875,7 +1907,35 @@ class Autopilot:
                 a.rename(b)
         shutil.copytree(self.state_dir / "user" / "save", old[0])
 
-    def bandages(self, enough=6):
+    def choose(self, text, r):
+        """Put the cursor of an item menu on that line and take it; r is the answer that opened the menu."""
+        first = None
+        for _ in range(200):
+            line = " ".join(r.get("highlighted") or [])
+            if re.search(text, line):
+                self.ask("act CONFIRM")
+                return True
+            if r.get("category") != "INVENTORY" or line and line == first:
+                break
+            first = first or line
+            r = self.ask("act DOWN")
+        self.close()
+        return False
+
+    def cut(self, name):
+        """Cut one up with scissors or a knife at hand."""
+        for tool in ("office scissors", "scissors", "X-Acto knife", "steak knife"):
+            r = self.ask(f"use {tool}")
+            if r["ok"]:
+                break
+        if "Cut up" in str(r.get("menu")):
+            r = self.ask("pick Cut up")
+        if r.get("category") != "INVENTORY" or not self.choose(rf"\b{name}\b", r):
+            self.close()
+            raise Stop(f"cannot cut up {name}")
+        self.activity("state")
+
+    def bandages(self, enough=9):
         """Some to take along: a wound that bleeds does not wait until home."""
         for _ in range(10):
             have = sum(int(n or 1) for n in re.findall(
@@ -1889,6 +1949,13 @@ class Autopilot:
                 self.do(f"take @{cx + lying[0]['dx']},{cy + lying[0]['dy']} bandage")
                 continue
             try:
+                if not self.ask("look 1 cotton patch")["items"] and "bedsheet" not in self.lacking:
+                    try:
+                        self.cut("sheet")  # one gives 80 patches
+                    except Died:
+                        raise
+                    except Stop:
+                        self.lacking.add("bedsheet")
                 try:
                     self.make("makeshift bandage")
                 except Died:
@@ -1916,6 +1983,8 @@ class Autopilot:
                 dry = True  # once: with few jugs it stays low
                 self.water_low()
                 continue
+            if not self.dark(s) and self.worst_hp(s) >= 2:  # what lies about the house gets up again
+                self.pulp(15)
             again = self.hours(s) - self.trips.get("back", -99) < 6  # the second trip of a night starts whole
             night = self.dark(s, 1) or self.clock(s) >= 17  # or soon: whoever goes to bed now misses it
             if re.search("dead|exhaust|sleep" if night else "tired|exhaust|sleep", s["tiredness"], re.I):
@@ -1953,6 +2022,7 @@ class Autopilot:
         for _ in range(times):
             self.home()
             self.fit_for_trip()
+            self.note_items(self.do("look 12"))  # what the store holds now
             best = self.options()[:4]
             best = [o for o in best if o[0] >= .7 * best[0][0]]  # no choice between a quiet house and a crowd
             if not best:
@@ -1960,7 +2030,8 @@ class Autopilot:
             options = {f"place_{i + 1}": f"{name}, {dist} map tiles away, risk {risk:.1f} (0 is quiet, over 2 is bad)"
                        for i, (_v, name, _x, _y, dist, risk) in enumerate(best)}
             s = self.state()
-            choice = self.decider.pick("trip", self.describe(s, []) + " The house is safe and has food for some days; "
+            choice = self.decider.pick("trip", self.describe(s, []) + " The house is safe and has "
+                                       f"{self.food_left()} portions of food; "
                                        "food, bandages, skill books, a saw and ammunition are wanted.",
                                        "Where should the survivor go looting next, and come back alive?",
                                        options, "place_1")
@@ -1988,7 +2059,8 @@ class Autopilot:
             raise Stop(f"not going out, {bad}: " + self.describe(s, []))
         try:
             self.activity("wear gym bag")
-            self.go(target)
+            if target:  # or here
+                self.go(target)
             self.search(24, haul=True)
             self.pulp(12)
         except Died:
@@ -2040,6 +2112,8 @@ class Autopilot:
                 self.smash(args[0])
             elif name == "board":
                 self.board(int(args[0]) if args else 10)
+            elif name == "cut":
+                self.cut(" ".join(args))
             elif name == "make":
                 self.make(" ".join(args))
             elif name == "recover":
