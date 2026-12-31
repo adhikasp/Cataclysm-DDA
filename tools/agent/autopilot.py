@@ -117,11 +117,12 @@ def danger_of(name):
 
 # What stays in the pockets when the loot is dropped at home.
 KIT = ["glock", "holster", "pistol", "revolver", "ACP", "9x19", "1 hammer", "Halligan", "screwdriver set", "pipe mace", "clean water", "bandage", "gauze", "first aid", "naproxen", "ibuprofen", "aspirin", "antiseptic", "1 lighter", "matches", "1 flashlight",
-       "stun gun", "tear gas", "ballistic plate", "smartphone (UPS)", "protein ration", "pocket watch", "whistle", "ear plugs", "inhaler"]
+       "stun gun", "tear gas", "ballistic plate", "smartphone (UPS)", "protein ration", "pocket watch", "whistle", "ear plugs", "inhaler", "4 soap bar"]
 # In the order to try; the plain and the perishable first.
 FOOD = ["soup", "canned", "cheese spread", "protein ration", "jerky", "oatmeal", "fruit", "jam", "cereal", "cracker",
         "chips", "granola", "nuts", "peanut butter", "pastries", "bread", "bacon", "sausage", "cheese", "pickles", "beans",
-        "fast noodles", "chocolate", "candy", "honey", "tomato sauce", "pesto", "cattail stalk", "lotus", "berries", "boiled noodles", "cooked "]
+        "fast noodles", "chocolate", "candy", "honey", "tomato sauce", "pesto", "cattail stalk", "lotus", "berries", "boiled noodles", "cooked ",
+        "dog food", "cat food"]  # not nice, but a day's food each
 DRINK = ["clean water", "apple cider", "juice", "soda", "cola", "milk", "tea", "broth", "soup", "canned fruit",
          "water"]  # from a tap or a tank: seldom bad, thirst is worse
 
@@ -207,6 +208,9 @@ class Autopilot:
             why = re.search(r"Really step into ([^?]*)", self.question(r))[1]
             self.ask("act NO")
             r = {**self.ask("state"), "stopped": f"{why} in the way"}
+        if r.get("category") == "UILIST" and not line.startswith("act"):  # a menu that was left open
+            self.ask("act QUIT")
+            r = self.ask(line)
         # a question or a window in the way is for the caller to answer
         if r.get("category", "DEFAULTMODE") != "DEFAULTMODE":
             self.check_alive()
@@ -629,6 +633,7 @@ class Autopilot:
             ignored = ignored + 1 if moves[-1:] == ["wait"] and not closer else 0
             if ignored >= 3 and last > 8 and self.bars(s["stamina"]) >= 4:
                 self.say(f"left alone: {foes[0]['name']} {last} m away does not come")
+                self.guarded(s, foes[0])
                 return "alone"
             if s["wielding"] != "nothing":
                 weapon = weapon or s["wielding"]
@@ -687,7 +692,11 @@ class Autopilot:
             # nobody outruns the quick ones, but they can be led away from the rest and fought alone
             slow = [c for c in foes if self.pace(c) < 1.25] or foes
             quick = [c for c in foes if c not in slow]
-            if not crawls and not pressed:
+            # noise in the open draws ever more of them; whoever stands there until the breath is gone is held and dies.
+            # On the move the slow ones fall behind, and the few quick ones are met alone.
+            met = len(foes) + sum(bool(re.search(r"\bdies\b|kill|destroy", m)) for m in self.messages[first:])
+            swarm = sides > 1 and met >= 4 and 1.5 <= breath <= 3.5
+            if not crawls and (not pressed or swarm):
                 places = self.way_out(s, slow)
                 home = self.base_tile()
                 if home and home[2] == s["pos"][2] and 3 < max(
@@ -716,7 +725,7 @@ class Autopilot:
                     "take_weapon" if "take_weapon" in options else
                     "indoors" if "indoors" in options and odds > 1 else
                     "narrow_place" if "narrow_place" in options and len(foes) > 1 and odds > .5 else
-                    away if away and (odds > 1 or (breath < 2 and not near)) else
+                    away if away and (odds > 1 or swarm and moves[-3:] != [away] * 3 or (breath < 2 and not near)) else
                     weakest or next(k for k in ("wait", "approach", away, *options) if k in options))
             text = (self.describe(s, foes) + (" A leg is broken: you lie on the ground and can only strike." if crawls else
                                               " You are held: a step away first has to break loose." if held else "") +
@@ -934,6 +943,14 @@ class Autopilot:
             self.close()  # the game shows its list again afterwards
             self.say(f"disinfected the bite ({bite})")
 
+    def guarded(self, s, foe):
+        """Where a turret or its searchlight stands, others do: no way leads past there again."""
+        at = [(p + foe[d]) // 24 for p, d in zip(s["pos"], ("dx", "dy"))]
+        if re.search("turret|searchlight", foe["name"]) and \
+                not any(h[:2] == at and h[4] == foe["name"] for h in self.trips["hazards"]):
+            self.trips["hazards"].append([*at, 40, round(self.hours(s)), foe["name"]])
+            self.mark()
+
     def turn_back_from(self, s, foes):
         """Not on against such odds, and remember where that was."""
         if self.dark(s) and not s.get("lit_at_night"):  # those in far lamplight cannot see into the dark
@@ -992,11 +1009,9 @@ class Autopilot:
                     raise Stop(f"cannot get to {target}: {r.get('error') or r.get('stopped') or 'no step nearer'}")
                 continue
             before = self.state()["pos"]
-            r = self.do("travel " + target)
+            r = self.travel(target, s)
             if r["ok"] and (now := self.state())["pos"] == before and stuck < 3:
                 self.clear_way(now)
-            if not r["ok"] and "'anyway'" in r["error"] and self.dark(s):
-                r = self.do(f"travel {target} anyway")  # what is dangerous there sees little by night
             stuck = stuck + 1 if self.state()["pos"] == before else 0
             if stuck > 2:
                 raise Stop(f"no step nearer to {target}: {r.get('stopped') or r.get('error')}")
@@ -1644,6 +1659,35 @@ class Autopilot:
         finally:
             self.flashlight(False)
 
+    WAY_IN = re.compile(r"closed .*door|locked|window with(out)? curtains|boarded up (door|window)")
+
+    def pry(self, at):
+        """Lever a locked door or a window open. True when it stands open."""
+        tool = next((n for n in ("Halligan bar", "crowbar") if n in str(self.ask("inv")["inventory"]) + self.state()["wielding"]), None)
+        if not tool or not self.do(f"goto @{at[0]},{at[1]} 1")["ok"]:
+            return False
+
+        def there():
+            look = self.do("look 3")
+            return next((f["name"] for f in look["features"] if (look["center"][0] + f["dx"], look["center"][1] + f["dy"]) == at), "")
+
+        what = there()
+        for _ in range(6):
+            x, y, _z = self.state()["pos"]
+            if (at[0] - x, at[1] - y) not in self.STEPS or self.hostiles(self.state(), 12):
+                return False
+            before = len(self.messages)
+            r = self.ask(f"use {tool}")
+            if any("Pry where" in line for w in r.get("windows", []) for line in w["lines"]):
+                self.activity("act " + self.STEPS[at[0] - x, at[1] - y])
+            elif not r["ok"]:
+                return False
+            if (now := there()) != what or any("pry open" in m for m in self.messages[before:]):
+                self.say(f"pried open: {what} @{at[0]},{at[1]}, now {now or 'gone'}")
+                return True
+        self.say(f"does not give: {what} @{at[0]},{at[1]}")
+        return False
+
     def search(self, radius=20, text="", haul=False):
         self.flashed = None
         try:
@@ -1654,7 +1698,7 @@ class Autopilot:
     def search_in(self, radius, text, haul):
         """Goals are weighed by worth over distance, from all that was noticed so far."""
         done, taken, doors, hidden, walked, bodies = set(), [], set(), set(), set(), set()
-        start = None
+        start, inside, ring, shut, tried = None, False, None, set(), 0
         if self.base_file.exists():
             done.add(tuple(json.loads(self.base_file.read_text())[:2]))
         for _ in range(150):
@@ -1669,10 +1713,13 @@ class Autopilot:
             self.note_items(look)
             cx, cy, z = look["center"]
             start = start or (cx, cy)
+            inside = inside or not s["outside"]
             for f in look["features"]:
                 at = (cx + f["dx"], cy + f["dy"])
                 if f.get("dz"):
                     continue
+                if self.WAY_IN.search(f["name"]):
+                    shut.add(at)
                 if "door" in f["name"] and "open" not in f["name"] and "locked" not in f["name"]:
                     doors.add(at)
                 elif CONTAINER.search(f["name"]) and f"{at[0]},{at[1]},{z}" not in self.seen:
@@ -1697,7 +1744,25 @@ class Autopilot:
                      for value, at, wanted in goals if at not in done
                      and max(abs(at[0] - start[0]), abs(at[1] - start[1])) <= radius]
             if not goals:
-                break
+                if inside or text or tried >= 4:
+                    break
+                if ring is None:  # still outside: the door may be round the corner
+                    x, y = start[0] // 24 * 24, start[1] // 24 * 24
+                    ring = [(x + a, y + b) for a, b in ((1, 1), (12, 1), (22, 1), (22, 12), (22, 22), (12, 22), (1, 22), (1, 12))]
+                if ring:
+                    at = min(ring, key=lambda a: max(abs(a[0] - cx), abs(a[1] - cy)))
+                    ring.remove(at)
+                    self.do(f"goto @{at[0]},{at[1]} 2")
+                    continue
+                ways = [a for a in shut if a[0] // 24 == start[0] // 24 and a[1] // 24 == start[1] // 24]
+                if not ways:
+                    break
+                tried += 1
+                at = min(ways, key=lambda a: max(abs(a[0] - cx), abs(a[1] - cy)))
+                shut.discard(at)
+                if self.pry(at):
+                    self.do(f"goto @{at[0]},{at[1]}")
+                continue
             _value, at, wanted = max(goals, key=lambda g: g[:2])
             done.add(at)
             if wanted is None:
@@ -1744,6 +1809,8 @@ class Autopilot:
             self.seen[key] = []  # what is left there shows in the next look
             hidden.discard(at)
         self.say("took: " + (", ".join(taken) or "nothing"))
+        if not inside and not text:
+            self.say("cut short: found no way in")
 
     # --- the base
 
@@ -1756,6 +1823,13 @@ class Autopilot:
         if not self.base_file.exists():
             raise Stop("no base yet, set it with `auto base`")
         self.walk_to(json.loads(self.base_file.read_text()))
+
+    def travel(self, target, s, must=False):
+        """Around the places marked as dangerous if there is a way; what is there sees little by night."""
+        r = self.do("travel " + target)
+        if not r["ok"] and "'anyway'" in r["error"] and (must or self.dark(s)):
+            r = self.do(f"travel {target} anyway")
+        return r
 
     def walk_to(self, pos):
         """To a tile by its absolute position, however far."""
@@ -1774,7 +1848,7 @@ class Autopilot:
             if max(abs(x - px), abs(y - py)) <= 55:
                 r = self.do(f"goto @{x},{y}")
             if (not r or not r["ok"]) and far != (0, 0):
-                r = self.do(f"travel {far[0]} {far[1]}")
+                r = self.travel(f"{far[0]} {far[1]}", s, True)
             if not r or not r["ok"]:
                 raise Stop("no way there: " + (r["error"] if r else "?"))
             if (now := self.state())["pos"] == s["pos"]:
@@ -2339,6 +2413,8 @@ class Autopilot:
     @staticmethod
     def left(hazard, now):
         """What is left of that danger: they wander off with the days, slower where the survivor died."""
+        if re.search("turret|searchlight", hazard[4]):
+            return hazard[2]
         return hazard[2] / 2 ** (abs(now - hazard[3]) / (96 if hazard[4] == "died here" else 48))
 
     def mark(self):
@@ -2352,7 +2428,8 @@ class Autopilot:
             self.do(f"unmark {x - here[0]} {y - here[1]}")
         marks = {at: power for at, power in bad.items() if power >= 5}
         for (x, y), power in marks.items():
-            radius = min(2 if power >= 12 else 1, max(abs(x - home[0]), abs(y - home[1])) - 2)
+            radius = min(2 if power >= 12 else 1, max(abs(x - home[0]), abs(y - home[1])) - 2,
+                         max(abs(x - here[0]), abs(y - here[1])) - 1)  # else no way leads out of it
             if radius >= 0:
                 self.do(f"mark {x - here[0]} {y - here[1]} {radius} enemies, strength {power:.0f}")
         self.trips["marks"] = [list(at) for at in marks]
@@ -2508,6 +2585,10 @@ class Autopilot:
                     continue
                 return
         s = self.state()
+        if "soap bar" not in str(self.ask("inv")) and self.ask("take soap bar").get("ok"):  # for wounds on the way
+            n = int((re.search(r"(\d+) x soap bar", str(self.ask("inv"))) or [0, 0])[1])
+            if n > 4:
+                self.ask(f"drop {n - 4} soap bar")
         if self.worst_hp(s) < 3 or not self.dark(s, 1):
             raise Stop("still not fit to go out: " + self.describe(s, []))
 
@@ -2539,7 +2620,7 @@ class Autopilot:
             self.fit_for_trip()
             self.note_items(self.do("look 12"))  # what the store holds now
             best = self.options()[:4]
-            best = [o for o in best if o[0] >= .7 * best[0][0]]  # no choice between a quiet house and a crowd
+            best = [o for o in best if o[0] >= .7 * best[0][0] and o[5] <= 2.6]  # no choice between a quiet house and a crowd
             if not best:
                 raise Stop("nothing left on the map that is worth a trip")
             options = {f"place_{i + 1}": f"{name}, {dist} map tiles away, risk {risk:.1f} (0 is quiet, over 2 is bad)"
@@ -2630,6 +2711,8 @@ class Autopilot:
                 self.read(" ".join(args))
             elif name == "smash":
                 self.smash(args[0])
+            elif name == "pry":
+                self.pry(tuple(int(n) for n in args[0].lstrip("@").split(",")))
             elif name == "board":
                 self.board(int(args[0]) if args else 10)
             elif name == "cut":
