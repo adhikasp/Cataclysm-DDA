@@ -150,6 +150,7 @@ class Autopilot:
         self.frisked = set()  # weapon: where it was let go for a better one
         self.against = None  # whether the weapon in hand was chosen for armour
         self.heavy = self.no_lamp = False  # whether a blow with the weapon in hand costs much breath
+        self.soapless = -99  # the hour when soap could last not be made
         self.torch = None  # not known yet: it may have been left on
         self.killed = 0
         self.lacking = set()  # needs already reported as unmet
@@ -364,9 +365,47 @@ class Autopilot:
         den = json.loads(self.den_file.read_text()) if self.den_file.exists() else self.base_tile()
         if den and den[2] == s["pos"][2] and 0 < max(abs(den[0] - s["pos"][0]), abs(den[1] - s["pos"][1])) <= 60:
             self.steps_to(s, den, 200)
+        self.lock_up()
         self.secure(3 if self.den_file.exists() else 12)
         if den and self.do("state")["pos"] != den:
             self.steps_to(self.state(), den, 20)
+
+    def door(self, at):
+        """Remember that tile as a door of the house to the outside, to be found shut whenever he is in."""
+        x, y = at.lstrip("@").split(",")
+        doors = self.trips.setdefault("doors", [])
+        if [int(x), int(y)] not in doors:
+            doors.append([int(x), int(y)])
+            self.trips_file.write_text(json.dumps(self.trips))
+
+    def lock_up(self):
+        """Shut the doors to the outside, from within. What lies in the doorway is dragged off it first."""
+        for x, y in self.trips.get("doors", []):
+            s = self.state()
+            px, py = s["pos"][:2]
+            rx, ry = s["map_radius"]
+            if max(abs(x - px), abs(y - py)) > min(rx, ry) or self.hostiles(s, 10):
+                continue
+            if s["map"][y - py + ry][x - px + rx] == "+":
+                continue
+            why = self.shut(x, y, "open")
+            if why == "still open" and self.clear_tile(x, y, (px, py)):
+                why = self.shut(x, y, "open")
+            self.say(f"door to the outside @{x},{y}: {why or 'shut'}")
+
+    def clear_tile(self, x, y, toward):
+        """Drag everything on that tile three steps inward: a door does not shut on a heap."""
+        for _ in range(6):
+            if not self.do(f"goto @{x},{y}").get("ok"):
+                return False
+            here = [i for i in self.do("look 0")["items"] if (i["dx"], i["dy"]) == (0, 0)]
+            if not here:
+                return True
+            word = re.search(r"\w[\w' -]*", re.sub(r"^\d+ x ", "", here[0]["names"][0])).group(0)
+            self.ask("haul " + (word if len(here[0]["names"]) < 3 else "a"))
+            self.ask(f"goto @{toward[0]},{toward[1]} 0 3")
+            self.ask("haul")
+        return False
 
     def steps_to(self, s, pos, steps):
         r = self.do(f"goto @{pos[0]},{pos[1]} 0 {steps}")
@@ -762,7 +801,8 @@ class Autopilot:
     def unfit(self, s):
         """Why the survivor should not go on, or None."""
         broken = [k for k, v in s["hp"].items() if self.bars(v) == 0]
-        return ("broken " + ", ".join(broken) if broken else
+        return ("a portal storm outside" if "portal storm" in str(s.get("weather")).lower() and not s["outside"] else
+                "broken " + ", ".join(broken) if broken else
                 "badly hurt" if self.worst_hp(s) < 2.5 else
                 "no weapon" if s["wielding"] == "nothing" and not self.arm() else
                 "bleeding" if self.bleeding(s) or "hypovol" in str(s["effects"]).lower() else
@@ -798,7 +838,8 @@ class Autopilot:
                     continue
                 self.ask("act QUIT")
                 unclean = re.search(r"Clean .*?(?:\(x(\d+)\))?  ?\(disabled\)", str(r.get("menu", {}).get("entries")))
-                if unclean and not bleeds and (part, "soap") not in failed and \
+                hour = self.hours(s)
+                if unclean and not bleeds and (part, "soap") not in failed and not 0 <= hour - self.soapless < 6 and \
                         re.search(r"\bbandage", str(self.ask("inv"))):  # two portions a wound
                     failed.add((part, "soap"))
                     try:
@@ -817,6 +858,7 @@ class Autopilot:
                         raise
                     except Stop as e:
                         self.say(f"no soapy water: {e}")
+                        self.soapless = hour  # tried again when there may be water
                 try:
                     if "bandages" in failed:
                         raise Stop("no more bandages to make")
@@ -1415,6 +1457,8 @@ class Autopilot:
                 if dry or self.dark(s) and not lame and not re.search("severe|intense|unmanage", s["pain"], re.I) \
                         and "Depressants" not in str(s["effects"]):  # who limps out there does not come back
                     self.water_low()
+                if not self.in_den(self.state()):
+                    self.to_den()
                 self.pass_time(120)
                 continue
             if not self.options():
@@ -1791,8 +1835,8 @@ class Autopilot:
         _score, x, y = spots[0]
         state = self.state()
         why = self.unfit(state)
-        if why and max(abs(x - hx), abs(y - hy)) > 100 and not re.search("parched|dehydr", state["thirst"], re.I):
-            raise Stop(f"{why}: rest first, the water is far")
+        if why and (max(abs(x - hx), abs(y - hy)) > 100 or "storm" in why) and not re.search("parched|dehydr", state["thirst"], re.I):
+            raise Stop(f"{why}: the water must wait")
         self.say(f"to the water @{x},{y}")
         try:
             self.keep_save()
@@ -1823,7 +1867,7 @@ class Autopilot:
             self.ask("act QUIT")
         look = self.do("look 2")
         lx, ly, _z = look["center"]
-        if any((lx + f["dx"], ly + f["dy"], f["name"]) == (x, y, name) for f in look["features"]):
+        if any((lx + f["dx"], ly + f["dy"]) == (x, y) and name in f["name"] for f in look["features"]):
             return "still open"
         return ""
 
@@ -1837,6 +1881,8 @@ class Autopilot:
         if any(re.search(self.SHUT_OUT, c["name"], re.I) for c in self.hostiles(s, 20)):
             self.trips["stalked"] = now
             self.trips_file.write_text(json.dumps(self.trips))
+        if "portal storm" in s.get("weather", "").lower():
+            return True
         return abs(now - self.trips.get("stalked", -99)) < (8 if self.dark(s) else 2)
 
     def in_den(self, s):
@@ -1847,6 +1893,15 @@ class Autopilot:
         failed, full = set(), set()
         self.visited = set()
         self.treat()
+        now = self.hours(self.state())
+        self.at_base()
+        home, pos = self.base_tile(), self.state()["pos"]
+        near = home and home[2] == pos[2] and max(abs(home[0] - pos[0]), abs(home[1] - pos[1])) <= 1
+        if near and not 0 <= now - self.trips.get("vitamins", -99) < 20:  # out of tins alone comes scurvy
+            for pill in ("multivitamin", "calcium tablet"):
+                if self.ask(f"eat {pill}").get("ok"):
+                    self.trips["vitamins"] = now
+                self.close()
         for _ in range(12):
             s = self.state()
             if self.hostiles(s, 15) and self.fight() != "alone":
@@ -2138,7 +2193,9 @@ class Autopilot:
         for _ in range(48):
             self.needs()
             s = self.state()
-            if not dry and (self.dark(s) or re.search("dehydr|parched", s["thirst"], re.I)):
+            parched = re.search("dehydr|parched", s["thirst"], re.I)
+            fit = not self.unfit(s) and self.worst_hp(s) >= 3 and re.search("thirst", s["thirst"], re.I)
+            if not dry and (self.dark(s) or parched or fit and self.litres() < 0.5):  # with nothing left also by day
                 dry = True  # once: with few jugs it stays low
                 self.water_low()
                 continue
@@ -2148,7 +2205,7 @@ class Autopilot:
             night = self.dark(s, 1) or self.clock(s) >= 17  # or soon: whoever goes to bed now misses it
             if re.search("dead|exhaust|sleep" if night else "tired|exhaust|sleep", s["tiredness"], re.I):
                 self.sleep()  # by day if it can wait that long, or the days turn round
-            elif not self.dark(s, 1) or self.worst_hp(s) < (4.2 if again else hp) or \
+            elif "portal storm" in str(s.get("weather")).lower() or not self.dark(s, 1) or self.worst_hp(s) < (4.2 if again else hp) or \
                     min(map(self.bars, s["hp"].values())) < 3 or \
                     pain and re.search("moderate|distract|" + self.TOO_SORE, s["pain"], re.I):
                 self.to_den()
@@ -2264,8 +2321,10 @@ class Autopilot:
                 self.pass_time(int(args[0]) if args else 60)
             elif name == "seen":
                 self.find_seen(" ".join(args))
-            elif name in ("base", "home", "stash", "needs", "secure", "den", "places", "treat", "bandages", "post", "fill", "water"):
+            elif name in ("base", "home", "stash", "needs", "secure", "lock_up", "den", "places", "treat", "bandages", "post", "fill", "water"):
                 getattr(self, name)()
+            elif name == "door":
+                self.door(args[0])
             elif name == "build":
                 self.build(args[0], " ".join(args[1:]))
             elif name == "car":
