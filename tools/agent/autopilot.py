@@ -166,6 +166,7 @@ class Autopilot:
         self.turns_fought = 0
         self.dropped = {}
         self.frisked = set()  # weapon: where it was let go for a better one
+        self.lost = None  # the weapon last reported as knocked away
         self.against = None  # whether the weapon in hand was chosen for armour
         self.heavy = self.no_lamp = False  # whether a blow with the weapon in hand costs much breath
         self.soapless = -99  # the hour when soap could last not be made
@@ -534,7 +535,8 @@ class Autopilot:
     def suit(self, foes):
         """The right weapon in hand for what comes: a blade does nothing to armour, a bar costs breath."""
         first = min(foes, key=lambda c: c["dist"])
-        hard = bool(re.search(self.ARMOURED, first["name"], re.I)) or self.shrugged.get(first["name"], 0) >= 3
+        hard = bool(re.search(self.ARMOURED, first["name"], re.I)) or \
+            self.shrugged.get(first["name"], 0) >= 3 and self.pace(first) < 1.15  # slow blows miss the quick ones
         if hard == self.against or sum(c["dist"] <= 4 for c in foes) > 1:  # a change among many costs more than it gives
             return
         self.against = hard
@@ -642,7 +644,9 @@ class Autopilot:
             if s["wielding"] != "nothing":
                 weapon = weapon or s["wielding"]
             elif weapon and not unarmed and moves[-1:] != ["take_weapon"]:
-                self.say(f"the {weapon} is out of our hands: " + " ".join(self.messages[-8:]))
+                if self.lost != weapon:
+                    self.say(f"the {weapon} is out of our hands: " + " ".join(self.messages[-3:])[:200])
+                self.lost = weapon
             if bags_at is None and foes[0]["dist"] > (1 if len(foes) == 1 else 2):
                 bags_at = s["pos"]
                 if bags := self.lighten():
@@ -812,13 +816,14 @@ class Autopilot:
             self.do("act pause")
 
     STEPS = {(0, -1): "UP", (1, -1): "RIGHTUP", (1, 0): "RIGHT", (1, 1): "RIGHTDOWN", (0, 1): "DOWN",
-             (-1, 1): "LEFTDOWN", (-1, 0): "LEFT", (-1, -1): "LEFTUP"}
+             (-1, 1): "LEFTDOWN", (-1, 0): "LEFT", (-1, -1): "LEFTUP", (0, 0): "pause"}
 
     def strike(self, foe):
         before = len(self.messages)
         self.blow(foe)
         for m in self.messages[before:]:  # what this weapon does to them is learnt by using it
-            if m.startswith("You ") and foe["name"] in m and self.against is not True:
+            if m.startswith("You ") and foe["name"] in m and self.against is not True and \
+                    not re.match(r"You (punch|kick|elbow|knee|headbutt|bite|slap|jab|claw)", m):  # fists prove nothing
                 self.shrugged[foe["name"]] = max(0, self.shrugged.get(foe["name"], 0) + (1 if "no damage" in m else -1))
 
     def blow(self, foe):
@@ -1549,6 +1554,9 @@ class Autopilot:
                     self.to_den()
                 self.pass_time(120)
                 continue
+            if self.food_left() < 12 and not self.dark(s) and self.forage_trip(clock):
+                self.keep_save()
+                continue
             if not self.options():
                 self.say(f"--- {clock}: nothing left on the map within reach")
                 return
@@ -2146,8 +2154,34 @@ class Autopilot:
         self.say(f"picked {picked} plants" if tried else "nothing to pick in sight")
         return picked
 
-    STEPS = {(0, -1): "UP", (0, 1): "DOWN", (-1, 0): "LEFT", (1, 0): "RIGHT", (-1, -1): "LEFTUP", (1, -1): "RIGHTUP",
-             (-1, 1): "LEFTDOWN", (1, 1): "RIGHTDOWN", (0, 0): "pause"}
+    def forage_trip(self, clock):
+        """Go to the nearest water with something to eat on its banks. @return whether he went."""
+        self.mark()
+        here = [p // 24 for p in self.state()["pos"][:2]]
+        now, been = self.hours(self.state()), self.trips.setdefault("foraged", {})
+        for name, dx, dy in sorted(self.do("overmap 12")["places"], key=lambda a: max(abs(a[1]), abs(a[2]))):
+            at = f"{here[0] + dx},{here[1] + dy}"
+            if not re.search(r"\bpond|spring|swamp|lake shore|river bank|farm|garden", name) or \
+                    now - been.get(at, -999) < 240:
+                continue
+            route = self.do(f"route {dx} {dy}").get("route", [])
+            if not route or len(route) > 25:
+                continue
+            self.say(f"--- {clock}: foraging at the {name} ({dx:+d},{dy:+d})")
+            been[at] = now
+            self.trips_file.write_text(json.dumps(self.trips))
+            self.keep_save()
+            try:
+                self.activity("wear gym bag")
+                self.forage(f"{dx} {dy}")
+            except Died:
+                raise
+            except Stop as why:
+                self.say(f"cut short: {why}")
+            self.stash()
+            self.note_items(self.do("look 4"))
+            return True
+        return False
 
     def pick_plant(self, at):
         """Harvest the plant on that tile, next to us, and take what it gave."""
