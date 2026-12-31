@@ -121,7 +121,7 @@ def danger_of(name):
 
 
 # What stays in the pockets when the loot is dropped at home.
-KIT = ["glock", "holster", "pistol", "revolver", "ACP", "9x19", "1 hammer", "Halligan", "bread knife", "screwdriver set", "pipe mace", "4 plastic bottle > 500mL", "bandage", "gauze", "first aid", "naproxen", "ibuprofen", "aspirin", "antiseptic", "1 lighter", "matches", "1 flashlight",
+KIT = ["glock", "holster", "pistol", "revolver", "ACP", "9x19", "1 hammer", "Halligan", "bread knife", "screwdriver set", "pipe mace", "4 plastic bottle > 500mL", "bandage", "gauze", "first aid", "naproxen", "ibuprofen", "aspirin", "antiseptic", "20 alcohol wipe", "1 lighter", "matches", "1 flashlight", "night vision", "6 light battery",
        "stun gun", "tear gas", "ballistic plate", "smartphone (UPS)", "protein ration", "pocket watch", "whistle", "ear plugs", "inhaler", "4 soap bar"]
 # In the order to try; the plain and the perishable first.
 FOOD = ["soup", "canned", "cheese spread", "protein ration", "jerky", "oatmeal", "fruit", "jam", "cereal", "cracker",
@@ -1060,10 +1060,21 @@ class Autopilot:
     def disinfect(self):
         """A bite festers within hours, unless it is cleaned with the real thing."""
         for bite in re.findall(r"Bite \(([\w ]+)\)", str(self.state()["effects"])):
-            r = self.ask("use antiseptic")
-            parts = [e for e in r.get("menu", {}).get("entries", []) if bite in e]
-            if not parts:
-                self.close()
+            for n in range(24):  # a wipe cleans it three times in ten, antiseptic nearly always
+                for what in ("antiseptic", "alcohol wipe"):
+                    r = self.ask("use " + what)
+                    if parts := [e for e in r.get("menu", {}).get("entries", []) if bite in e]:
+                        break
+                    self.close()
+                if not parts:
+                    break
+                # "a wound here can be treated, do that instead?": no, the bite first
+                self.activity("pick " + re.search(r"\d+", parts[0])[0], other="no")
+                self.close()  # the game shows its list again afterwards
+                if f"Bite ({bite})" not in str(self.state()["effects"]):
+                    self.say(f"disinfected the bite ({bite}) with {what}" + f", {n + 1}x" * bool(n))
+                    break
+            if f"Bite ({bite})" in str(self.state()["effects"]):
                 self.festers = True
                 self.say(f"BITTEN ({bite}) and no antiseptic at hand")
                 if self.breaker and self.hours(self.state()) - self.trips.get("bitten", -99) > 12:
@@ -1071,10 +1082,6 @@ class Autopilot:
                     self.handback("bitten", f"a bite in the {bite} and no antiseptic at hand", {"go": "carry on"},
                                   self.describe(self.state(), []))
                 return
-            # "a wound here can be treated, do that instead?": no, the bite first
-            self.activity("pick " + re.search(r"\d+", parts[0])[0], other="no")
-            self.close()  # the game shows its list again afterwards
-            self.say(f"disinfected the bite ({bite})")
 
     def guarded(self, s, foe):
         """Where a turret or its searchlight stands, others do: no way leads past there again."""
@@ -1723,7 +1730,7 @@ class Autopilot:
                 self.to_den()
             self.pass_time(120)
             return None
-        if self.food_left() < 20 and not self.dark(s) and self.fetch_food(clock):
+        if self.food_left() < 20 and (not self.dark(s) or self.GOGGLES in str(self.ask("gear"))) and self.fetch_food(clock):
             return None
         if self.food_left() < 12 and not self.dark(s) and self.forage_trip(clock):
             self.keep_save()
@@ -1830,6 +1837,23 @@ class Autopilot:
         for i in look["items"]:
             self.seen[f"{cx + i['dx']},{cy + i['dy']},{cz}"] = i["names"] + i.get("inside", [])
 
+    GOGGLES = "night vision goggles"
+
+    def goggles(self, on):
+        """Night vision shows a dark house and nobody sees it, unlike a lamp. Answers whether they are on."""
+        def lit():
+            return f"{self.GOGGLES} (on" in str(self.ask("gear"))
+        now = lit()
+        if now == on or not now and self.GOGGLES not in str(self.ask("gear")):  # it has to be worn
+            return now
+        r = self.ask(f"use {self.GOGGLES}" + ("" if on else " (on"))
+        if on and re.search("dead|0 charges|batter", str(r.get("messages"))) and not lit():
+            if not self.reload(self.GOGGLES):
+                self.say("the goggles have no battery left")
+                return False
+            self.ask(f"use {self.GOGGLES}")
+        return lit()
+
     def flashlight(self, on):
         """Only for indoors at night: outside it shows the bearer to all who look that way."""
         if on == self.torch:
@@ -1880,6 +1904,8 @@ class Autopilot:
         if s["outside"] or not self.dark(s, -0.5) or not far or self.hostiles(s, 15):
             return self.do(f"look {radius}")
         self.flashed = at
+        if self.goggles(True):
+            return self.do(f"look {radius}")
         self.flashlight(True)
         try:
             return self.do(f"look {radius}")
@@ -2173,10 +2199,27 @@ class Autopilot:
         r = self.ask("recipes cooked meat")
         return "nearby fire" not in str(r.get("cannot_make", {}).get("cooked meat", ""))
 
+    def firewood(self):
+        """Break up the nearest wooden furniture in sight; false if there is none or it holds."""
+        look = self.do("look 15")
+        near = sorted((max(abs(f["dx"]), abs(f["dy"])), f["dx"], f["dy"]) for f in look["features"]
+                      if re.search(r"wooden chair|^(coffee )?table|desk|dresser|bookcase|wardrobe|stool|bed frame", f["name"]))
+        if not near:
+            return False
+        _d, dx, dy = near[0]
+        x, y, _z = look["center"]
+        self.smash(f"@{x + dx},{y + dy}")
+        self.note_items(self.do("look 8"))
+        gone = not any((f["dx"] + x, f["dy"] + y) == (x + dx, y + dy) and "center" not in f
+                       for f in self.do("look 15")["features"]) or self.state()["pos"][:2] != [x, y]
+        self.at_base()
+        return gone
+
     def light(self, tile, wood=4):
         """A fire on the hearth with that much wood."""
-        if not self.feed(tile, wood) and not self.wood_on(tile):
-            raise Stop("no wood in the house")
+        while not self.feed(tile, wood) and not self.wood_on(tile):
+            if not self.firewood():
+                raise Stop("no wood in the house")
         for _ in range(4):
             if self.burning():
                 return
@@ -2287,6 +2330,7 @@ class Autopilot:
         self.home()
         self.torch = None
         self.flashlight(False)
+        self.goggles(False)
         self.reload("flashlight (off")
         r = self.do("drop all but " + ", ".join(KIT))
         self.say(r.get("note", r.get("error", "")))
@@ -2413,7 +2457,7 @@ class Autopilot:
             good = [n for n in names if self.EATABLE.search(re.sub(r"^.*> ", "", n)) and
                     not re.search(r"rotten|poor fit|filthy|board|pills|empty|\+\+|\|", n)]
             far = max(abs(x - base[0]), abs(y - base[1]))
-            if good and z == base[2] and 8 < far < 150 and now - been.get(f"{x // 24},{y // 24}", -999) > 72:
+            if good and z == base[2] and 8 < far < 200 and now - been.get(f"{x // 24},{y // 24}", -999) > 72:
                 spots.setdefault((x // 24, y // 24), []).append((x, y, good))
         home = [p // 24 for p in self.state()["pos"][:2]]  # ways are counted from where he stands
         for (mx, my), lots in sorted(spots.items(), key=lambda a: max(abs(a[0][0] - home[0]), abs(a[0][1] - home[1]))):
@@ -2442,6 +2486,8 @@ class Autopilot:
                 raise
             except Stop as why:
                 self.say(f"cut short: {why}")
+                been[f"{mx},{my}"] = now - 56  # again in 16 hours
+                self.trips_file.write_text(json.dumps(self.trips))
             self.home()
             self.stash()
             self.note_items(self.do("look 4"))
@@ -2543,27 +2589,37 @@ class Autopilot:
         for at, names in self.seen.items():
             litres = [re.match(r"water \[([\d.]+) L\]", n) for n in names]  # in a toilet or a tub
             spots += [(float(m[1]), *map(int, at.split(","))) for m in litres if m]
+        now, failed = self.hours(self.state()), self.trips.setdefault("no_water", {})
         spots = sorted((-min(10, much) / (3 + max(abs(x - hx), abs(y - hy)) / 24), x, y)
-                       for much, x, y, z in spots if z == hz)
+                       for much, x, y, z in spots if z == hz and now - failed.get(f"{x},{y}", -99) > 24)
         if not spots:
             raise Stop("no water known, look at toilets, tubs and streams with `search`")
-        _score, x, y = spots[0]
-        state = self.state()
-        why = self.unfit(state)
-        if why and (max(abs(x - hx), abs(y - hy)) > 100 or "storm" in why) and not re.search("parched|dehydr", state["thirst"], re.I):
-            raise Stop(f"{why}: the water must wait")
-        self.say(f"to the water @{x},{y}")
-        try:
-            self.keep_save()
-            far = (x // 24 - hx // 24, y // 24 - hy // 24)
-            if far != (0, 0):
-                self.go(f"{far[0]} {far[1]}")
-            self.walk_to([x, y, hz])
-            self.fill()
-        except Died:
-            raise
-        except Stop as why:
-            self.say(f"cut short: {why}")
+        for tried, (_score, x, y) in enumerate(spots[:4]):
+            state = self.state()
+            why = self.unfit(state)
+            if why and (max(abs(x - hx), abs(y - hy)) > 100 or "storm" in why) and not re.search("parched|dehydr", state["thirst"], re.I):
+                if tried:
+                    break
+                raise Stop(f"{why}: the water must wait")
+            self.say(f"to the water @{x},{y}")
+            try:
+                if not tried:
+                    self.keep_save()
+                here = state["pos"]
+                far = (x // 24 - here[0] // 24, y // 24 - here[1] // 24)
+                if far != (0, 0):
+                    self.go(f"{far[0]} {far[1]}")
+                self.walk_to([x, y, hz])
+                self.fill()
+                break
+            except Died:
+                raise
+            except Stop as why:
+                self.say(f"cut short: {why}")
+                failed[f"{x},{y}"] = now  # the next best place, unless something is after him
+                self.trips_file.write_text(json.dumps(self.trips))
+                if self.hostiles(self.state(), 20):
+                    break
         self.stash()
         self.to_den()
         self.needs()
@@ -2700,7 +2756,7 @@ class Autopilot:
         now = self.hours(self.state())  # before the menu opens
         found, today, r = self.pantry()
         self.too_full = False
-        best = []
+        best, spoons = [], []
         for name, kcal, quench, joy, soon in found:
             strong = bool(re.search(self.ALCOHOL, name, re.I))
             if strong and now - 6 < self.tipsy <= now:  # one glass is a drink, five are a poison
@@ -2712,11 +2768,13 @@ class Autopilot:
                 best.append((quench / 5 + joy - 60 * strong - 30 * awake, name))
             elif not drink and kcal >= 50 and quench < 40 and not strong:
                 best.append((kcal / 25 + joy + 10 * soon + min(quench, 0) / 4, name))
+            elif not drink and kcal >= 15 and -10 < quench < 40 and joy > -6 and not strong:
+                spoons.append((kcal / 25 + joy, name))
         if not drink and today > 3500:  # hunger comes back sooner than the body needs anything
             self.close()
             self.too_full = True
             return None
-        for _score, name in sorted(best, reverse=True)[:3]:
+        for _score, name in sorted(best or spoons, reverse=True)[:3]:  # sugar, sprinkles, flour: better than nothing
             if r.get("category") != "INVENTORY":
                 r = self.ask("act eat")
             first = len(self.messages)
@@ -3006,6 +3064,7 @@ class Autopilot:
         self.festers = False
         if "antiseptic" not in str(self.ask("inv")):  # a bite on the way festers before he is back
             self.ask("take antiseptic")
+            self.ask("take 20 alcohol wipe")
         s = self.state()
         if "soap bar" not in str(self.ask("inv")) and self.ask("take soap bar").get("ok"):  # for wounds on the way
             n = sum(map(int, re.findall(r"(\d+) x soap bar", str(self.ask("inv")))))
@@ -3101,6 +3160,7 @@ class Autopilot:
         try:
             self.activity("wear gym bag")
             self.flashlight(False)
+            self.goggles(self.dark(s, -0.5))
             if target:  # or here
                 self.go(target)
             self.search(24, haul=True)
