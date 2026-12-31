@@ -5,6 +5,7 @@
   cdda-agent stop                                            end the process, unsaved
   cdda-agent [--json] COMMAND [ARGS]                         one command
   cdda-agent [--json] -                                      commands from stdin, one per line
+  cdda-agent auto SKILL [ARGS]                               many turns at once, see autopilot.py
 
 The state directory is $CDDA_AGENT_DIR, or ~/.local/share/cdda-agent.
 """
@@ -195,6 +196,16 @@ def show(r, seen=None):
     if "overmap" in r:
         out.extend("|" + row for row in r["overmap"])
         add("nearest (map tiles of 24x24): " + ", ".join(f"{p['name']} {where(p)}" for p in r["nearest"]))
+    if "inventory" in r:
+        add("carrying " + r["weight"])
+        out.extend("  " + i for i in r["inventory"])
+    if "can_make" in r:
+        add("can make: " + ", ".join(f"{k} ({v})" for k, v in r["can_make"].items()))
+        out.extend(f"  not {k}: {v}" for k, v in list(r["cannot_make"].items())[:12])
+    if "info" in r:
+        add(r["info"])
+    if "note" in r:
+        add(r["note"])
     if r.get("messages"):
         add("new messages:")
         out.extend("  " + m for m in r["messages"])
@@ -203,6 +214,19 @@ def show(r, seen=None):
     if "path" in r:
         add("saved " + r["path"])
     return "\n".join(out)
+
+
+def auto(words):
+    from autopilot import Autopilot
+    from decide import Decider
+    pilot = Autopilot(lambda line: next(ask([line])), Decider(STATE), STATE)
+    report, messages = pilot.run(words)
+    print("\n".join(report))
+    if messages:
+        print("last messages:\n  " + "\n  ".join(messages[-12:]))
+    state = next(ask(["state"]))
+    state.pop("map", None)  # long, and seldom needed after a skill
+    print(show(state))
 
 
 def main():
@@ -214,6 +238,8 @@ def main():
         return start(args[1:])
     if args[0] == "stop":
         return stop()
+    if args[0] == "auto":
+        return auto(args[1:]) if alive() and args[1:] else sys.exit("not running, or no skill given")
     raw = args[0] == "--json"
     if raw:
         args = args[1:]

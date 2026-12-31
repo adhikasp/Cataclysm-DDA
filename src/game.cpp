@@ -41,6 +41,7 @@
 #include "achievement.h"
 #include "action.h"
 #include "activity_actor_definitions.h"
+#include "agent_interface.h"
 #include "activity_handlers.h"
 #include "activity_item_handling.h"
 #include "activity_type.h"
@@ -1494,7 +1495,8 @@ static bool cancel_auto_move( Character &you, const std::string &text )
         return false;
     }
     g->invalidate_main_ui_adaptor();
-    if( query_yn( _( "%s Cancel auto move?" ), text ) )  {
+    // An agent gets to decide after the stop, it can always walk on.
+    if( agent::enabled() || query_yn( _( "%s Cancel auto move?" ), text ) )  {
         add_msg( m_warning, _( "%s Auto move canceled." ), text );
         you.abort_automove();
         return true;
@@ -2672,6 +2674,10 @@ input_context get_default_mode_input_context()
         ctxt.register_action( "quicksave" );
 #if !defined(RELEASE)
         ctxt.register_action( "quickload" );
+#else
+        if( agent::enabled() ) { // to repeat a situation when testing
+            ctxt.register_action( "quickload" );
+        }
 #endif
         ctxt.register_action( "SUICIDE" );
         ctxt.register_action( "player_data" );

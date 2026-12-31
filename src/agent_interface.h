@@ -86,6 +86,9 @@ bool action_given();
 /** Remember the text of a curses window that was just drawn. */
 void record_window( const catacurses::window &w );
 
+/** Tells of an error in the game without waiting for a key; the call stack goes to debug.log. */
+void report_error( const std::string &text );
+
 /** Set by the SDL front end: queue one key press as real window events. */
 extern bool ( *push_key )( const std::string &name );
 

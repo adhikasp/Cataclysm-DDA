@@ -115,6 +115,8 @@ struct construction {
 const std::vector<construction> &get_constructions();
 
 void place_construction( std::vector<construction_group_str_id> const &groups );
+// uses up the components and starts building, the caller has checked that it can be built there
+void start_construction( const tripoint_bub_ms &pnt, const construction &con );
 void load_construction( const JsonObject &jo, const std::string &src );
 void reset_constructions();
 construction_id construction_menu( bool blueprint );

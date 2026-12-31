@@ -542,7 +542,7 @@ static bool get_liquid_destination( const liquid_wrapper &source, liquid_dest_op
             continue;
         }
         const std::string dir = direction_name( direction_from( player_character.pos_bub(), target_pos ) );
-        menu_entries.emplace_back( -1, true, MENU_AUTOASSIGN, _( "Pour into an adjacent keg (%s)" ), dir );
+        menu_entries.emplace_back( -1, true, MENU_AUTOASSIGN, string_format( _( "Pour into an adjacent keg (%s)" ), dir ) );
         actions.emplace_back( [ &, target_pos]() {
             target.pos = target_pos;
             target.dest_opt = LD_KEG;
@@ -754,7 +754,7 @@ liquid_dest_opt select_liquid_target( item &liquid, const int radius )
             continue;
         }
         const std::string dir = direction_name( direction_from( player_character.pos_bub(), target_pos ) );
-        menu.addentry( -1, true, MENU_AUTOASSIGN, _( "Select an adjacent keg (%s)" ), dir );
+        menu.addentry( -1, true, MENU_AUTOASSIGN, string_format( _( "Select an adjacent keg (%s)" ), dir ) );
         actions.emplace_back( [ &, target_pos]() {
             target.pos = target_pos;
             target.dest_opt = LD_KEG;

@@ -336,12 +336,14 @@ query_popup::result query_popup::query_once()
             cur = size_t( impl->keyboard_selected_option );
         }
     } while(
-        // Always ignore mouse movement
-        ( res.evt.type == input_event_t::mouse &&
-          res.evt.get_first_input() == static_cast<int>( MouseInput::Move ) ) ||
-        // Ignore window losing focus in SDL
-        ( res.evt.type == input_event_t::keyboard_char && res.evt.sequence.empty() ) ||
-        res.evt.type == input_event_t::timeout
+        // An action chosen by an agent comes without an event
+        !agent::action_given() && (
+            // Always ignore mouse movement
+            ( res.evt.type == input_event_t::mouse &&
+              res.evt.get_first_input() == static_cast<int>( MouseInput::Move ) ) ||
+            // Ignore window losing focus in SDL
+            ( res.evt.type == input_event_t::keyboard_char && res.evt.sequence.empty() ) ||
+            res.evt.type == input_event_t::timeout )
     );
 
     if( cancel && res.action == "QUIT" ) {

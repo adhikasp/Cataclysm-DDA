@@ -26,6 +26,7 @@
 #include <utility>
 #include <vector>
 
+#include "agent_interface.h"
 #include "cached_options.h"
 #include "cata_assert.h"
 #include "cata_scope_helpers.h"
@@ -327,6 +328,10 @@ static void debug_error_prompt(
     msg_key += line;
 
     if( !force && ignored_messages.count( msg_key ) > 0 ) {
+        return;
+    }
+    if( agent::enabled() ) {
+        agent::report_error( string_format( "%s:%s %s", filename, line, text ) );
         return;
     }
     // gui loading screen might be drawing an image, we need to clean it up
