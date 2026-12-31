@@ -53,7 +53,7 @@ or is cut short. `--json` prints the raw replies.
 | `take [TILE] all\|NAMES` | Pick up there, or from your own tile and those around it; NAMES separated by commas. `goto` it first if it is far. `take empty jug` takes only one with nothing in it |
 | `haul [NAMES]` | Drag things along the ground that fit no bag, such as planks |
 | `drop [@X,Y] NAMES`, `drop [@X,Y] all [but NAMES]` | On your tile or one next to you. A number in front is an amount: `drop 2 nail`. Worn things too |
-| `eat`, `use`, `wear`, `takeoff`, `wield`, `read`, `reload` + NAME | With an item on you or in reach. The best fit counts: `water` is not soapy water, `pistol` not the holster with one in it |
+| `eat`, `use`, `wear`, `takeoff`, `wield`, `read`, `reload`, `apart` + NAME | With an item on you or in reach. The best fit counts: `water` is not soapy water, `pistol` not the holster with one in it |
 | `recipes [TEXT]` | What can be made here and now, and what is missing for the rest |
 | `make [N] NAME` | Craft it |
 | `build TILE [NAME]` | Build it on that tile next to you, or go on with what is half built; without NAME, what is possible |
@@ -113,6 +113,8 @@ lines. You set the goals, it does the steps:
 | `hunt DX DY`, `post` | Draw enemies from that side to a doorway and fight them there, one at a time; make this tile that doorway |
 | `campaign HOURS` | Trips by night and healing by day, for that long |
 | `water`, `fill` | By night with all empty bottles to the nearest known water, and back; fill them where he stands |
+| `door @X,Y`, `lock_up` | Remember a door to the outside; clear and shut all of them (done whenever he goes to the den) |
+| `apart NAME` | Take one apart with the lamp on: a bedsheet gives 11 bandages |
 | `treat`, `bandages`, `recover NAME` | Stop bleeding, clean bites with antiseptic and other wounds with soapy water, bandage; make bandages; fetch a lost weapon |
 | `base`, `den` | Make this tile the store, or the place to rest and sleep |
 | `stash`, `needs` | Drop the loot at the store; eat, drink and take painkillers, from there too |

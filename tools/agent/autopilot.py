@@ -41,6 +41,7 @@ import shutil
 import sys
 from contextlib import contextmanager
 from datetime import datetime
+from pathlib import Path
 
 # How dangerous one of them is, a plain zombie being 1. First match counts.
 DANGER = [("amalgamation", 8), ("hulk", 30), ("brute", 9), ("turret", 40), ("soldier", 4), ("shocker", 5), ("tough", 1.8),
@@ -48,6 +49,12 @@ DANGER = [("amalgamation", 8), ("hulk", 30), ("brute", 9), ("turret", 40), ("sol
           ("moose", 6), ("cougar", 5), ("wolf", 3), ("mi-go", 20), ("child", .5), ("brainless", .7),
           ("swimmer", 1.5), ("hunter", 4), ("predator", 7), ("necro", 5), ("zombie", 1),
           ("wasp", 8), ("spider", 5), ("dog", 1.5), ("fungal", 4)]
+
+# The same for every monster by its full name, worked out of the game's data by danger.py.
+try:
+    RATED = json.loads((Path(__file__).resolve().parent / "danger.json").read_text())
+except (OSError, ValueError):
+    RATED = {}
 
 # What a player knows about them, for the decider.
 HABITS = [("feral", "throws stones from afar, so distance does not help, close in or get out of its sight"),
@@ -57,6 +64,7 @@ HABITS = [("feral", "throws stones from afar, so distance does not help, close i
           ("wasp", "flies much faster than anyone runs and its sting takes the breath, get behind a door"),
           ("amalgamation", "much faster than anyone runs, bites and jumps back, again and again; running only "
            "costs breath, so strike whenever it is next to you, best in a doorway"),
+          ("biter", "bites through armour and shrugs off blunt blows, a door between you is the only good answer"),
           ("crawling", "slow"), ("tough", "hits hard, takes many blows")]
 
 # What is worth carrying home, and how much. First match counts; 0 means leave it.
@@ -97,6 +105,14 @@ BAG = re.compile(r"backpack|duffel|rucksack|hiking pack|gym bag|messenger bag", 
 def first_match(table, name, other):
     name = name.lower()
     return next((v for k, v in table if re.search(k, name)), other)
+
+
+def danger_of(name):
+    """By its full name, or by what the name says where that is worse or all there is."""
+    rated, said = RATED.get(name.lower()), first_match(DANGER, name, None)
+    if rated is None:
+        return 2 if said is None else said
+    return rated if said is None or said == 1 else max(rated, said)
 
 
 # What stays in the pockets when the loot is dropped at home.
@@ -237,7 +253,7 @@ class Autopilot:
 
     def danger(self, creatures):
         """Those near count fully, those far hardly."""
-        return sum(first_match(DANGER, c["name"], 2) * self.bars(c["health"]) / 5 *
+        return sum(danger_of(c["name"]) * self.bars(c["health"]) / 5 *
                    min(1, 12 / max(c["dist"], 1)) for c in creatures)
 
     def describe(self, s, foes):
@@ -2149,11 +2165,34 @@ class Autopilot:
             raise Stop(f"cannot cut up {name}")
         self.activity("state")
 
+    def apart(self, name):
+        """Take one apart that lies at hand: a bedsheet gives eleven cotton sheets, each of them a bandage."""
+        with self.lamp_at_home():
+            self.activity(f"apart {name}")
+
+    def cloth(self):
+        """Fetch a bedsheet from somewhere in the house and take it apart."""
+        look = self.ask("look 25 sheet")
+        cx, cy, _z = look["center"]
+        found = sorted((max(abs(i["dx"]), abs(i["dy"])), i["dx"], i["dy"]) for i in look["items"]
+                       if any(re.search(r"(^|[^\w] |x )(bed ?)?sheet\b", n) and "cotton" not in n for n in i["names"]))
+        if not found:
+            raise Stop("no bedsheet in the house")
+        dist, dx, dy = found[0]
+        if dist > 1:
+            self.do(f"goto @{cx + dx},{cy + dy} 1")
+            self.do(f"take @{cx + dx},{cy + dy} sheet")
+            self.at_base()
+        self.apart("sheet")
+
+    def carried_bandages(self):
+        return sum(int(n or 1) for n in re.findall(
+            r"(?:(\d+) x )?(?:makeshift |adhesive |bleached |boiled )*bandage", str(self.ask("inv")["inventory"])))
+
     def bandages(self, enough=9):
         """Some to take along: a wound that bleeds does not wait until home."""
         for _ in range(10):
-            have = sum(int(n or 1) for n in re.findall(
-                r"(?:(\d+) x )?(?:makeshift |adhesive |bleached |boiled )*bandage", str(self.ask("inv")["inventory"])))
+            have = self.carried_bandages()
             if have >= enough:
                 return
             look = self.ask("look 6 bandage")
@@ -2163,12 +2202,13 @@ class Autopilot:
                 self.do(f"take @{cx + lying[0]['dx']},{cy + lying[0]['dy']} bandage")
                 continue
             try:
-                if not self.ask("look 1 cotton patch")["items"] and "bedsheet" not in self.lacking:
+                if not self.ask("look 1 cotton sheet")["items"] and "bedsheet" not in self.lacking:
                     try:
-                        self.cut("sheet")  # one gives 80 patches
+                        self.cloth()
                     except Died:
                         raise
-                    except Stop:
+                    except Stop as why:
+                        self.say(f"no cloth: {why}")
                         self.lacking.add("bedsheet")
                 try:
                     self.make("makeshift bandage")
@@ -2189,7 +2229,7 @@ class Autopilot:
 
     def fit_for_trip(self, hp=4, pain=True):
         """Sleep and heal at home by day, until it is dark."""
-        dry = False
+        dry = bare = False
         for _ in range(48):
             self.needs()
             s = self.state()
@@ -2213,6 +2253,12 @@ class Autopilot:
             else:
                 self.rest(60, 4.5, False)
                 self.bandages()
+                if self.carried_bandages() < 3 and not bare:  # one more day may bring some cloth
+                    bare = True
+                    self.log("hardly a bandage to take along: staying in for now")
+                    self.to_den()
+                    self.pass_time(180)
+                    continue
                 return
         s = self.state()
         if self.worst_hp(s) < 3 or not self.dark(s, 1):
@@ -2323,6 +2369,8 @@ class Autopilot:
                 self.find_seen(" ".join(args))
             elif name in ("base", "home", "stash", "needs", "secure", "lock_up", "den", "places", "treat", "bandages", "post", "fill", "water"):
                 getattr(self, name)()
+            elif name == "apart":
+                self.apart(" ".join(args))
             elif name == "door":
                 self.door(args[0])
             elif name == "build":

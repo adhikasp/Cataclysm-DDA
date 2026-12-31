@@ -1608,7 +1608,7 @@ wait_result haul( const std::string &line, const std::vector<std::string> &words
     return wait_result::idle;
 }
 
-// eat, use, wear, wield, read, reload, takeoff: does with the named item what the menu would.
+// eat, use, wear, wield, read, reload, takeoff, apart: does with the named item what the menu would.
 wait_result use_named( const std::string &how, const std::string &wanted )
 {
     avatar &u = get_avatar();
@@ -1651,6 +1651,10 @@ wait_result use_named( const std::string &how, const std::string &wanted )
             fits = loc->type->has_use() || loc->is_medical_tool();
         } else if( how == "reload" ) {
             fits = u.can_reload( *loc );
+        } else if( how == "apart" ) {
+            const ret_val<void> can = u.can_disassemble( *loc, u.crafting_inventory() );
+            fits = can.success() && !u.is_worn( *loc );
+            why = can.success() ? why : can.str();
         }
         if( fits ) {
             best = loc;
@@ -1688,6 +1692,8 @@ wait_result use_named( const std::string &how, const std::string &wanted )
             who.takeoff( loc );
         } else if( how == "wield" ) {
             who.wield( loc );
+        } else if( how == "apart" ) {
+            who.disassemble( loc, false );
         } else {
             loc = loc.obtain( who );
             who.read( loc );
@@ -2335,7 +2341,7 @@ wait_result start_command( const std::string &line )
         }
         return haul( line, words );
     } else if( ( name == "drop" || name == "eat" || name == "use" || name == "wear" ||
-                 name == "takeoff" || name == "wield" || name == "read" || name == "reload" ) && words.size() >= 2 ) {
+                 name == "takeoff" || name == "wield" || name == "apart" || name == "read" || name == "reload" ) && words.size() >= 2 ) {
         if( !in_game() || category() != "DEFAULTMODE" ) {
             reply_error( name + " only works on the main map" );
             return wait_result::idle;
