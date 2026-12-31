@@ -92,6 +92,25 @@ void record_window( const catacurses::window &w );
 /** Tells of an error in the game without waiting for a key; the call stack goes to debug.log. */
 void report_error( const std::string &text );
 
+/**
+ * Quiet turns: while he sleeps or works at something long and nothing goes on
+ * around him, the costly parts of a turn (vision, fields, items, vehicles, body
+ * temperature) run only every CDDA_QUIET turns and then count for all of them.
+ */
+struct quiet_turns {
+    /** How many turns the pass under way counts for; 1 unless turns were left out. */
+    int step = 1;
+    /** Set by such a pass when something in it acts by the turn, so that none may be left out. */
+    bool busy_fields = false;
+    bool busy_items = false;
+    bool busy_vehicles = false;
+    /** This turn leaves the costly parts out. */
+    bool skipping = false;
+};
+extern quiet_turns quiet;
+/** Every how many turns the costly parts run, from CDDA_QUIET; 1 means always. */
+int quiet_every();
+
 /** Set by the SDL front end: queue one key press as real window events. */
 extern bool ( *push_key )( const std::string &name );
 

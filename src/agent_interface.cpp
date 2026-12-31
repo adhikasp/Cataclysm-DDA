@@ -110,6 +110,7 @@ namespace agent
 {
 
 bool ( *push_key )( const std::string &name ) = nullptr;
+quiet_turns quiet;
 
 #if defined(CATA_AGENT_INTERFACE)
 
@@ -2398,6 +2399,17 @@ bool enabled()
     return listen_fd >= 0;
 }
 
+int quiet_every()
+{
+    static const int every = []() {
+        const char *const given = std::getenv( "CDDA_QUIET" );
+        const int n = given ? std::atoi( given ) : 1;
+        // What happens once a minute must still fall on a full turn.
+        return n > 1 && n <= 30 && 60 % n == 0 ? n : 1;
+    }();
+    return enabled() ? every : 1;
+}
+
 std::string pressing_need()
 {
     const avatar &u = get_avatar();
@@ -2623,6 +2635,11 @@ void init( const std::string & )
 bool enabled()
 {
     return false;
+}
+
+int quiet_every()
+{
+    return 1;
 }
 
 void report_error( const std::string & ) {}

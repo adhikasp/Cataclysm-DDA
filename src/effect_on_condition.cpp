@@ -308,6 +308,14 @@ static void process_eocs( queued_eocs &eoc_queue, std::vector<effect_on_conditio
 
 void effect_on_conditions::process_effect_on_conditions( Character &you )
 {
+    // Setting up a conversation costs more than all the rest here, so only when something is due.
+    const auto due = []( const queued_eocs & waiting ) {
+        return !waiting.empty() && waiting.top().time <= calendar::turn;
+    };
+    if( !due( you.queued_effect_on_conditions ) &&
+        !( you.is_avatar() && due( g->queued_global_effect_on_conditions ) ) ) {
+        return;
+    }
     dialogue d( get_talker_for( you ), nullptr );
     process_eocs( you.queued_effect_on_conditions, you.inactive_effect_on_condition_vector, d );
     //only handle global eocs on the avatars turn

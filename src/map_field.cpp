@@ -15,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include "agent_interface.h"
 #include "avatar.h"
 #include "bodypart.h"
 #include "calendar.h"
@@ -163,6 +164,7 @@ int map::burn_body_part( Character &you, field_entry &cur, const bodypart_id &bp
 
 void map::process_fields()
 {
+    agent::quiet.busy_fields = false;
     for( int z = -OVERMAP_DEPTH; z <= OVERMAP_HEIGHT; z++ ) {
         auto &field_cache = get_cache( z ).field_cache;
         for( int x = 0; x < my_MAPSIZE; x++ ) {
@@ -276,6 +278,12 @@ void map::gas_spread_to( field_entry &cur, maptile &dst, const tripoint_bub_ms &
 void map::spread_gas( field_entry &cur, const tripoint_bub_ms &p, int percent_spread,
                       const time_duration &outdoor_age_speedup, scent_block &sblk, const oter_id &om_ter )
 {
+    // Settled dust and the like, which neither spreads nor does anything else here.
+    if( cur.get_field_intensity() <= 1 && outdoor_age_speedup == 0_turns &&
+        cur.get_intensity_level().scent_neutralization <= 0 ) {
+        return;
+    }
+
     const bool sheltered = g->is_sheltered( p );
     weather_manager &weather = get_weather();
     const int winddirection = weather.winddirection;
@@ -503,7 +511,17 @@ void map::process_fields_in_submap( submap *const current_submap,
                     continue;
                 }
 
-                for( const FieldProcessorPtr &proc : pd.cur_fd_type->get_processors() ) {
+                const std::vector<FieldProcessorPtr> &processors = pd.cur_fd_type->get_processors();
+                // Blood and settled dust only age, by the clock; what acts by itself needs every turn.
+                const bool settled = pd.cur_fd_type->gas_can_spread() && prev_intensity <= 1 &&
+                                     pd.cur_fd_type->outdoor_age_speedup == 0_turns &&
+                                     cur.get_intensity_level().scent_neutralization <= 0;
+                const size_t harmless = ( pd.cur_fd_type->underwater_age_speedup != 0_turns ? 1 : 0 ) +
+                                        ( settled ? 1 : 0 );
+                if( processors.size() > harmless ) {
+                    agent::quiet.busy_fields = true;
+                }
+                for( const FieldProcessorPtr &proc : processors ) {
                     proc( p, cur, pd );
                 }
 

@@ -133,9 +133,21 @@ Code does the walking and the chores. In a fight every move is a choice between
 those that are possible right now (strike, wait, approach, walk away, run, go
 home, take up a weapon, tear gas for those that breathe), made by a small decision model through OpenRouter if
 `OPENROUTER_API_KEY` is set, and by a plain rule if not or if it does not answer.
-Only free models are used, a second one when the first is busy, unless `CDDA_DECIDER_PAID=1`; `CDDA_DECIDER_MAX` caps
-the calls per day. `decisions.jsonl` in the state directory has every choice, what
+Only free models are used, a second one when the first is busy, unless `CDDA_DECIDER_PAID=1`. The model says how
+sure it is; below 35% the rule stands. `decisions.jsonl` in the state directory has every choice, what
 the rule would have done, and why the model gave no answer, if so.
+
+`start` sets `CDDA_QUIET=20`: while the survivor waits, sleeps or works with no enemy within 12 tiles, gas, fire,
+slow items, vehicles and body temperature are worked out every 20 turns for 20 turns at once. A day of waiting takes about
+half a minute instead of two. A monster further off may be noticed, and new gas or a timed item picked up, up to 20 seconds
+late. `CDDA_QUIET=1` gives the normal game, which is also what a game without the agent interface always gets.
+
+`campaign` has a circuit breaker. When rule and model disagree and the model is unsure while much is at stake, when a
+fight goes badly or does not end, when there is no way out, no place worth a trip, a day without more food, a bite with
+nothing to clean it, a question from the game or a plain mistake in the code, it stops and waits. `cdda-agent watch`
+sleeps until then and shows what happened, the choices and the map. Now one can play by hand, with single commands or
+other skills, and then `cdda-agent answer CHOICE [xTIMES] [NOTE]` lets it go on; `answer stop` ends it. The answers are
+kept in `breaker.jsonl`, to make better rules from. `campaign HOURS alone` asks nobody.
 
 A skill turns back when the survivor is badly hurt, in strong pain, unarmed or
 bleeding, or when the enemies ahead are more than 1.2 times as strong. Before a

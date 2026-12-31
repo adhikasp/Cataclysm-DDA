@@ -5,6 +5,7 @@
 #include <string>
 #include <utility>
 
+#include "agent_interface.h"
 #include "item.h"
 #include "item_pocket.h"
 #include "safe_reference.h"
@@ -139,7 +140,16 @@ std::vector<item_reference> active_item_cache::get_for_processing()
     } ) );
     for( std::pair<const int, std::list<item_reference>> &kv : active_items ) {
         // Rely on iteration logic to make sure the number is sane.
-        int num_to_process = kv.second.size() / kv.first;
+        // A pass that stands for several turns takes as many items as those turns would have.
+        // What works by the turn, such as a lamp that is on, gets every turn and so is never behind.
+        if( agent::quiet.skipping && kv.first != 1 ) {
+            continue;
+        }
+        const int step = kv.first == 1 ? 1 : agent::quiet.step;
+        int num_to_process = ( kv.second.size() / kv.first + 1 ) * step - 1;
+        if( kv.first == 1 && !kv.second.empty() ) {
+            agent::quiet.busy_items = true;
+        }
         std::list<item_reference>::iterator it = kv.second.begin();
         for( ; it != kv.second.end() && num_to_process >= 0; ) {
             if( it->item_ref ) {
@@ -155,6 +165,15 @@ std::vector<item_reference> active_item_cache::get_for_processing()
         // Rotate the returned items to the end of their list so that the items that weren't
         // returned this time will be first in line on the next call
         kv.second.splice( kv.second.end(), kv.second, kv.second.begin(), it );
+        // More turns than items: only a corpse, which may rise at any of them, needs the rest.
+        if( step > 1 && num_to_process >= 0 && !kv.second.empty() ) {
+            const int rounds = num_to_process / static_cast<int>( kv.second.size() );
+            for( const item_reference &ref : kv.second ) {
+                if( ref.item_ref && ref.item_ref->can_revive() ) {
+                    items_to_process.insert( items_to_process.end(), rounds, ref );
+                }
+            }
+        }
     }
     return items_to_process;
 }

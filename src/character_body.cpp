@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "activity_tracker.h"
+#include "agent_interface.h"
 #include "avatar.h"
 #include "bodypart.h"
 #include "calendar.h"
@@ -180,14 +181,14 @@ void Character::update_body_wetness( const w_point &weather )
                                          temp_mult / clothing_mult;
             const float turns_to_dry = to_turns<float>( drying ) / drying_rate;
             const float dry_per_turn = static_cast<float>( drench_cap ) / turns_to_dry;
-            mod_part_wetness( bp, roll_remainder( dry_per_turn ) * -1 );
+            mod_part_wetness( bp, roll_remainder( dry_per_turn * agent::quiet.step ) * -1 );
 
             // Make evaporation reduce body heat
             // if under 50 in the menu or 7500 temp_conv you should be able to regulate temperature by sweating
             // with current calcs a character moving towards 7500 heat will at most move 5 temperature points
             // down to not having a slowdown
             if( !bp->has_flag( json_flag_IGNORE_TEMP ) && !has_flag( json_flag_CANNOT_CHANGE_TEMPERATURE ) ) {
-                mod_part_temp_cur( bp, -0.008_C_delta * clothing_mult );
+                mod_part_temp_cur( bp, -0.008_C_delta * clothing_mult * agent::quiet.step );
             }
         }
 
@@ -584,7 +585,8 @@ void Character::update_bodytemp()
         int blister_count = has_bark ? -5 : 0; // If the counter is high, your skin starts to burn
 
         if( get_part_frostbite_timer( bp ) > 0 ) {
-            mod_part_frostbite_timer( bp, -std::max( 5.0f, units::to_fahrenheit_delta( h_radiation ) ) );
+            mod_part_frostbite_timer( bp, -agent::quiet.step * std::max( 5.0f,
+                                      units::to_fahrenheit_delta( h_radiation ) ) );
         }
         blister_count += radiation_blister_count;
 
@@ -651,7 +653,7 @@ void Character::update_bodytemp()
 
         // exp(-0.001) : half life of 60 minutes, exp(-0.002) : half life of 30 minutes,
         // exp(-0.003) : half life of 20 minutes, exp(-0.004) : half life of 15 minutes
-        const double convergence_multiplier = 1 - std::exp( -0.002 );
+        const double convergence_multiplier = 1 - std::exp( -0.002 * agent::quiet.step );
 
         const units::temperature_delta comfortable_warmth = bonus_fire_warmth + lying_warmth;
         const units::temperature_delta bonus_warmth = comfortable_warmth + metabolism_warmth +
@@ -859,7 +861,7 @@ void Character::update_frostbite( const bodypart_id &bp, const int FBwindPower,
                                             ( Ftemperature < 10 && Ftemperature >= -5 && FBwindPower < 20 &&
                                               -4 * Ftemperature + 3 * FBwindPower - 20 >= 0 ) ) ) {
             if( get_part_frostbite_timer( bp ) < 2000 ) {
-                mod_part_frostbite_timer( bp, 3 );
+                mod_part_frostbite_timer( bp, 3 * agent::quiet.step );
             }
             if( one_in( 100 ) && !has_effect( effect_frostbite, bp ) ) {
                 add_msg_if_player( m_warning, _( "Your %s will be frostnipped in the next few hours." ),
@@ -873,7 +875,7 @@ void Character::update_frostbite( const bodypart_id &bp, const int FBwindPower,
                      ( Ftemperature < -5 && FBwindPower < 10 ) ||
                      ( Ftemperature < -5 && FBwindPower >= 10 &&
                        -4 * Ftemperature + 3 * FBwindPower - 170 >= 0 ) ) ) {
-            mod_part_frostbite_timer( bp, 8 );
+            mod_part_frostbite_timer( bp, 8 * agent::quiet.step );
             if( one_in( 100 ) && intense < 2 ) {
                 add_msg_if_player( m_warning, _( "Your %s will be frostbitten within the hour!" ),
                                    body_part_name( bp ) );
@@ -883,14 +885,14 @@ void Character::update_frostbite( const bodypart_id &bp, const int FBwindPower,
                    ( ( Ftemperature < -5 && FBwindPower >= 10 &&
                        -4 * Ftemperature + 3 * FBwindPower - 170 < 0 ) ||
                      ( Ftemperature < -35 && FBwindPower >= 10 ) ) ) {
-            mod_part_frostbite_timer( bp, 72 );
+            mod_part_frostbite_timer( bp, 72 * agent::quiet.step );
             if( one_in( 100 ) && intense < 2 ) {
                 add_msg_if_player( m_warning, _( "Your %s will be frostbitten any minute now!" ),
                                    body_part_name( bp ) );
             }
             // Risk free, so reduce frostbite timer
         } else {
-            mod_part_frostbite_timer( bp, -3 );
+            mod_part_frostbite_timer( bp, -3 * agent::quiet.step );
         }
 
         int frostbite_timer = get_part_frostbite_timer( bp );

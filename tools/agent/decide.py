@@ -1,8 +1,8 @@
 """Picks one of a few options with a small decision model, or with a plain rule.
 
 The model is asked through OpenRouter's Decisions API, and only when OPENROUTER_API_KEY is
-set. It must be a free one unless CDDA_DECIDER_PAID=1. $CDDA_DECIDER_MAX caps the calls per
-UTC day (default 900), as an account gets about 1,000 free ones, shared by everything that uses it.
+set. It must be a free one unless CDDA_DECIDER_PAID=1. It says how sure it is, and an unsure
+answer counts less: the rule stands then, and the caller may ask someone wiser (see `doubt`).
 Every choice is logged to decisions.jsonl in the state directory, with what the rule said, so
 the two can be compared.
 """
@@ -16,34 +16,23 @@ TASK = ("Cataclysm: Dark Days Ahead, a turn-based zombie survival game. The surv
 
 
 class Decider:
+    UNSURE = .35  # below this it is hardly better than a guess among the options
+
     def __init__(self, state_dir):
         self.log = state_dir / "decisions.jsonl"
-        self.count_file = state_dir / "decider-calls.json"
         self.models = os.environ.get("CDDA_DECIDER", "perplexity/pplx-decider-v1.3:free,"
                                      "perplexity/pplx-decider-flash-v1.3:free").split(",")
         self.busy_until = {}  # a model that is busy rests while the next one is asked
-        self.most = int(os.environ.get("CDDA_DECIDER_MAX", "900"))
         self.key = os.environ.get("OPENROUTER_API_KEY")
         self.conn = None
         self.pause_until = 0
         self.trouble = None  # why the model last gave no answer
+        self.said, self.sure = None, 0  # its last answer, and how sure it was, 0 to 1
         if not all(m.endswith(":free") for m in self.models) and os.environ.get("CDDA_DECIDER_PAID") != "1":
             self.key = None
 
-    def _spend_call(self):
-        today = time.strftime("%Y-%m-%d", time.gmtime())
-        try:
-            used = json.loads(self.count_file.read_text())
-        except (OSError, ValueError):
-            used = {}
-        n = used.get(today, 0)
-        if n >= self.most:
-            return False
-        self.count_file.write_text(json.dumps({today: n + 1}))
-        return True
-
     def ask(self, text, questions):
-        """The model's answers, {question: choice}, or None if it cannot be asked."""
+        """The model's answers, {question: {choice, confidence, ...}}, or None if it cannot be asked."""
         if not self.key or time.monotonic() < self.pause_until:
             return None
         for model in self.models:
@@ -53,9 +42,6 @@ class Decider:
         return None
 
     def _ask_model(self, model, text, questions):
-        if not self._spend_call():
-            self.trouble = f"the cap of {self.most} calls a day is reached"
-            return None
         body = json.dumps({"model": model, "state": TASK + "\n" + text, "questions": questions})
         try:
             if self.conn is None:
@@ -73,26 +59,28 @@ class Decider:
             self.trouble = f"{reply.status} {data[:200].decode(errors='replace')}"
             if reply.status in (400, 401, 402, 403, 404):
                 self.key = None  # asking again would not help
-            else:  # busy or too many calls
-                self.busy_until[model] = time.monotonic() + 5
+            else:  # busy, or no free calls left today
+                self.busy_until[model] = time.monotonic() + (600 if b"per-day" in data else 5)
                 self.conn = None
             return None
         self.trouble = None
-        return {k: a["choice"] for k, a in json.loads(data)["answers"].items()}
+        return json.loads(data)["answers"]
 
     def pick(self, name, text, instructions, options, rule):
-        """One of the keys of @p options; @p rule is the choice without a model."""
+        """One of the keys of @p options; @p rule is the choice without a model, or when it is unsure."""
         t0 = time.monotonic()
         answer = None
         if len(options) > 1:
             answer = self.ask(text, {name: {"type": "choice", "instructions": instructions,
                                             "criteria": options}})
-        choice = (answer or {}).get(name)
+        answer = (answer or {}).get(name, {})
+        choice = answer.get("choice")
         if choice not in options:
             choice = None
+        self.said, self.sure = choice, answer.get("confidence") or 0
         with open(self.log, "a") as f:
             f.write(json.dumps({"at": time.time(), "name": name, "text": text, "options": options,
-                                "rule": rule, "model": choice,
+                                "rule": rule, "model": choice, "sure": round(self.sure, 2),
                                 "ms": round((time.monotonic() - t0) * 1000),
                                 "trouble": self.trouble}) + "\n")
-        return choice or rule
+        return choice if choice and self.sure >= self.UNSURE else rule

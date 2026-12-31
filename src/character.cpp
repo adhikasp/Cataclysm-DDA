@@ -17,6 +17,7 @@
 #include "activity_actor.h"
 #include "activity_actor_definitions.h"
 #include "activity_handlers.h"
+#include "agent_interface.h"
 #include "addiction.h"
 #include "anatomy.h"
 #include "avatar.h"
@@ -2324,6 +2325,9 @@ void Character::process_turn()
     // player::read, player::practice, ...
     // Check for spontaneous discovery of martial art styles
     for( auto &style : autolearn_martialart_types() ) {
+        if( agent::quiet.skipping ) {
+            break;
+        }
         const matype_id &ma( style );
 
         if( !martial_arts_data->has_martialart( ma ) && can_autolearn( ma ) ) {

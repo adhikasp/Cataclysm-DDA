@@ -4118,6 +4118,23 @@ bool vehicle::is_moving() const
     return velocity != 0;
 }
 
+bool vehicle::needs_every_turn() const
+{
+    if( engine_on || is_moving() || is_falling || is_following || is_patrolling || is_alarm_on ||
+        !effects.empty() ) {
+        return true;
+    }
+    const auto on = [this]( const int p ) {
+        return parts[p].enabled;
+    };
+    return std::any_of( accessories.begin(), accessories.end(), on ) ||
+           std::any_of( reactors.begin(), reactors.end(), on ) ||
+           std::any_of( emitters.begin(), emitters.end(), on ) ||
+    std::any_of( fuel_containers.begin(), fuel_containers.end(), [this]( const int p ) {
+        return parts[p].is_leaking() && parts[p].ammo_remaining() > 0;
+    } );
+}
+
 bool vehicle::can_use_rails( map &here ) const
 {
     // do not allow vehicles without rail wheels or with mixed wheels

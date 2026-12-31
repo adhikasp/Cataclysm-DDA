@@ -18,6 +18,7 @@
 
 #include "action.h"
 #include "activity_type.h"
+#include "agent_interface.h"
 #include "avatar.h"
 #include "bionics.h"
 #include "cached_options.h"
@@ -90,6 +91,7 @@ static const activity_id ACT_OPERATION( "ACT_OPERATION" );
 static const bionic_id bio_alarm( "bio_alarm" );
 
 static const efftype_id effect_controlled( "controlled" );
+static const efftype_id effect_grabbed( "grabbed" );
 static const efftype_id effect_npc_suspend( "npc_suspend" );
 static const efftype_id effect_ridden( "ridden" );
 static const efftype_id effect_sleep( "sleep" );
@@ -503,9 +505,14 @@ void game::handle_progress_ui()
             wait_refresh_rate = 5_minutes;
         }
     }
+    time_duration popup_refresh_rate = std::min( 1_minutes, wait_refresh_rate );
+    if( agent::quiet_every() > 1 ) {
+        // Nobody watches the time go by.
+        wait_refresh_rate = 30_minutes;
+        popup_refresh_rate = 30_minutes;
+    }
     if( wait_redraw ) {
-        if( first_redraw_since_waiting_started ||
-            calendar::once_every( std::min( 1_minutes, wait_refresh_rate ) ) ) {
+        if( first_redraw_since_waiting_started || calendar::once_every( popup_refresh_rate ) ) {
             if( first_redraw_since_waiting_started || calendar::once_every( wait_refresh_rate ) ) {
                 ui_manager::redraw();
             }
@@ -532,6 +539,25 @@ void game::handle_progress_ui()
         wait_popup_reset();
         first_redraw_since_waiting_started = true;
     }
+}
+
+// Whether nothing around the survivor needs the costly parts of this turn: they are busy with
+// something long or asleep, and no enemy is near enough to matter before the next full turn.
+static bool nothing_goes_on( const avatar &u, map &m )
+{
+    if( ( !u.activity && !u.has_effect( effect_sleep ) ) || u.controlling_vehicle || u.is_mounted() ||
+        u.is_underwater() || u.has_effect( effect_grabbed ) || m.has_moving_vehicles() ) {
+        return false;
+    }
+    constexpr int near_enough = 12;
+    const tripoint_bub_ms here = u.pos_bub();
+    for( const monster &critter : g->all_monsters() ) {
+        if( rl_dist( critter.pos_bub(), here ) <= near_enough && !critter.is_dead() &&
+            critter.attitude_to( u ) == Creature::Attitude::HOSTILE ) {
+            return false;
+        }
+    }
+    return true;
 }
 
 bool game::do_turn()
@@ -630,6 +656,13 @@ bool game::do_turn()
 
     perhaps_add_random_npc( /* ignore_spawn_timers_and_rates = */ false );
 
+    // See agent::quiet_turns. In the normal game every turn is a full one.
+    static time_point last_full_turn = calendar::before_time_starts;
+    const int quiet_every = agent::quiet_every();
+    const bool full_turn_due = quiet_every == 1 ||
+                               calendar::once_every( time_duration::from_turns( quiet_every ) );
+    const bool full_start = full_turn_due || !nothing_goes_on( u, m );
+
     // process avatar activities (ignoring user input)
     u.process_activity();
 
@@ -657,6 +690,10 @@ bool game::do_turn()
     if( !u.has_effect( effect_sleep ) || uquit == QUIT_WATCH ) {
         if( u.get_moves() > 0 || uquit == QUIT_WATCH ) {
             cata_timer player_turn_timer( "player_turn" );
+            if( calendar::turn - last_full_turn > 1_turns ) {
+                // They have just stopped what they did: let them see what is there now.
+                m.build_map_cache( m.get_abs_sub().z(), true );
+            }
             while( u.get_moves() > 0 || uquit == QUIT_WATCH ) {
                 cata_timer player_action_timer( "player_action" );
 
@@ -718,12 +755,14 @@ bool game::do_turn()
                 start = now;
             }
 
-            mon_info_update();
+            if( full_start ) {
+                mon_info_update();
+            }
 
             // If player is performing a task, a monster is dangerously close,
             // and monster can reach to the player or it has some sort of a ranged attack,
             // warn them regardless of previous safemode warnings
-            if( u.activity ) {
+            if( u.activity && full_start ) {
                 for( std::pair<const distraction_type, std::string> &dist : u.activity.get_distractions() ) {
                     if( cancel_activity_or_ignore_query( dist.first, dist.second ) ) {
                         break;
@@ -742,6 +781,17 @@ bool game::do_turn()
         calc_driving_offset( veh );
     }
 
+    // What they did may have changed things, so ask again.
+    const bool full_turn = full_start || !nothing_goes_on( u, m );
+    const int turns_since_full = to_turns<int>( calendar::turn - last_full_turn );
+    // After a load or a new game the last full turn says nothing.
+    const int full_step = turns_since_full >= 1 && turns_since_full <= quiet_every ?
+                          turns_since_full : 1;
+    if( full_turn ) {
+        last_full_turn = calendar::turn;
+    }
+    agent::quiet.skipping = !full_turn;
+
     scent_map &scent = get_scent();
     // No-scent debug mutation has to be processed here or else it takes time to start working
     if( !u.has_flag( json_flag_NO_SCENT ) ) {
@@ -753,24 +803,28 @@ bool game::do_turn()
         cata_timer scent_update_timer( "scent.update" );
         scent.update( u.pos_bub(), m );
     }
-    {
+    if( full_turn ) {
         cata_timer build_floor_cache_timer( "build_floor_cache" );
         // We need floor cache before checking falling 'n stuff
         m.build_floor_caches();
     }
-    // Timer in method.
-    m.process_falling();
-    {
+    if( full_turn ) {
+        // Timer in method.
+        m.process_falling();
+    }
+    if( full_turn || agent::quiet.busy_vehicles ) {
         cata_timer vehmove_timer( "vehmove" );
         m.vehmove();
     }
-    {
+    if( full_turn || agent::quiet.busy_fields ) {
         cata_timer process_fields_timer( "process_fields" );
         m.process_fields();
     }
-    {
+    if( full_turn || agent::quiet.busy_items ) {
         cata_timer process_items_timer( "process_items" );
+        agent::quiet.step = full_turn ? full_step : 1;
         m.process_items();
+        agent::quiet.step = 1;
     }
     {
         cata_timer process_explosions_timer( "process_explosions" );
@@ -784,7 +838,7 @@ bool game::do_turn()
         sounds::process_sounds();
     }
     const int levz = m.get_abs_sub().z();
-    {
+    if( full_turn ) {
         cata_timer build_map_cache_timer( "build_map_cache" );
         // Update vision caches for monsters. If this turns out to be expensive,
         // consider a stripped down cache just for monsters.
@@ -803,9 +857,11 @@ bool game::do_turn()
         cata_timer furniture_terrain_emit_fields_timer( "furniture_terrain_emit_fields" );
         m.furniture_terrain_emit_fields();
     }
-    // required after monsters move and fields emit
-    // Timer called in method.
-    mon_info_update();
+    if( full_turn ) {
+        // required after monsters move and fields emit
+        // Timer called in method.
+        mon_info_update();
+    }
     {
         cata_timer process_turn_timer( "process_turn" );
         // replenish avatar moves
@@ -824,11 +880,13 @@ bool game::do_turn()
     }
 
     handle_progress_ui();
-    {
+    if( full_turn ) {
         cata_timer update_body_timer( "update_bodytemp" );
+        agent::quiet.step = full_step;
         u.update_bodytemp();
         u.update_body_wetness( *weather.weather_precise );
         u.apply_wetness_morale( weather.temperature );
+        agent::quiet.step = 1;
     }
     if( calendar::once_every( 1_minutes ) ) {
         cata_timer update_morale_timer( "update_morale" );
@@ -856,7 +914,7 @@ bool game::do_turn()
         }
     }
 
-    {
+    if( full_turn ) {
         cata_timer sfx_timer( "sfx" );
         if( !u.is_deaf() ) {
             sfx::remove_hearing_loss();
@@ -881,5 +939,9 @@ bool game::do_turn()
 #endif
 
     debug_menu::debug_capture::tick_if_active();
+    static const bool print_timers = std::getenv( "CDDA_TIMERS" ) != nullptr;
+    if( print_timers && calendar::once_every( 1_hours ) ) {
+        cata_timer::print_stats();
+    }
     return false;
 }

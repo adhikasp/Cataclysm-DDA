@@ -1742,6 +1742,9 @@ class vehicle
         // is the vehicle currently moving?
         bool is_moving() const;
 
+        /** Whether something in it runs by the turn: engine, current, leak, alarm and the like. */
+        bool needs_every_turn() const;
+
         // can the vehicle use rails?
         bool can_use_rails( map &here ) const;
 

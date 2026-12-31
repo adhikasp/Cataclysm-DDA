@@ -6,6 +6,8 @@
   cdda-agent [--json] COMMAND [ARGS]                         one command
   cdda-agent [--json] -                                      commands from stdin, one per line
   cdda-agent auto SKILL [ARGS]                               many turns at once, see autopilot.py
+  cdda-agent watch [SECONDS]                                 until `auto campaign` hands something back, or ends
+  cdda-agent answer CHOICE [xTIMES] [NOTE]                   answer that, and watch on
 
 The state directory is $CDDA_AGENT_DIR, or ~/.local/share/cdda-agent.
 """
@@ -75,6 +77,7 @@ def start(args):
     sock_path().unlink(missing_ok=True)
     env = dict(os.environ, SDL_VIDEODRIVER="offscreen", SDL_AUDIODRIVER="dummy",
                SDL_RENDER_DRIVER="software")
+    env.setdefault("CDDA_QUIET", "20")
     with open(STATE / "game.log", "w") as log:
         p = subprocess.Popen(
             [binary, "--userdir", f"{STATE}/user/", "--agent-socket", str(sock_path()), *game_args],
@@ -231,6 +234,9 @@ def auto(words):
     from autopilot import Autopilot
     from decide import Decider
     pilot = Autopilot(lambda line: next(ask([line])), Decider(STATE), STATE)
+    if words[0] == "campaign":
+        (STATE / "breaker.json").unlink(missing_ok=True)
+        (STATE / "pilot.pid").write_text(str(os.getpid()))
     report, messages = pilot.run(words)
     print("\n".join(report))
     if messages:
@@ -238,6 +244,54 @@ def auto(words):
     state = next(ask(["state"]))
     state.pop("map", None)  # long, and seldom needed after a skill
     print(show(state))
+
+
+def pilot_alive():
+    try:
+        return b"campaign" in Path(f"/proc/{int((STATE / 'pilot.pid').read_text())}/cmdline").read_bytes()
+    except (OSError, ValueError):
+        return False
+
+
+def watch(seconds=3000):
+    """Sleeps until the autopilot has a question, then shows what happened since, the question, and the scene."""
+    mark, live, question = STATE / "watched", STATE / "live.log", STATE / "breaker.json"
+    end = time.time() + seconds
+    while time.time() < end and pilot_alive() and not (question.exists() and not (STATE / "breaker-answer.json").exists()):
+        time.sleep(.5)
+    lines = live.read_text().splitlines()
+    since = int(mark.read_text()) if mark.exists() else len(lines)
+    new = lines[since:]
+    mark.write_text(str(len(lines)))
+    if len(new) > 40:
+        print(f"({len(new) - 40} lines left out)")
+    print("\n".join(line[:230] for line in new[-40:]))
+    if not pilot_alive():
+        print("THE AUTOPILOT IS NOT RUNNING")
+        return
+    if not question.exists():
+        print("(still running, nothing to decide)")
+        return
+    q = json.loads(question.read_text())
+    print(f"\n=== {q['kind']}: {q['why']}\n{q['text']}\nanswer with (the rule: {q['rule']}):")
+    print("\n".join(f"  {k}: {v}" for k, v in q["options"].items()))
+    print(show(next(ask(["state"]))))
+
+
+def answer(words):
+    question = STATE / "breaker.json"
+    if not question.exists() or not pilot_alive():
+        sys.exit("nothing was asked")
+    options = json.loads(question.read_text())["options"]
+    if words[0] not in options and not ("DX,DY" in options and re.fullmatch(r"[+-]?\d+,[+-]?\d+", words[0])):
+        sys.exit("not one of: " + ", ".join(options))
+    times = int(words.pop(1)[1:]) if len(words) > 1 and re.fullmatch(r"x\d+", words[1]) else 1
+    new = STATE / "breaker-answer.new"
+    new.write_text(json.dumps([words[0], times, " ".join(words[1:])]))
+    new.rename(STATE / "breaker-answer.json")  # whole at once, as it is being waited for
+    while question.exists() and pilot_alive():
+        time.sleep(.1)
+    watch()
 
 
 def main():
@@ -249,6 +303,10 @@ def main():
         return start(args[1:])
     if args[0] == "stop":
         return stop()
+    if args[0] == "watch":
+        return watch(*map(float, args[1:2]))
+    if args[0] == "answer":
+        return answer(args[1:]) if args[1:] else sys.exit("answer what?")
     if args[0] == "auto":
         return auto(args[1:]) if alive() and args[1:] else sys.exit("not running, or no skill given")
     raw = args[0] == "--json"

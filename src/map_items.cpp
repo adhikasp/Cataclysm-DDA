@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "active_item_cache.h"
+#include "agent_interface.h"
 #include "avatar.h"
 #include "basecamp.h"
 #include "calendar.h"
@@ -1131,6 +1132,7 @@ static void process_vehicle_items( vehicle &cur_veh, int part )
 
 void map::process_items()
 {
+    agent::quiet.busy_items = false;
     const int minz = zlevels ? -OVERMAP_DEPTH : abs_sub.z();
     const int maxz = zlevels ? OVERMAP_HEIGHT : abs_sub.z();
     for( int gz = minz; gz <= maxz; ++gz ) {
@@ -1267,6 +1269,9 @@ void map::process_items_in_vehicles( submap &current_submap )
 
 void map::process_items_in_vehicle( vehicle &cur_veh, submap &current_submap )
 {
+    if( agent::quiet.skipping && cur_veh.active_items.empty() ) {
+        return;
+    }
     const bool engine_heater_is_on = cur_veh.has_part( "E_HEATER", true ) && cur_veh.engine_on;
     for( const vpart_reference &vp : cur_veh.get_any_parts( VPFLAG_FLUIDTANK ) ) {
         vp.part().process_contents( *this, vp.pos_bub( *this ), engine_heater_is_on,
@@ -1274,8 +1279,10 @@ void map::process_items_in_vehicle( vehicle &cur_veh, submap &current_submap )
     }
 
     auto cargo_parts = cur_veh.get_parts_including_carried( VPFLAG_CARGO );
-    for( const vpart_reference &vp : cargo_parts ) {
-        process_vehicle_items( cur_veh, vp.part_index() );
+    if( !agent::quiet.skipping ) {
+        for( const vpart_reference &vp : cargo_parts ) {
+            process_vehicle_items( cur_veh, vp.part_index() );
+        }
     }
 
     for( item_reference &active_item_ref : cur_veh.active_items.get_for_processing() ) {

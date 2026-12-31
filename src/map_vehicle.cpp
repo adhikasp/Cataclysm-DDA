@@ -11,6 +11,7 @@
 #include <unordered_map>
 #include <utility>
 
+#include "agent_interface.h"
 #include "avatar.h"
 #include "calendar.h"
 #include "cata_assert.h"
@@ -419,6 +420,7 @@ void map::resolve_appliance_grid_power()
 
 void map::vehmove()
 {
+    agent::quiet.busy_vehicles = false;
     // give vehicles movement points
     VehicleList vehicle_list;
     int minz = zlevels ? -OVERMAP_DEPTH : abs_sub.z();
@@ -438,6 +440,9 @@ void map::vehmove()
             }
             veh->gain_moves( *this );
             veh->slow_leak( *this );
+            if( veh->needs_every_turn() ) {
+                agent::quiet.busy_vehicles = true;
+            }
             wrapped_vehicle w;
             w.v = veh;
             vehicle_list.push_back( w );
