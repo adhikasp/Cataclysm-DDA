@@ -1416,9 +1416,15 @@ wait_result take_items( const std::string &line, const std::vector<std::string> 
         for( std::string part; std::getline( parts, part, ',' ); ) {
             part = trim( part );
             const int most = leading_count( part );
+            // "empty jug" is one to fill, whatever else stands there in jugs
+            const bool hollow = string_starts_with( part, "empty " );
+            if( hollow ) {
+                part = part.substr( 6 );
+            }
             int found = 0;
             for( const item_location &loc : pile ) {
-                if( part.empty() || !lcmatch( plain_name( *loc ), part ) ) {
+                if( part.empty() || !lcmatch( plain_name( *loc ), part ) ||
+                    ( hollow && !( loc->is_watertight_container() && loc->is_container_empty() ) ) ) {
                     continue;
                 }
                 if( u.has_weapon() && !u.can_stash_partial( *loc ) ) {
@@ -1601,7 +1607,7 @@ wait_result haul( const std::string &line, const std::vector<std::string> &words
     return wait_result::idle;
 }
 
-// eat, use, wear, wield, read, takeoff: does with the named item what the menu would.
+// eat, use, wear, wield, read, reload, takeoff: does with the named item what the menu would.
 wait_result use_named( const std::string &how, const std::string &wanted )
 {
     avatar &u = get_avatar();
@@ -1609,14 +1615,17 @@ wait_result use_named( const std::string &how, const std::string &wanted )
     std::optional<item_location> best;
     // The very name first, then what the thing itself is called, then a container of it:
     // "water" is not soapy water, and "pistol" not the holster with one in it.
-    int best_rank = 3;
+    // One with charges left goes before the same thing with none.
+    int best_rank = 6;
     for( const item_location &loc : items_in_reach( how == "takeoff" ) ) {
         const std::string name = plain_name( *loc );
         if( !lcmatch( name, wanted ) ) {
             continue;
         }
         const std::string own = loc->type_name();
-        const int rank = ( lcmatch( own, wanted ) && lcmatch( wanted, own ) ) ? 0 : lcmatch( own, wanted ) ? 1 : 2;
+        const bool spent = how == "use" && loc->ammo_required() > 0 && !loc->ammo_sufficient( &u );
+        const int rank = spent + 2 * ( ( lcmatch( own, wanted ) && lcmatch( wanted, own ) ) ? 0 :
+                                       lcmatch( own, wanted ) ? 1 : 2 );
         if( rank >= best_rank ) {
             continue;
         }
@@ -1639,6 +1648,8 @@ wait_result use_named( const std::string &how, const std::string &wanted )
             fits = loc->is_book();
         } else if( how == "use" ) {
             fits = loc->type->has_use() || loc->is_medical_tool();
+        } else if( how == "reload" ) {
+            fits = u.can_reload( *loc );
         }
         if( fits ) {
             best = loc;
@@ -1662,6 +1673,14 @@ wait_result use_named( const std::string &how, const std::string &wanted )
             avatar_action::use_item( who, loc, "heal" );
         } else if( how == "use" ) {
             avatar_action::use_item( who, loc );
+        } else if( how == "reload" ) {
+            if( !who.has_item( *loc ) ) {
+                loc = loc.obtain( who );
+            }
+            item::reload_option with = loc ? who.select_ammo( loc, false ) : item::reload_option();
+            if( with ) {
+                who.assign_activity( reload_activity_actor( std::move( with ), 0 ) );
+            }
         } else if( how == "wear" ) {
             who.wear( loc );
         } else if( how == "takeoff" ) {
@@ -2035,6 +2054,12 @@ wait_result start_command( const std::string &line )
 {
     const std::vector<std::string> words = split( line );
     const std::string name = words.empty() ? "" : words[0];
+    if( in_game() ) {
+        // Saving puts the memory of the map away, and only the next picture would load it again.
+        const tripoint_abs_ms at = get_avatar().pos_abs();
+        const tripoint_rel_ms far( MAPSIZE_X / 2, MAPSIZE_Y / 2, 0 );
+        get_avatar().prepare_map_memory_region( at - far, at + far );
+    }
     const auto number = [&words]( size_t i, int fallback ) {
         return words.size() > i ? std::stoi( words[i] ) : fallback;
     };
@@ -2302,7 +2327,7 @@ wait_result start_command( const std::string &line )
         }
         return haul( line, words );
     } else if( ( name == "drop" || name == "eat" || name == "use" || name == "wear" ||
-                 name == "takeoff" || name == "wield" || name == "read" ) && words.size() >= 2 ) {
+                 name == "takeoff" || name == "wield" || name == "read" || name == "reload" ) && words.size() >= 2 ) {
         if( !in_game() || category() != "DEFAULTMODE" ) {
             reply_error( name + " only works on the main map" );
             return wait_result::idle;
@@ -2346,6 +2371,19 @@ void init( const std::string &socket_path )
 bool enabled()
 {
     return listen_fd >= 0;
+}
+
+std::string pressing_need()
+{
+    const avatar &u = get_avatar();
+    static const activity_id ACT_TRY_SLEEP( "ACT_TRY_SLEEP" );
+    if( u.activity.id() == ACT_TRY_SLEEP || !calendar::once_every( 1_hours ) ) {
+        return {};
+    }
+    const char *need = u.get_thirst() > 240 ? "drink" :
+                       u.get_hunger() >= 300 && u.get_stored_kcal() < u.get_healthy_kcal() * 8 / 10 ? "eat" :
+                       u.get_sleepiness() >= sleepiness_levels::DEAD_TIRED ? "sleep" : nullptr;
+    return need ? string_format( "You should %s before going on.", need ) : std::string();
 }
 
 void report_error( const std::string &text )
@@ -2563,6 +2601,11 @@ bool enabled()
 }
 
 void report_error( const std::string & ) {}
+
+std::string pressing_need()
+{
+    return {};
+}
 
 wait_result wait_for_command( int )
 {

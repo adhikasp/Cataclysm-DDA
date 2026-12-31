@@ -6,6 +6,7 @@
 #include "activity_actor_definitions.h"
 #include "activity_handlers.h"
 #include "activity_type.h"
+#include "agent_interface.h"
 #include "avatar.h"
 #include "calendar.h"
 #include "character.h"
@@ -526,6 +527,12 @@ std::map<distraction_type, std::string> player_activity::get_distractions() cons
     if( uistate.distraction_thirst && !is_distraction_ignored( distraction_type::thirst ) ) {
         if( u.get_thirst() > 520 ) {
             res.emplace( distraction_type::thirst, _( "You are dangerously dehydrated!" ) );
+        }
+    }
+    if( agent::enabled() && !is_distraction_ignored( distraction_type::thirst ) ) {
+        const std::string need = agent::pressing_need();
+        if( !need.empty() ) {
+            res.emplace( distraction_type::thirst, need );
         }
     }
     if( uistate.distraction_temperature && !is_distraction_ignored( distraction_type::temperature ) ) {

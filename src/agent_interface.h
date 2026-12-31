@@ -83,6 +83,9 @@ const std::string *take_action();
 /** Whether the last input was such an action, so that no key event goes with it. */
 bool action_given();
 
+/** Once an hour: what he should see to before going on with something long, or an empty text. */
+std::string pressing_need();
+
 /** Remember the text of a curses window that was just drawn. */
 void record_window( const catacurses::window &w );
 
