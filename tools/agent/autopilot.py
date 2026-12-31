@@ -632,6 +632,7 @@ class Autopilot:
         gas = "tear gas sprayer" in " ".join(self.ask("inv tear").get("inventory", []))
         sprayed = {}  # name: the turn it got the gas
         ignored, last = 0, 99  # waits in a row in which nothing came closer
+        dents = []  # health of the nearest one, turn by turn: blows that change nothing are given up
         for _ in range(400):
             s = self.state()
             foes = sorted(self.hostiles(s), key=lambda c: c["dist"])
@@ -712,7 +713,10 @@ class Autopilot:
             # On the move the slow ones fall behind, and the few quick ones are met alone.
             met = len(foes) + sum(bool(re.search(r"\bdies\b|kill|destroy", m)) for m in self.messages[first:])
             swarm = sides > 1 and met >= 4 and 1.5 <= breath <= 3.5
-            if not crawls and (not pressed or swarm):
+            dents = (dents + [(foes[0]["name"], self.bars(foes[0]["health"]))])[-15:]
+            futile = len(dents) == 15 and breath < 1.5 and dents[0][0] == dents[-1][0] and dents[-1][1] >= dents[0][1] and \
+                all(m.startswith("hit") for m in moves[-8:-3])
+            if not crawls and (not pressed or swarm or futile):
                 places = self.way_out(s, slow)
                 home = self.base_tile()
                 if home and home[2] == s["pos"][2] and 3 < max(
@@ -741,7 +745,7 @@ class Autopilot:
                     "take_weapon" if "take_weapon" in options else
                     "indoors" if "indoors" in options and odds > 1 else
                     "narrow_place" if "narrow_place" in options and len(foes) > 1 and odds > .5 else
-                    away if away and (odds > 1 or swarm and moves[-3:] != [away] * 3 or (breath < 2 and not near)) else
+                    away if away and (futile or odds > 1 or swarm and moves[-3:] != [away] * 3 or (breath < 2 and not near)) else
                     weakest or next(k for k in ("wait", "approach", away, *options) if k in options))
             text = (self.describe(s, foes) + (" A leg is broken: you lie on the ground and can only strike." if crawls else
                                               " You are held: a step away first has to break loose." if held else "") +
@@ -2656,7 +2660,15 @@ class Autopilot:
                  if max(abs(a - b) for a, b in zip(map(int, at.split(",")), base)) <= 3]
         # an uncleaned bite festers within half a day, and that kills five times in six
         bare = not any(re.search("antiseptic|disinfect", n) for n in [str(self.ask("inv")), *lying])
+        # a big building covers several map tiles: given up at one, it is given up at those beside it
+        given_up = [(*map(int, at.split(",")), n[:-len(" (given up)")]) for at, n in self.trips["visited"].items()
+                    if n.endswith(" (given up)") and not re.search("house|home", n)]
+        for gx, gy, n in given_up:  # grows while it is read: from tile to tile through the same building
+            given_up += [(x, y, n) for name, x, y in found if name == n and max(abs(x - gx), abs(y - gy)) == 1
+                         and (x, y, n) not in given_up]
         for name, x, y in found:
+            if (x, y, name) in given_up:
+                continue
             worth = first_match(PLACES, name, 3)
             if hungry and re.search(r"grocer|supermarket|butcher|food|megastore|restaurant|diner|bakery|cafe|"
                                     r"house|home|apartment|gas station", name):
