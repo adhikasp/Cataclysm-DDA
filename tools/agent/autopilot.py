@@ -2155,7 +2155,8 @@ class Autopilot:
         return picked
 
     def forage_trip(self, clock):
-        """Go to the nearest water with something to eat on its banks. @return whether he went."""
+        """Go to the nearest water or garden with something to eat, by a way where little was met.
+        @return whether he went."""
         self.mark()
         here = [p // 24 for p in self.state()["pos"][:2]]
         now, been = self.hours(self.state()), self.trips.setdefault("foraged", {})
@@ -2165,7 +2166,7 @@ class Autopilot:
                     now - been.get(at, -999) < 240:
                 continue
             route = self.do(f"route {dx} {dy}").get("route", [])
-            if not route or len(route) > 25:
+            if not route or len(route) > 25 or self.met(here, route, now) / 9 > .8:  # food is not worth a horde by day
                 continue
             self.say(f"--- {clock}: foraging at the {name} ({dx:+d},{dy:+d})")
             been[at] = now
@@ -2490,6 +2491,11 @@ class Autopilot:
 
     # --- trips
 
+    def met(self, here, route, now):
+        """How much of what was met before stands along that way, from map tile @p here."""
+        return sum(self.left(h, now) for h in self.trips["hazards"]
+                   if min([max(abs(h[0] - here[0] - wx), abs(h[1] - here[1] - wy)) for wx, wy in route] or [9]) <= 1)
+
     def options(self):
         """Places worth looting as (score, name, x, y, distance, risk), best first, x and y in map tiles."""
         self.mark()
@@ -2511,8 +2517,7 @@ class Autopilot:
             dist = max(abs(x - home[0]), abs(y - home[1]))
             # the way there passes by what was met before
             route = self.do(f"route {x - here[0]} {y - here[1]}").get("route", [])
-            met = sum(self.left(h, now) for h in self.trips["hazards"]
-                      if min([max(abs(h[0] - here[0] - wx), abs(h[1] - here[1] - wy)) for wx, wy in route] or [9]) <= 1)
+            met = self.met(here, route, now)
             town = sum(max(abs(x - bx), abs(y - by)) <= 3 for bx, by in built) - 1
             if any(max(abs(x - cx), abs(y - cy)) <= 1 and now - when < 72
                    for cx, cy, when in self.trips.get("cleared", [])):
