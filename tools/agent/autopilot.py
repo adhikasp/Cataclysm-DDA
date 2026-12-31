@@ -14,6 +14,7 @@
   loot NAME | DX DY       go to a place, search it, pulp, and bring everything home
   trip [N]                pick the best place to loot by itself, save, `loot` it, and so N times over (1);
                           keeps away from where it was too strong, goes by night, rests and sleeps between
+  forage [DX DY [HOURS]]  pick cattails, lotus, berries and what the underbrush hides, here or that many map tiles off
   hunt DX DY              draw what roams there, in steps from the store, to the doorway and fight it there
   post                    make this tile that doorway
   campaign [HOURS]        all of it by itself for that long (24): sleep, heal, hunt what guards the good places,
@@ -116,7 +117,7 @@ def danger_of(name):
 
 
 # What stays in the pockets when the loot is dropped at home.
-KIT = ["glock", "holster", "pistol", "revolver", "ACP", "9x19", "1 hammer", "Halligan", "screwdriver set", "pipe mace", "clean water", "bandage", "gauze", "first aid", "naproxen", "ibuprofen", "aspirin", "antiseptic", "1 lighter", "matches", "1 flashlight",
+KIT = ["glock", "holster", "pistol", "revolver", "ACP", "9x19", "1 hammer", "Halligan", "screwdriver set", "pipe mace", "4 plastic bottle > 500mL", "bandage", "gauze", "first aid", "naproxen", "ibuprofen", "aspirin", "antiseptic", "1 lighter", "matches", "1 flashlight",
        "stun gun", "tear gas", "ballistic plate", "smartphone (UPS)", "protein ration", "pocket watch", "whistle", "ear plugs", "inhaler", "4 soap bar"]
 # In the order to try; the plain and the perishable first.
 FOOD = ["soup", "canned", "cheese spread", "protein ration", "jerky", "oatmeal", "fruit", "jam", "cereal", "cracker",
@@ -194,6 +195,9 @@ class Autopilot:
 
     def do(self, line):
         r = self.ask(line)
+        if "only works on the main map" in r.get("error", "") and r.get("category") in ("POPUP_WAIT", "UILIST"):
+            self.dismiss()  # a notice that the command before left open would swallow all that follow
+            r = self.ask(line)
         self.messages += [m for m in r.get("messages", []) if "safe mode" not in m]
         if r.get("category") == "POPUP_WAIT":  # only news, such as an achievement
             r = {"stopped": "a popup came up", **self.dismiss()}
@@ -1628,6 +1632,9 @@ class Autopilot:
             return False
         if r.get("category") == "UILIST" or "Choose ammo" in str(r.get("text", r)):
             return self.activity("act CONFIRM")
+        if r.get("category") == "POPUP_WAIT":  # "You have nothing to reload"
+            self.dismiss()
+            return False
         return r.get("category") == "DEFAULTMODE"
 
     @contextmanager
@@ -1829,7 +1836,18 @@ class Autopilot:
         r = self.do("travel " + target)
         if not r["ok"] and "'anyway'" in r["error"] and (must or self.dark(s)):
             r = self.do(f"travel {target} anyway")
+        if "deep water" in r.get("stopped", ""):  # it draws a straight line even across a pond
+            self.ashore(s)
+            r = self.do("travel " + target)
         return r
+
+    def ashore(self, s):
+        """Out of the water by the shallow tiles, to the nearest land."""
+        rx, ry = s["map_radius"]
+        land = sorted((max(abs(x - rx), abs(y - ry)), x - rx, y - ry) for y, line in enumerate(s["map"])
+                      for x, ch in enumerate(line) if ch in ".`'," and all(
+                          c in ".`'," for row in s["map"][max(0, y - 1):y + 2] for c in row[max(0, x - 1):x + 2]))
+        return any(self.do(f"goto {x} {y}")["ok"] for _far, x, y in land[:8])
 
     def walk_to(self, pos):
         """To a tile by its absolute position, however far."""
@@ -1851,6 +1869,8 @@ class Autopilot:
                 r = self.travel(f"{far[0]} {far[1]}", s, True)
             if not r or not r["ok"]:
                 raise Stop("no way there: " + (r["error"] if r else "?"))
+            if "deep water" in r.get("stopped", ""):
+                self.ashore(s)
             if (now := self.state())["pos"] == s["pos"]:
                 self.clear_way(now)
         raise Stop("could not get there")
@@ -2084,6 +2104,73 @@ class Autopilot:
                     self.say(f"shut: {name} @{x},{y}")
         else:
             self.say("some doors may still be open")
+
+    PLANTS = r"cattail|lotus|underbrush$|blueberr|strawberr|blackberr|raspberr|huckleberr|cranberr|grape|apple tree|" \
+             r"pear tree|cherry tree|peach tree|plum tree|apricot tree|mulberry|elderberr|hazelnut|walnut|chestnut|" \
+             r"dandelion|burdock|wild|bird nest|squash|pumpkin|corn|potato|tomato|carrot|onion|garlic"
+    BARREN = r"harvested|dead|young|sapling|seedling|flower|stump|wild ?life"
+
+    def forage(self, where="", hours=3):
+        """Pick what grows wild round here, or @p where in map tiles from here; cattails and lotus feed best."""
+        start = self.state()
+        if where:
+            dx, dy = (int(n) for n in where.split())
+            self.go(f"{dx} {dy}")
+        t0, picked, tried = self.hours(self.state()), 0, set()
+        while self.hours(self.state()) - t0 < float(hours):
+            s = self.state()
+            if self.hostiles(s, 20):
+                if self.fight(20) == "alone":
+                    self.say("something is watching: enough picked here")
+                    break
+                continue
+            if bad := self.unfit(s):
+                self.say(f"enough picked, {bad}")
+                break
+            look = self.do("look 45")
+            cx, cy, _z = look["center"]
+            near = sorted(((max(abs(f["dx"]), abs(f["dy"])) - (8 if re.search("cattail|lotus", f["name"]) else 0), f)
+                           for f in look["features"] if re.search(self.PLANTS, f["name"], re.I) and
+                           not re.search(self.BARREN, f["name"], re.I) and (cx + f["dx"], cy + f["dy"]) not in tried),
+                          key=lambda a: a[0])
+            if not near:
+                break
+            plant = near[0][1]
+            at = cx + plant["dx"], cy + plant["dy"]
+            tried.add(at)
+            if not self.do(f"goto @{at[0]},{at[1]} 1")["ok"]:
+                continue
+            if max(abs(a - b) for a, b in zip(self.state()["pos"], at)) > 1:
+                continue
+            picked += self.pick_plant(at)
+        self.say(f"picked {picked} plants" if tried else "nothing to pick in sight")
+        return picked
+
+    STEPS = {(0, -1): "UP", (0, 1): "DOWN", (-1, 0): "LEFT", (1, 0): "RIGHT", (-1, -1): "LEFTUP", (1, -1): "RIGHTUP",
+             (-1, 1): "LEFTDOWN", (1, 1): "RIGHTDOWN", (0, 0): "pause"}
+
+    def pick_plant(self, at):
+        """Harvest the plant on that tile, next to us, and take what it gave."""
+        x, y = self.state()["pos"][:2]
+        first = len(self.messages)
+        r = self.ask("act examine")
+        if "Examine terrain" in str(r.get("windows")) or r.get("category") == "DEFAULTMODE" and not r.get("messages"):
+            r = self.ask(f"act {self.STEPS[at[0] - x, at[1] - y]}")
+        for _ in range(4):
+            if r.get("category") != "YESNO":
+                break
+            r = self.ask("act YES")
+            self.messages += r.get("messages", [])
+        self.close()
+        got = [m for m in self.messages[first:] if re.search(r"You (found|harvest|forage|pick)|You didn", m)]
+        look = self.do("look 1")
+        food = [self.short(n) for i in look["items"] for n in i["names"]
+                if re.search(r"cattail|lotus|berr|egg|mushroom|dandelion|burdock|acorn|nut\b|nuts\b|apple|pear|cherr|"
+                             r"peach|plum|apricot|grape|wild veg|wild root|wild herb|garlic|onion|corn|potato|tomato|"
+                             r"carrot|squash|pumpkin", n, re.I)]
+        for name in dict.fromkeys(food):
+            self.do(f"take {name}")
+        return bool(got or food)
 
     def close(self):
         """Close whatever menus are open."""
@@ -2723,6 +2810,8 @@ class Autopilot:
                 self.recover(" ".join(args))
             elif name == "haul":
                 self.haul(args[0], args[1], " ".join(args[2:]))
+            elif name == "forage":
+                self.forage(" ".join(args[:2]), float(args[2]) if len(args) > 2 else 3)
             elif name == "hunt":
                 self.hunt(" ".join(args[:2]))
             elif name == "campaign":
