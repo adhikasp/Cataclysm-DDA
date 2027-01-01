@@ -149,7 +149,7 @@ WORTH = [(GUN, 9),
 BEARER = re.compile(r"corpse of .*(cop\b|soldier|swat|guard|survivor|hunter|scientist|technician|bio-op|feral|necro)", re.I)
 
 # Worn as soon as it is found, for the room in it.
-BAG = re.compile(r"backpack|duffel|rucksack|hiking pack|gym bag|messenger bag|makeshift sling", re.I)
+BAG = re.compile(r"assault pack|backpack|duffel|rucksack|hiking pack|gym bag|messenger bag|makeshift sling", re.I)
 
 
 # What is put on as soon as it is found when nothing covers that part yet: what is good, and what counts as cover.
@@ -204,8 +204,8 @@ def danger_of(name):
 
 
 # What stays in the pockets when the loot is dropped at home.
-KIT = ["glock", "holster", "pistol", "revolver", "ACP", "9x19", "1 hammer", "Halligan", "bread knife", "screwdriver set", "pipe mace", "4 plastic bottle > 500mL", "bandage", "gauze", "first aid", "naproxen", "ibuprofen", "aspirin", "antiseptic", "20 alcohol wipe", "1 lighter", "matches", "1 flashlight", "night vision", "6 light battery",
-       "stun gun", "4 tramadol", "4 acetaminophen", "4 codeine", "tear gas", "ballistic plate", "smartphone (UPS)", "protein ration", "pocket watch", "whistle", "ear plugs", "inhaler", "4 soap bar"]
+KIT = ["holster", "1 hammer", "Halligan", "bread knife", "screwdriver set", "pipe mace", "4 plastic bottle > 500mL", "bandage", "gauze", "first aid", "naproxen", "ibuprofen", "aspirin", "antiseptic", "20 alcohol wipe", "1 lighter", "matches", "1 flashlight", "night vision", "6 light battery",
+       "stun gun", "4 tramadol", "4 acetaminophen", "4 codeine", "tear gas", "2 ESAPI ballistic plate", "2 side plate", "smartphone (UPS)", "protein ration", "pocket watch", "whistle", "ear plugs", "inhaler", "4 soap bar"]
 # In the order to try; the plain and the perishable first.
 FOOD = ["soup", "canned", "cheese spread", "protein ration", "jerky", "oatmeal", "fruit", "jam", "cereal", "cracker",
         "chips", "granola", "nuts", "peanut butter", "pastries", "bread", "bacon", "sausage", "cheese", "pickles", "beans",
@@ -1377,6 +1377,13 @@ class Autopilot:
         found = [(text[max(0, m.start() - 1):m.start(1)].strip().endswith("wielding"), int(m[2]), self.plain(m[1].strip()))
                  for m in re.finditer(r"(?:^ *wielding|^|[>,:]) *([^>,:\[\]\n]+?) \[(\d+)/\d+ rounds\]", text, re.M)]
         return [(n, name) for _, n, name in sorted(found, reverse=True) if n and not re.search("magazine|speedloader|belt", name)]
+
+    def armoury(self):
+        """What belongs to the guns that can shoot: an empty one is dead weight until rounds for it are found."""
+        text = "\n".join(self.ask("inv").get("inventory", []))
+        return sorted({name for _n, name in self.guns()} |
+                      {re.sub(r"^\d+ (?:x )?", "", m) for m in re.findall(r"(?:\d+ x )?[\w./ -]*(?:magazine|9x19mm|5\.56x45mm|\.223 Rem|\.4[045] )[^,>\[\]⁺]*", text)
+                       for m in [m.strip()] if "box" not in m})
 
     AFAR = re.compile("boomer|bloated|gas|acid|spitter|corrosive|shocker|necro|hulk|brute|grabber|grappler|smoker|feral|soldier|turret", re.I)
 
@@ -3214,6 +3221,7 @@ class Autopilot:
         clock = f"{s['date'].split(', ')[-1]} {s['time']}"
         self.no_progress(s, clock)
         self.health_watch(s, clock)
+        self.get_breath(s, clock)
         self.dead_weight(s)
         self.cool_off()
         s = self.state()
@@ -3272,6 +3280,26 @@ class Autopilot:
                 self.pass_time(120)
         self.keep_save()
         return None
+
+    def get_breath(self, s, clock):
+        """Home with empty lungs: sit down behind shut doors before anything else. Whoever is winded drops his weapon,
+        finds every load too heavy, and is caught while he changes his clothes."""
+        if self.away(s) or self.bars(s["stamina"]) >= 3.5:
+            return
+        self.say(f"--- {clock}: out of breath, sitting down first")
+        self.to_den()
+        for _ in range(12):
+            s = self.state()
+            if self.bars(s["stamina"]) >= 4.5:
+                break
+            if self.hostiles(s, 8):
+                self.fight(8)
+                continue
+            self.ask("act wait")
+            self.ask("pick Wait a while")
+            if not self.activity("pick 30 minutes"):
+                self.do("act pause 30")
+        self.arm()
 
     def day_report(self, s, clock):
         """Once a day, how the household does."""
@@ -4274,11 +4302,11 @@ class Autopilot:
     def walk_rooms(self):
         """Look into the rooms of the house for wooden furniture, once in six hours; whether some is known now."""
         home, now = self.base_tile(), self.hours(self.state())
-        if not home or 0 <= now - self.trips.get("rooms", -99) < 6:
+        if not home or 0 <= now - self.trips.get("rooms", -99) < 6 or self.bars(self.state()["stamina"]) < 3 or self.hostiles(self.state(), 20):
             return False
         self.trips["rooms"] = now
         tiles = [(x, y) for x, y, z in (map(int, k.split(",")) for k in self.seen)
-                 if z == home[2] and max(abs(x - home[0]), abs(y - home[1])) <= 14]
+                 if z == home[2] and max(abs(x - home[0]), abs(y - home[1])) <= 9]
         been = [tuple(home[:2])]
         while tiles and len(been) < 6 and not self.trips.get("wooden"):
             far = lambda t: min(max(abs(t[0] - a), abs(t[1] - b)) for a, b in been)
@@ -4287,6 +4315,9 @@ class Autopilot:
                 break
             been.append(goal)
             self.undisturbed(f"goto @{goal[0]},{goal[1]} 1")
+            if self.state()["outside"]:  # this is no room
+                self.at_base()
+                continue
             self.note_items(self.do("look 10"))
         self.keep_notes()
         self.at_base()
@@ -4511,7 +4542,9 @@ class Autopilot:
     @contextmanager
     def coat_off(self, names=("turnout coat", "flame-resistant hood", "flame-resistant gloves"), at=None):
         """Firefighter's clothes beside a fire halve the speed from heat; they come back on even if the cooking fails."""
-        off = []
+        off, s = [], self.state()
+        if self.hostiles(s, 20) or self.bars(s["stamina"]) < 2.5:  # no time to stand there half dressed
+            names = ()
         try:
             for name in names:
                 if self.ask(f"takeoff {name}").get("ok"):
@@ -4520,6 +4553,9 @@ class Autopilot:
             yield
         finally:
             for name in off:
+                if self.hostiles(self.state(), 8):  # hands first, sleeves later
+                    self.arm()
+                    self.fight(8)
                 self.do(f"goto {at}") if at else self.at_base()
                 if not self.activity(f"wear {name}"):
                     self.close()
@@ -4714,7 +4750,7 @@ class Autopilot:
         self.flashlight(False)
         self.goggles(False)
         self.reload("flashlight (off")
-        r = self.do("drop all but " + ", ".join(KIT + [f"1 {w}" for w in [self.trips.get("spare")] if w]))
+        r = self.do("drop all but " + ", ".join(KIT + self.armoury() + [f"1 {w}" for w in [self.trips.get("spare")] if w]))
         self.say(r.get("note", r.get("error", "")))
         self.lighten()
         self.arm()
