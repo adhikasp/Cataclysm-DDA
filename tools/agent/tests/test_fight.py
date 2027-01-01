@@ -64,6 +64,22 @@ class AFight(unittest.TestCase):
         Fight(self.p.combat, 20).run()
         self.assertEqual(0, self.blows)
 
+    def test_what_swings_back_and_forth_behind_a_fence_is_left_alone(self):
+        fight, way = Fight(self.p.combat, 20), [3, 2, 3, 3, 2, 3, 2, 3, 2, 3, 2]
+        for i, d in enumerate(way):
+            self.g.enemy(dist=d, dx=d)
+            how = fight.look()
+            if how == "alone":
+                break
+            fight.moves.append(("wait", "approach")[i % 2])
+        self.assertEqual("alone", how)
+
+    def test_a_long_weapon_stabs_first(self):
+        fight, t = self.turn({"dist": 2, "dx": 2}, reach=2)
+        self.assertEqual("stab", self.rule(fight, t))
+        _fight, t = self.turn({"dist": 2, "dx": 2}, reach=1)
+        self.assertNotIn("stab", t.options)
+
     def test_with_full_breath_a_run_is_offered_from_something_quick_still_far(self):
         self.p.house.way_out = lambda _s, _foes, run=False: [(5, 0, 0)] if run else []
         self.p.foes.pace = lambda c: 1.5

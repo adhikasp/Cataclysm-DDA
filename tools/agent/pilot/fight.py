@@ -37,7 +37,8 @@ class Fight(Part):
         self.gas = "tear gas sprayer" in " ".join(self.game.ask("inv tear").get("inventory", []))
         self.stunner = "stun gun" in " ".join(self.game.ask("inv stun gun").get("inventory", []))
         self.sprayed = {}  # name: the turn it got the gas
-        self.ignored, self.last = 0, 99  # waits in a row in which nothing came closer
+        self.ignored, self.last = 0, 99  # waits and steps toward them in a row in which nothing came closer
+        self.closest = 99  # the closest in this stand-off: whoever swings back and forth behind a fence does not come
         self.nearest = None
         self.orders = []  # the next moves, as answered by whoever watches
         self.asked, self.asked_hp = -9, None  # the move of the last such question, and the health then
@@ -113,8 +114,13 @@ class Fight(Part):
             return AGAIN
         self.lurking, self.unseen = c["dist"] <= 4 and self.foes.pace(c) >= 1.25, 0
         self.foes.stalked(s)
-        closer, self.last, self.nearest = c["dist"] < self.last, c["dist"], c["name"]
-        self.ignored = self.ignored + 1 if self.moves[-1:] == ["wait"] and not closer else 0
+        self.last, self.nearest = c["dist"], c["name"]
+        if self.moves[-1:] not in (["wait"], ["approach"]) or c["dist"] <= 1:
+            self.ignored, self.closest = 0, c["dist"]
+        elif c["dist"] < self.closest:
+            self.ignored, self.closest = 0, c["dist"]
+        else:
+            self.ignored += 1
         # far off it has not noticed us; nearer, water or a fence is between us, if it stays put that long
         if self.ignored >= (3 if self.last > 8 else 8) and self.last > 1 and self.body.bars(s["stamina"]) >= 4:
             self.game.say(f"left alone: {c['name']} {self.last} m away does not come")
@@ -167,14 +173,14 @@ class Fight(Part):
         t.swarm = t.sides > 1 and len(foes) + killed >= 4 and 1.5 <= t.breath <= 3.5
         self.dents = (self.dents + [((foes[0]["name"], killed), self.body.bars(foes[0]["health"]))])[-11:]  # the next of its kind is another one
         t.futile = len(self.dents) == 11 and len({d[0] for d in self.dents}) == 1 and self.dents[-1][1] >= self.dents[0][1] and \
-            sum(m.startswith("hit") for m in self.moves[-10:]) >= 7
+            sum(m.startswith(("hit", "stab")) for m in self.moves[-10:]) >= 7
         t.can_leave = not t.crawls and (not t.pressed or t.swarm or t.futile)
         t.holds = t.sides <= 1 and len(foes) == 1 and t.odds <= 2 and self.body.worst_hp(s) >= 3.5  # alone with one, in a doorway
 
     def keep_to(self, t):
         """Only the moves that carry out what was decided for this encounter. Whoever is held gets away by a blow or a shot too."""
         getting_out = self.combat.LEAVING & set(t.options)
-        fighting = "hit|zap|shoot|draw|wait|approach|narrow" + ("" if t.plods else "|carry_on") + ("" if t.near_by else "|take_weapon")
+        fighting = "hit|stab|zap|shoot|draw|wait|approach|narrow" + ("" if t.plods else "|carry_on") + ("" if t.near_by else "|take_weapon")
         for k in list(t.options):
             if t.stance == "leave" and getting_out and not t.held and re.match(fighting, k) or \
                     t.stance == "fight" and k == "carry_on" or t.stance == "pass_by" and k != "carry_on":
@@ -202,6 +208,7 @@ class Fight(Part):
             yield t.away
         yield can("carry_on", t.foes[0]["dist"] > 8 and (odds <= 1 or self.foes.shied_from(t.foes)))
         yield min(hits, default=None, key=lambda k: self.body.bars(t.near[int(k[4:]) - 1]["health"]))  # the weakest
+        yield can("stab")
         yield from (k for k in ("wait", "approach", t.away, *o) if k in o)
 
     def choose(self, t):

@@ -53,7 +53,7 @@ class Combat(Part):
         As one question of three, for among six moves its voice for leaving was split over three of them.
         Gives back (the stance, whether it was decided just now)."""
         ways = [w for w, yes in (
-            ("fight", any(re.match("hit|zap|shoot|draw|wait|approach|narrow", k) for k in options)),
+            ("fight", any(re.match("hit|stab|zap|shoot|draw|wait|approach|narrow", k) for k in options)),
             ("leave", self.LEAVING & set(options)), ("pass_by", "carry_on" in options)) if yes]
         names, hp, now, m = {c["name"] for c in foes[:8]}, self.body.worst_hp(s), self.sky.hours(s), self.facing
         if m and 0 <= now - m["at"] < .25 and names <= m["names"] and m["stance"] in ways and \
@@ -121,9 +121,13 @@ class Combat(Part):
                 r = self.game.do(f"take @{x},{y} " + ", ".join(names))
                 self.game.say("on the dead: " + ", ".join(m.split("pick up: ")[1] for m in r.get("messages", []) if "pick up:" in m))
 
-    def strike(self, foe):
+    def stab(self, foe):
+        """With a long weapon, from more than a step away. @return False when nothing could be reached."""
+        return self.strike(foe, "act autoattack")
+
+    def strike(self, foe, how=None):
         before = len(self.game.messages)
-        self.blow(foe)
+        self.blow(foe, how)
         for m in self.game.messages[before:]:  # what this weapon does to them is learnt by using it
             if m.startswith("You ") and foe["name"] in m and \
                     not re.match(r"You (punch|kick|elbow|knee|headbutt|bite|slap|jab|claw)", m):  # fists prove nothing
@@ -131,9 +135,10 @@ class Combat(Part):
                 if self.gear.against is True or re.search(self.gear.BROKEN, self.game.last["wielding"] if self.game.last else ""):
                     continue
                 self.foes.shrugged[foe["name"]] = max(0, self.foes.shrugged.get(foe["name"], 0) + (1 if "no damage" in m else -1))
+        return not any("No hostile creature in reach" in m for m in self.game.messages[before:])
 
-    def blow(self, foe):
-        r = self.game.ask("act " + self.STEPS[foe["dx"], foe["dy"]])
+    def blow(self, foe, how=None):
+        r = self.game.ask(how or "act " + self.STEPS[foe["dx"], foe["dy"]])
         if r.get("category") == "CANCEL_ACTIVITY_OR_IGNORE_QUERY":
             self.game.do("act YES")  # "will take a long time": out of breath, but it is next to us
         else:

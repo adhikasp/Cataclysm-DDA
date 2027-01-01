@@ -28,6 +28,15 @@ def hit(f, t):
 
 
 @move
+def stab(f, t):
+    """A long weapon strikes first, and goes through the mesh of a fence where nothing can strike back."""
+    c, reach = t.foes[0], t.s.get("reach", 1)
+    if not t.near and 1 < c["dist"] <= reach and not c.get("dz"):
+        yield "stab", f"stab the {c['name']} from {c['dist']} steps away, before it can strike back; goes through a fence or " \
+            f"a broken window too; its health is {f.body.bars(c['health'])} of 5", lambda: f.combat.stab(c)
+
+
+@move
 def spray(f, t):
     for i, c in enumerate(t.near if f.gas else []):
         if re.search(f.foes.BREATHES, c["name"], re.I) and len(f.moves) - f.sprayed.get(c["name"], -9) > 5:
