@@ -5786,20 +5786,21 @@ class Autopilot:
         bed = lambda n: re.search(r"(^|[\s>])(bed ?)?sheets?( \(|$)", n) and not re.search("cotton|steel|plastic|metal", n)
         look = self.ask("look 25 sheet")
         cx, cy, _z = look["center"]
-        beds = {(cx + i["dx"], cy + i["dy"]) for i in look["items"] if any(map(bed, i["names"]))}
+        beds = {(cx + i["dx"], cy + i["dy"], hz) for i in look["items"] if any(map(bed, i["names"]))}
         for at, names in self.seen.items():  # those remembered from the other rooms count as well
             x, y, z = map(int, at.split(","))
-            if z == hz and any(map(bed, names)):
-                beds.add((x, y))
-        for dist, x, y in sorted((max(abs(x - hx), abs(y - hy)), x, y) for x, y in beds)[:4]:
+            if abs(z - hz) <= 1 and any(map(bed, names)):  # upstairs is the house too
+                beds.add((x, y, z))
+        for dist, x, y, z in sorted((max(abs(x - hx), abs(y - hy), 2 * abs(z - hz)), x, y, z) for x, y, z in beds)[:4]:
             if dist <= 1:
                 break
-            if dist <= 25 and self.do(f"goto @{x},{y} 1").get("ok") and self.ask(f"take @{x},{y} sheet").get("ok"):
+            if dist <= 25 and self.to_floor((x, y, z)) and self.do(f"goto @{x},{y} 1").get("ok") and self.ask(f"take @{x},{y} sheet").get("ok"):
                 self.at_base()
                 break
-            at = f"{x},{y},{hz}"
+            at = f"{x},{y},{z}"
             self.seen[at] = [n for n in self.seen.get(at, []) if not bed(n)]
         else:
+            self.at_base()
             raise Stop("no bedsheet in the house")
         self.apart("sheet")
 
@@ -5919,6 +5920,17 @@ class Autopilot:
             return True
         if not home or self.away(s) or self.dark(s):
             return False
+        if s["pos"][2] < 0:  # no window in a cellar: up the stairs, the day is there
+            try:
+                self.climb(s, s["pos"][2] + 1)
+            except Stop:
+                return False
+            s = self.state()
+            if s["pos"][2] < 0 or self.hostiles(s, 20):
+                self.to_floor(home)
+                return False
+            if s.get("light") != "very dark" and not s["outside"]:
+                return True
         x, y = s["pos"][:2]
         spots = [tuple(self.trips["bright"])] if "bright" in self.trips else []
         for (dx, dy), _far in sorted(self.spread(s, [(0, 0)]).items(), key=lambda a: a[1]):
@@ -5998,6 +6010,7 @@ class Autopilot:
             return
         self.trips["cared"] = now
         self.wash()
+        self.at_base()
         if self.state().get("morale", 0) < 10:
             found, _today, r = self.pantry()
             treats = [(joy, name) for name, kcal, _quench, joy, _soon in found
@@ -6060,6 +6073,10 @@ class Autopilot:
             return False
         if s.get("focus", 0) < self.FOCUSED:
             return s.get("morale", 0) < 10 and self.novel(s)
+        if not self.bright_spot():  # first of all: what can be made depends on what lies near
+            self.trips["no_training"] = self.hours(s) + 2
+            self.say("no training: no place with light to work by")
+            return False
         few = self.lessons(s)
         if not few:
             self.trips["no_training"] = self.hours(s) + 24
@@ -6072,7 +6089,7 @@ class Autopilot:
                             f"Skills: {', '.join(f'{k} {v}' for k, v in s.get('skills', {}).items())}. At home behind locked doors, nobody near, an hour to spare.",
                             "What should the survivor learn in this quiet hour? What unlocks or saves most comes first; do not use up what is needed.",
                             options, next(iter(options)))
-        if choice == "rest" or not self.bright_spot():
+        if choice == "rest":
             self.trips["no_training"] = self.hours(s) + 2
             return False
         _level, _what, skill, (how, name) = few[int(choice.split("_")[1]) - 1]
@@ -6120,8 +6137,11 @@ class Autopilot:
                 self.sleep()
                 continue
             self.cool_off()
-            if minutes >= 60 and self.train():
-                continue
+            if minutes >= 60:
+                learned = self.train()
+                self.at_base()  # the light to work by may have been upstairs
+                if learned:
+                    continue
             self.ask("act wait")
             self.ask("pick Wait a while")
             if not self.activity("pick 1 hour" if minutes >= 60 else "pick 30 minutes"):
