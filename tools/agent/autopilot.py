@@ -4293,10 +4293,9 @@ class Autopilot:
                 self.say(f"only {have} bandages: {why}")
                 return
 
-    @classmethod
-    def dark(cls, s, margin=0.0):
+    def dark(self, s, margin=0.0):
         """Trips are for the night: most of them see 40 m by day and 3 m in the dark."""
-        return not 4 - margin <= cls.clock(s) <= 21.5
+        return not 4 - margin <= self.clock(s) <= 21.5
 
     def out_hours(self, s, margin=0.0):
         """Whether it is the time for trips, by day or by night as whoever watches has marked it (`auto hours day`).
