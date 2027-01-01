@@ -36,7 +36,8 @@ class State(Part):
         raise NotImplementedError
 
     def act(self, now):
-        """One piece of it: the loop looks again after that whether more is wanted."""
+        """One piece of it: the loop looks again after that whether more is wanted. @return True when another state
+        is wanted now, even if no time has passed"""
         raise NotImplementedError
 
 
@@ -111,7 +112,7 @@ class Machine(Part):
                 continue
             if not (why := state.wanted(now)):
                 continue
-            state.act(now)
+            again = state.act(now)
             then = self.now()
             moved = then.hours - now.hours >= 1 / 60
             if not isinstance(state, Chore) and not (moved and state.lasting):
@@ -123,7 +124,7 @@ class Machine(Part):
                     self.game.say(f"{state.name.lower()} gets nowhere ({why}): left alone for a while")
                     tried[state.name, why] = []
                     rest[state.name] = then.hours + self.REST
-            if moved or then.s["pos"] != now.s["pos"]:
+            if again is True or moved or then.s["pos"] != now.s["pos"]:
                 return True
             now = then
         if stuck:

@@ -2,19 +2,26 @@
 import re
 
 from .part import Part
+from .skills import skill
+from .tables import PRECIOUS
 
 
 class Care(Part):
     """Clean, fed, rested and in good spirits."""
 
     WASHER = "washing kit"
+    WEARABLE = re.compile("helmet|vest|plate carrier|armou?r|pack|rucksack|mask", re.I)
 
+    @skill("wash")
     def wash(self):
-        """What is worn and filthy spoils the mood all day, and with it the focus: washed with soap and water, 2 L for each litre."""
+        """What is worn and filthy spoils the mood all day, and with it the focus: washed with soap and water, 2 L for
+        each litre. So is the good armour that came from the dead: unwashed it is not worn."""
         def filthy():
             return [n for n in self.game.ask("gear").get("worn", []) if "(filthy)" in n]
 
-        if not (before := filthy()):
+        self.notes.at_base()
+        stored = self.soiled_armour()
+        if not (before := filthy()) and not stored:
             return
         found = self.game.ask(f"look 20 {self.WASHER}").get("items", [])
         held = self.WASHER in str(self.game.ask(f"inv {self.WASHER}").get("inventory", []))
@@ -27,11 +34,13 @@ class Care(Part):
             if not self.house.bright_spot() or not self.crafts.make(self.WASHER):
                 return
             found = self.game.ask(f"look 20 {self.WASHER}").get("items", [])
+        kit = self.game.ask(f"look 20 {self.WASHER}") if found and not held else {}
+        if stored:  # the menu lists only what lies within reach: the kit goes to the store, not the store to the kit
+            self.notes.at_base()
         if not self.house.bright_spot():
             return
-        if found and not held:
-            look = self.game.ask(f"look 20 {self.WASHER}")
-            (x, y), item = look["center"][:2], look["items"][0]
+        if kit:
+            (x, y), item = kit["center"][:2], kit["items"][0]
             at, here = (x + item["dx"], y + item["dy"]), self.game.state()["pos"][:2]
             if max(abs(at[0] - here[0]), abs(at[1] - here[1])) > 1:  # too big for a bag
                 self.walking.haul(f"@{at[0]},{at[1]}", f"@{here[0]},{here[1]}", self.WASHER)
@@ -40,7 +49,7 @@ class Care(Part):
         if r.get("category") != "INVENTORY":
             self.game.close()
             return self.game.say(f"cannot wash: {' '.join(r.get('messages', [])) or r.get('error', '')}")
-        keep, chosen = 24, []  # a quarter of a litre each: six litres stay for drinking
+        keep, chosen, short_of = 24, [], []  # a quarter of a litre each: six litres stay for drinking
 
         def needs():
             text = "\n".join(self.game.ask("screen").get("text", []))
@@ -58,12 +67,33 @@ class Care(Part):
                 self.game.ask(f"key {m[1]}")
             else:
                 chosen.append(m[2])
+        for name in stored:
+            self.game.ask("act RESET_FILTER")  # else the next name is typed behind the last
+            self.game.ask("act INVENTORY_FILTER")
+            self.game.ask("type " + re.sub(r"\+\d+$", "", name))  # the filter knows no "+4"
+            self.game.ask("act TEXT.CONFIRM")
+            line = next((m for line in self.game.ask("screen").get("text", []) if (m := re.search(r"\| (\w) - (.*\(filthy\))", line))), None)
+            if not line:
+                continue
+            self.game.ask(f"key {line[1]}")
+            (water, there), (soap, bars) = needs()
+            if water > there - keep or soap > bars:
+                self.game.ask(f"key {line[1]}")
+                short_of.append(name)
+            else:
+                chosen.append(line[2].strip())
         if not chosen:
             self.game.close()
-            return self.game.say("nothing washed: too little water or soap")
+            return self.game.say("nothing washed: too little water or soap, or nothing within reach")
         self.work.activity("act CONFIRM")
         left = filthy()
-        self.game.say(f"washed: {len(before) - len(left)} of {len(before)} filthy things worn" + (f", left: {', '.join(left)[:120]}" if left else ""))
+        self.game.say(f"washed: {', '.join(chosen)[:200]}" + (f"; left: {', '.join(left)[:120]}" if left else "")
+                      + (f"; waiting for more water: {', '.join(waiting)[:120]}" if (waiting := sorted(set(short_of))) else ""))
+
+    def soiled_armour(self):
+        """Names of the good gear in the store that only wants a wash."""
+        names = {self.foes.short(name.split(" > ")[0]) for item in self.game.ask("look 1 filthy").get("items", []) for name in item["names"]}
+        return sorted(name for name in names if PRECIOUS.search(name) and self.WEARABLE.search(name))
 
     def daily(self, s):
         """Once in six hours at home, before anything goes wrong: clean clothes, and a treat for a low mood."""

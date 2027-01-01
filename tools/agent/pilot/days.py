@@ -302,6 +302,7 @@ class Trip(State):
                 raise
             self.game.say(f"{why}: staying in")
             self.days.in_until, self.days.all_night = now.hours + 2, True
+            return True  # no time has passed, and yet there is something to do: to stay in
 
 
 class Needs(State):

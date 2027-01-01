@@ -21,7 +21,7 @@ class Told(State):
         return "test" if self.when(now) else None
 
     def act(self, now):
-        self.do()
+        return self.do()
 
 
 class Order(unittest.TestCase):
@@ -45,6 +45,12 @@ class Order(unittest.TestCase):
 
     def test_nothing_to_do(self):
         self.assertFalse(self.run_states(Told("never", lambda now: False, self.work("never"))))
+
+    def test_a_change_of_mind_takes_no_time(self):
+        told = Told("decide", lambda now: not self.did, lambda: self.did.append("decide") or True)
+        stay = Told("stay in", lambda now: self.did, self.work("stay in"), lasting=True)
+        self.assertTrue(self.run_states(stay, told, hours=.3))
+        self.assertEqual(["decide", "stay in", "stay in"], self.did)
 
     def test_what_gets_nowhere_makes_room(self):
         self.run_states(Told("stuck", lambda now: True, self.work("stuck", 0)), Told("work", lambda now: True, self.work("work"), lasting=True), hours=.4)
