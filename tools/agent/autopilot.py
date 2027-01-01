@@ -847,8 +847,13 @@ class Autopilot:
                     offer(f"spray_{i + 1}", f"tear gas in the face of the {c['name']}: it loses five seconds and may go "
                           "blind, for two seconds of yours", lambda c=c: self.spray(c))
             if held and not crawls:
-                offer("break_free", "spend a turn to break loose from what holds you, it works more often than not; "
-                      "held hands drop the weapon and a held head gets no air", lambda: self.do("act pause")["ok"])
+                tries = [m for m in self.messages[first:] if re.search(r"^You (try to )?break the grab", m)]
+                lost = sum("but fail" in m for m in tries)
+                offer("break_free", "spend a turn to break loose from what holds you" +
+                      (f", which failed {lost} of {len(tries)} times in this fight" if tries else ", it works two times in five") +
+                      ("; they are faster and take hold again at once" if any(self.pace(c) >= 1.25 for c in near) else "") +
+                      "; blows are possible while held; held hands can drop the weapon and a held head gets no air",
+                      lambda: self.do("act pause")["ok"])
             if s["wielding"] == "nothing" and not unarmed:
                 offer("take_weapon", "spend a turn to take up a weapon, bare hands do little", self.arm)
             if not near:
@@ -2939,7 +2944,9 @@ class Autopilot:
             menu = r.get("menu", {})
             if "water" not in menu.get("title", "") or not any("Pour into" in str(e) for e in menu.get("entries", [])):
                 self.close()
-                raise Stop("no water to draw here: " + (menu.get("title") or "nothing to examine"))
+                if done:  # drawn to the last drop
+                    break
+                raise Stop("no water to draw here: " + (menu.get("title") or " ".join(r.get("messages", [])[-2:]) or "nothing to examine"))
             r = self.ask("pick Pour into")
             into = re.search(r"(?:\d+ )?(\S.*?)\s\s+[\d.]+ L", " ".join(r.get("highlighted", [])))
             if r.get("category") != "INVENTORY" or not into:
@@ -3011,7 +3018,7 @@ class Autopilot:
         risk = {(x, y): self.met(home, [(x // 24 - home[0], y // 24 - home[1])], now) for _much, x, y, _z in spots}
         found = spots
         spots = sorted((-min(10, much) / (3 + max(abs(x - hx), abs(y - hy)) / 24) / (1 + risk[x, y] / 5), x, y)
-                       for much, x, y, z in spots
+                       for much, x, y, z in {s[1:]: s for s in spots}.values()  # the amount seen there, if one was
                        if z == hz and not 0 <= now - failed.get(f"{x},{y}", -99) <= (2 if self.desperate else 24))
         if not spots:
             raise Stop("no water known, look at toilets, tubs and streams with `search`")
