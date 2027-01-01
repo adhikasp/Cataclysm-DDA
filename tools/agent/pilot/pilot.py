@@ -1,0 +1,57 @@
+"""Puts the parts together and runs the skill it is told to."""
+import importlib
+
+from .part import Died, Halt, Part, Stop
+from .skills import help_text, skills_of
+
+# In this order they are made: notes come first, for the others begin with what was noted.
+PARTS = ("notes", "mind", "game", "sky", "foes", "gear", "guns", "combat", "body", "care", "walking", "house", "fire", "water",
+         "kitchen", "crafts", "learning", "looting", "wilds", "places", "people", "hunting", "errands", "days")
+
+
+class Pilot:
+    def __init__(self, ask, decider, state_dir):
+        """@p ask sends one line to the game and returns its reply, @p decider picks where the code alone should not."""
+        self.parts = {}
+        for name in PARTS:
+            module = importlib.import_module(f".{name}", __package__)
+            made = [c for c in vars(module).values() if isinstance(c, type) and issubclass(c, Part) and c.__module__ == module.__name__]
+            self.parts[name] = made[0]()
+        for part in self.parts.values():
+            vars(part).update(self.parts)
+        self.notes, self.mind, self.game = self.parts["notes"], self.parts["mind"], self.parts["game"]
+        self.notes.state_dir, self.mind.decider, self.game.send = state_dir, decider, ask
+        for part in self.parts.values():
+            part.start()
+        self.skills = skills_of(self.parts.values())
+
+    def __getattr__(self, name):  # pilot.combat and so on
+        try:
+            return self.__dict__["parts"][name]
+        except KeyError:
+            raise AttributeError(name) from None
+
+    def run(self, words):
+        """One skill, from its name and arguments. @return (what it has to say, the game's messages meanwhile)."""
+        name, args = words[0], words[1:]
+        skill, game = self.skills.get(name), self.game
+        if not skill:
+            return [f"there is no skill {name}. There are:", help_text(self.skills)], []
+        try:
+            game.tidy()
+            if name != "judge":  # its note is free text
+                # whoever started a skill is there to be asked: without him and without the model a rule would decide
+                self.mind.breaker = "alone" not in args
+                args = [a for a in args if a != "alone"]
+            skill.run(args)
+        except Died as why:
+            game.say(f"STOPPED: {why}")
+            self.combat.obituary()
+        except (Stop, Halt) as why:
+            game.say(f"STOPPED: {why}")
+        self.notes.keep_notes()
+        with open(self.notes.state_dir / "messages.log", "a") as log:
+            log.write(f"--- {' '.join(words)}\n" + "\n".join(game.messages) + "\n")
+        if self.combat.turns_fought:
+            game.say(f"({self.combat.turns_fought} turns of fighting)")
+        return game.log_lines, game.messages

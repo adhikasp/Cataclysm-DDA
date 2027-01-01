@@ -1,0 +1,605 @@
+"""Getting from one tile to another."""
+import heapq
+import json
+import re
+
+from .part import Part, Stop
+from .skills import skill
+
+
+class Walking(Part):
+    """Getting from one tile to another."""
+
+    WALKS = ("narrow_place", "over_fence", "indoors", "go_home", "walk_away", "run_away")
+    WAY_IN = re.compile(r"closed .*door|locked|window with(out)? curtains|boarded up (door|window)")
+    WIRE = "more likely than not a cut of 1 to 10 points, less what the clothes hold off"
+    LINKS = "chain link fence"
+
+    def start(self):
+        self.passed = ()  # (name, metres) of those it was decided to walk on past
+        self.climbs = None  # whether he steps over wire, once that was asked
+        self.refused = ""  # why the last walk was not possible
+
+    def clear_tile(self, x, y, toward):
+        """Drag everything on that tile three steps inward: a door does not shut on a heap."""
+        for _ in range(6):
+            if not self.game.do(f"goto @{x},{y}").get("ok"):
+                return False
+            here = [i for i in self.game.do("look 0")["items"] if (i["dx"], i["dy"]) == (0, 0)]
+            if not here:
+                return True
+            word = re.search(r"\w[\w' -]*", re.sub(r"^\d+ x ", "", here[0]["names"][0])).group(0)
+            self.game.ask("haul " + (word if len(here[0]["names"]) < 3 else "a"))
+            self.game.ask(f"goto @{toward[0]},{toward[1]} 0 3")
+            self.game.ask("haul")
+        return False
+
+    def steps_to(self, s, pos, steps):
+        r = self.game.do(f"goto @{pos[0]},{pos[1]} 0 {steps}")
+        self.refused = r.get("error", "") or r.get("stopped", "")
+        return r["ok"] and r["pos"] != s["pos"]
+
+    def steps_home(self, s, home, run=False):
+        """Ten steps toward the house, by what is known of the ground from here."""
+        px, py = s["pos"][:2]
+        rx, ry = s["map_radius"]
+        # far off or in the dark the game knows no way to the door: the tile on this map that is nearest to it
+        # A diagonal step costs more than a straight one: counted alike, all ways south are equal, and he drifts
+        # off to one side, once 60 tiles west into a gang. And not by where something bad was met, if another way is as good.
+        now = self.sky.hours(s)
+        bad = {}
+        for h in self.notes.trips["hazards"]:
+            bad[h[0], h[1]] = bad.get((h[0], h[1]), 0) + self.kitchen.left(h, now)
+
+        def far(x, y):
+            a, b = sorted((abs(px + x - home[0]), abs(py + y - home[1])))
+            at = (px + x) // 24, (py + y) // 24
+            return b + .41 * a + (min(8, bad.get(at, 0)) if at not in ((px // 24, py // 24), (home[0] // 24, home[1] // 24)) else 0)
+
+        nearest = sorted((far(x, y) + .4 * n, x, y)
+                         for (x, y), n in self.house.spread(s, [(0, 0)]).items()
+                         if 3 <= n <= 12 and s["map"][y + ry][x + rx] in ".`',!$")
+        nearest = [min(some) for some in (  # one for each way to go, the best first
+            [t for t in nearest if (t[1] > 2) - (t[1] < -2) == a and (t[2] > 2) - (t[2] < -2) == b]
+            for a in (-1, 0, 1) for b in (-1, 0, 1)) if some]
+        there = far(0, 0)
+        nearest = sorted(t for t in nearest if t[0] - .4 * 12 < there)
+        if run:
+            self.game.do("act toggle_run")
+        try:
+            return self.steps_to(s, home, 10) or \
+                any(self.steps_to(s, (px + x, py + y), 10) for _far, x, y in nearest[:4])
+        finally:
+            if run and self.game.ask("state")["move_mode"] == "run":
+                self.game.ask("act toggle_run")
+
+    def away(self, s):
+        """Whether the house is not right here."""
+        home = self.notes.base_tile()
+        return bool(home) and max(abs(home[0] - s["pos"][0]), abs(home[1] - s["pos"][1])) > 20
+
+    def walked_past(self, foes):
+        """Are these only the ones it was just decided to take no notice of, none of them much nearer since?"""
+        left = list(self.passed)
+        for c in foes:
+            known = [k for k in left if k[0] == c["name"] and c["dist"] > max(6, k[1] * 2 / 3)]
+            if not known:
+                return False
+            left.remove(min(known, key=lambda k: abs(k[1] - c["dist"])))
+        return True
+
+    @skill("go PLACE...")
+    def go(self, target):
+        """Travel to a place on the overmap by NAME, by DX DY in map tiles, or to a tile @X,Y, dealing with what comes up."""
+        # "DX DY" counts from where the walk begins, so an interrupted one does not start over from there
+        if target.strip() == "home":  # and not some place on the map with "home" in its name
+            self.house.home()
+            return
+        size, goal, stuck, far, sides = 24, None, 0, False, set()
+        along = self.people.along(self.game.state())
+        if re.fullmatch(r"-?\d+ -?\d+", target.strip()):
+            goal = [p // size + int(d) for p, d in zip(self.game.state()["pos"], target.split())]
+        for _ in range(150):
+            s = self.game.state()
+            foes = self.foes.hostiles(s, 20)
+            if foes and not self.walked_past(foes):
+                if min(c["dist"] for c in foes) > 6:  # there is still time to leave
+                    self.combat.turn_back_from(s, self.foes.hostiles(s))
+                x, y = goal or (0, 0)
+                self.combat.delayed(s, f"to the map tile {x - s['pos'][0] // size} {y - s['pos'][1] // size} from here" if goal else
+                             f"to {target}", goal and tuple(goal))
+                self.passed = ()
+                how = self.combat.fight()
+                self.body.soothe()
+                s = self.game.state()
+                if how == "alone":
+                    self.passed = [(c["name"], c["dist"]) for c in self.foes.hostiles(s)]
+                if bad := self.body.unfit(s) or self.body.sore_abroad(s):
+                    raise Stop(f"turning back, {bad}: {self.foes.describe(s, [])}")
+                self.body.rest(20, 4, False)  # the noise brings more of them, and they should find us with breath
+                s = self.game.state()
+            ahead = self.foes.hostiles(s)
+            self.combat.turn_back_from(s, ahead)
+            if self.people.meet(s):
+                continue
+            if goal:
+                target = " ".join(str(g - p // size) for g, p in zip(goal, self.game.state()["pos"]))
+                if target == "0 0":
+                    self.people.regroup(along)
+                    self.game.say("arrived")
+                    return
+            if target.startswith("@"):  # one tile, maybe rooms away: look again at each edge of sight
+                before = self.game.state()["pos"]
+                r = self.game.do("goto " + target)
+                if (pos := self.game.state()["pos"])[:2] == [int(n) for n in target[1:].split(",")]:
+                    self.game.say(f"arrived: {target}")
+                    return
+                if pos == before:
+                    x, y = [int(n) // size - p // size for n, p in zip(target[1:].split(","), pos)]
+                    if (x or y) and not far:  # from inside a house: leave the way the map knows
+                        far = True
+                        if self.game.do(f"travel {x} {y}")["ok"] and self.game.state()["pos"] != before:
+                            continue
+                    raise Stop(f"cannot get to {target}: {r.get('error') or r.get('stopped') or 'no step nearer'}")
+                continue
+            before = self.game.state()["pos"]
+            leg = self.past_fences(goal) if goal else None
+            r = self.travel(leg or target, s)
+            now = self.game.state()
+            if r["ok"] and stuck < 3 and (now["pos"] == before or "in the way" in " ".join(r.get("messages", []))) and \
+                    not self.foes.hostiles(now, 6):
+                self.combat.clear_way(now)
+            stuck = stuck + 1 if self.game.state()["pos"] == before else 0
+            if goal and stuck > 1 and "cannot reach" in " ".join(r.get("messages", [])) and self.fenced(leg or target):
+                stuck = 0
+                self.over_wire(now, goal, target)
+                continue
+            if stuck > 2:
+                if goal and self.round_to(goal, sides):  # a fence or wall on this side: in from the next map tile
+                    stuck = 0
+                    continue
+                why = f"no step nearer to {target}: {r.get('stopped') or r.get('error')}"
+                if goal and self.blocked(why, now, goal):
+                    stuck = 0
+                    continue
+                raise Stop(why)
+            if not r["ok"]:
+                if "you are there" in r["error"]:
+                    return
+                if goal and "'anyway'" in r["error"] and self.wire(now, goal) and self.blocked(r["error"], now, goal):
+                    continue
+                raise Stop(r["error"])
+            if "stopped" not in r and leg in (None, target):
+                self.people.regroup(along)
+                self.game.say(f"arrived: {r.get('note', target)}")
+                return
+        raise Stop("too many interruptions on the way")
+
+    def fenced(self, target):
+        """Note that the next map tile toward @p target cannot be walked into from this one; False if that is known."""
+        s = self.game.state()
+        x, y = (p // 24 for p in s["pos"][:2])
+        way = self.game.do("route " + target).get("route") or []
+        if len(way) < 2:
+            return False
+        edge, now = sorted([[x, y], [x + way[1][0], y + way[1][1]]]), self.sky.hours(s)
+        known = self.notes.trips.setdefault("fences", {"edges": [], "areas": {}})
+        if any(e[:2] == edge and now - e[2] < 1 for e in known["edges"]):
+            return False
+        known["edges"] = [e for e in known["edges"] if e[:2] != edge and now - e[2] < 240] + [[*edge, round(now)]]
+        places = self.game.do("overmap 15")["places"]
+        name = next((n for n, dx, dy in places if [dx, dy] == way[1]), None)
+        if name and sum(n == name for n, _dx, _dy in places) > 3:  # the fence goes all around it
+            known["areas"][name] = round(now)
+        self.notes.trips_file.write_text(json.dumps(self.notes.trips))
+        self.game.say(f"fenced off from the map tile {way[1][0]} {way[1][1]}" + (f", {name}" if name else "") + ": looking for a way round")
+        return True
+
+    def past_fences(self, goal):
+        """The next map tile, as "DX DY", of a way to @p goal around the fences met before; None if the game's own way is fine."""
+        s, known = self.game.state(), self.notes.trips.get("fences")
+        if not known or s["pos"][2]:
+            return None
+        now, here = self.sky.hours(s), tuple(p // 24 for p in s["pos"][:2])
+        shut = {(tuple(a), tuple(b)) for a, b, when in known["edges"] if now - when < 240}
+        seen = self.game.do("overmap 15")
+        names = {(here[0] + dx, here[1] + dy): name for name, dx, dy in seen["places"]}
+        fenced = {at for at, name in names.items() if now - known["areas"].get(name, -999) < 240}
+        route = self.game.do(f"route {goal[0] - here[0]} {goal[1] - here[1]}").get("route") or []
+        route = [(here[0] + dx, here[1] + dy) for dx, dy in route]
+        if route and not any(tuple(sorted(leg)) in shut or (leg[0] in fenced) != (leg[1] in fenced)
+                             for leg in zip(route, route[1:])):
+            return None
+        rows, power, bad = seen["overmap"], {}, {}
+        for h in self.notes.trips["hazards"]:
+            power[h[0], h[1]] = power.get((h[0], h[1]), 0) + self.kitchen.left(h, now)
+        for (x, y), much in power.items():  # as far around as mark() does, which the game's own way keeps clear of too
+            near = range(-2, 3) if much >= 12 else range(-1, 2)
+            for i in near:
+                for j in near:
+                    bad[x + i, y + j] = bad.get((x + i, y + j), 0) + much
+        wild = "field|forest|swamp|road|trail|pond|river|stream|lake|bank|cemetery"
+        built = [at for at, name in names.items() if not re.search(wild, name)]
+
+        def town(at):  # streets full of houses are full of zombies, seen before or not
+            return sum(max(abs(at[0] - x), abs(at[1] - y)) < 3 for x, y in built) > 3
+        far, queue = {here: 0}, [(0, here, [])]
+        while queue:
+            cost, at, way = heapq.heappop(queue)
+            if at == tuple(goal):
+                if cost > 3 * (abs(goal[0] - here[0]) + abs(goal[1] - here[1])) + 90:
+                    return None
+                return f"{way[0][0] - here[0]} {way[0][1] - here[1]}" if way else None
+            if cost > far[at]:
+                continue
+            for i, j in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                to = at[0] + i, at[1] + j
+                x, y = to[0] - here[0] + 15, to[1] - here[1] + 15
+                if not (0 <= y < len(rows) and 0 <= x < len(rows[y])) or rows[y][x] == " " or tuple(sorted((at, to))) in shut:
+                    continue
+                more = cost + 1 + (30 if bad.get(to, 0) >= 5 else 0) + 6 * town(to) + \
+                    15 * (to in fenced and to != tuple(goal))
+                if more < far.get(to, 1e9):
+                    far[to] = more
+                    heapq.heappush(queue, (more, to, way + [to]))
+        return None
+
+    @skill("car TILE")
+    def car(self, tile):
+        """Walk up to a vehicle and say what it lacks to drive."""
+        for _ in range(12):
+            foes = self.foes.hostiles(self.game.state(), 20)
+            if foes:
+                self.combat.fight()
+            r = self.game.do(f"goto {tile} 1")
+            v = self.game.do(f"car {tile}")
+            if v["ok"]:
+                break
+            if not r["ok"]:
+                raise Stop(f"cannot get to {tile}: {r['error']}")
+        else:
+            raise Stop(f"cannot get to {tile}")
+        lacks = [what for what, bad in (("engine", not v["engines"]), ("wheels", not v["enough_wheels"]),
+                                        ("controls", not v["controls"]), ("fuel", not v["fuel"])) if bad]
+        self.game.say(f"{v['vehicle']} {tile}: " + (f"lacks {', '.join(lacks)}" if lacks else "MAY DRIVE") +
+                 f"; engines {v['engines']}, fuel {v['fuel']}, {v['wheels']} wheels, {v['safe_speed']} mph, "
+                 f"{'locked, ' if v['locked'] else ''}controls at {v['controls']}, broken: {', '.join(sorted(set(v['broken'])))}")
+        return v
+
+    @skill("haul TILE TILE NAMES...")
+    def haul(self, start, end, names):
+        """Drag things that fit no bag along the floor from one tile to another, both @x,y."""
+        goal = [int(n) for n in end.lstrip("@").split(",")]
+        if not self.days.undisturbed(f"goto {start}"):
+            raise Stop(f"cannot get to {start}")
+        r = self.game.ask(f"haul {names}")
+        if not r["ok"]:
+            raise Stop(r["error"])
+        self.days.undisturbed(f"goto {end}")
+        there = self.game.state()["pos"][:2] == goal
+        self.game.do("haul")
+        self.game.say(f"{'hauled' if there else 'did not get there with'} {names}")
+
+    def pry(self, at):
+        """Lever a locked door or a window open. True when it stands open."""
+        tool = next((n for n in ("Halligan bar", "crowbar") if n in str(self.game.ask("inv")["inventory"]) + self.game.state()["wielding"]), None)
+        if not tool or not self.game.do(f"goto @{at[0]},{at[1]} 1")["ok"]:
+            return False
+
+        def there():
+            look = self.game.do("look 3")
+            return next((f["name"] for f in look["features"] if (look["center"][0] + f["dx"], look["center"][1] + f["dy"]) == at), "")
+
+        what = there()
+        for _ in range(6):
+            x, y, _z = self.game.state()["pos"]
+            if (at[0] - x, at[1] - y) not in self.combat.STEPS or self.foes.hostiles(self.game.state(), 12):
+                return False
+            before = len(self.game.messages)
+            r = self.game.ask(f"use {tool}")
+            if any("Pry where" in line for w in r.get("windows", []) for line in w["lines"]):
+                self.days.activity("act " + self.combat.STEPS[at[0] - x, at[1] - y])
+            elif not r["ok"]:
+                return False
+            if (now := there()) != what or any("pry open" in m for m in self.game.messages[before:]):
+                self.game.say(f"pried open: {what} @{at[0]},{at[1]}, now {now or 'gone'}")
+                return True
+        self.game.say(f"does not give: {what} @{at[0]},{at[1]}")
+        return False
+
+    def round_to(self, goal, sides):
+        """Step to another map tile beside @p goal, one not yet in @p sides; False if none is left or it is not near."""
+        size, s = 24, self.game.state()
+        x, y = (p // size for p in s["pos"][:2])
+        if max(abs(goal[0] - x), abs(goal[1] - y)) != 1 or self.foes.hostiles(s, 20):
+            return False
+        sides.add((x, y))
+        near = [(goal[0] + i, goal[1] + j) for i in (-1, 0, 1) for j in (-1, 0, 1) if i or j]
+        for nx, ny in sorted(near, key=lambda n: abs(n[0] - x) + abs(n[1] - y)):
+            if (nx, ny) in sides or max(abs(nx - x), abs(ny - y)) != 1:
+                continue
+            sides.add((nx, ny))
+            self.travel(f"{nx - x} {ny - y}", self.game.state())
+            if [p // size for p in self.game.state()["pos"][:2]] == [nx, ny]:
+                self.game.say("no way in on that side: round to the next one")
+                return True
+        return False
+
+    def blocked(self, why, s, goal):
+        """Nothing leads on to the map tile @p goal: whoever watches knows a way, or not. True to try again."""
+        if (link := self.link(s, goal)) and self.climb_over(*link):
+            return True
+        over = self.wire(s, goal)
+        answer = self.mind.handback("way", why, {"go": "try again, after a step by hand", "home": "give it up, home"} | (
+            {"over": "step over the barbed wire there: " + self.WIRE} if over else {}), self.foes.describe(s, self.foes.hostiles(s, 20)), "home")[0]
+        return answer == "go" or answer == "over" and self.step_over(*over)
+
+    def straight_on(self, s, goal):
+        """Over open ground as far toward the map tile @p goal as can be seen from here, along the longer side."""
+        (rx, ry), (px, py, _z), rows = s["map_radius"], s["pos"], s["map"]
+        dx, dy = goal[0] - px // 24, goal[1] - py // 24
+        dx, dy = (0, (dy > 0) - (dy < 0)) if abs(dy) > abs(dx) else ((dx > 0) - (dx < 0), 0)
+        for far in range(ry if dy else rx, 2, -1):
+            if rows[ry + far * dy][rx + far * dx] in ".`" and self.game.do(f"goto {far * dx} {far * dy}")["ok"] and self.game.state()["pos"] != s["pos"]:
+                return
+
+    def over_wire(self, s, goal, target, rule="round"):
+        """Step over the wire toward the map tile @p goal, if there is some and that is wanted. Whether he is across."""
+        if (link := self.link(s, goal)) and self.climb_over(*link):  # costs seconds and no blood
+            return True
+        if (over := self.wire(s, goal)) and self.climbs is None:  # thought over once, for every fence on the way
+            self.climbs = self.notes.trips.get("climbs") and self.body.worst_hp(s) >= 3 or self.mind.handback("fence", f"barbed wire is in the way to {target}", {
+                "over": "step over it, here and wherever it is in the way: " + self.WIRE,
+                "round": "look for a way around, which can take long and may not be there"},
+                self.foes.describe(s, self.foes.hostiles(s, 20)), rule)[0] == "over"
+            self.notes.trips["climbs"] = self.climbs or self.notes.trips.get("climbs", False)  # and on later trips, while he is well
+        return bool(over and self.climbs and self.step_over(*over))
+
+    def links(self):
+        """The tiles of chain link fence in sight, as offsets: no step leads over them, but hands do."""
+        return {(f["dx"], f["dy"]) for f in self.game.ask("look 25 " + self.LINKS).get("features", []) if f["name"] == self.LINKS}
+
+    def climb_over(self, at, way):
+        """Over the chain link fence beside the tile @p at: some five seconds up, one step down. Whether he is across."""
+        if self.game.state()["pos"][:2] != at and not self.game.do(f"goto @{at[0]},{at[1]}")["ok"] or self.game.state()["pos"][:2] != at:
+            return False
+        for _ in range(4):  # hands slip, the more so when out of breath
+            r = self.game.ask("act examine")
+            for answer in ("act " + way, "act YES", "act YES"):  # the second one puts away what takes both hands
+                if r.get("category") is None and answer == "act YES":
+                    break
+                r = self.game.ask(answer)
+            if self.game.state()["pos"][:2] != at:
+                self.game.do("act " + way)
+                self.game.say(f"climbed over the fence, now at {self.game.state()['pos']}")
+                return True
+            if self.foes.hostiles(self.game.state(), 1):
+                break
+        return False
+
+    def fence_out(self, s, foes):
+        """(steps, where to stand, which way) for the nearest chain link fence that all of @p foes stay behind, if there is
+        time to climb it before the first of them is there."""
+        if any(self.body.bars(v) < 2 for k, v in s["hp"].items() if "arm" in k) or self.body.bars(s["stamina"]) < 1 or not (links := self.links()):
+            return None
+        (rx, ry), (px, py, _z), found = s["map_radius"], s["pos"], []
+        steps = self.house.spread(s, [(0, 0)])
+        for x, y in links:
+            for dx, dy in ((0, 1), (0, -1), (1, 0), (-1, 0)):
+                n, (bx, by) = steps.get((x - dx, y - dy), 99), (x + dx, y + dy)
+                if n > 10 or (x + dy, y + dx) not in links or (x - dy, y - dx) not in links or abs(bx) > rx or abs(by) > ry or \
+                        s["map"][by + ry][bx + rx] not in ".`'," or any((c["dx"] - x) * dx + (c["dy"] - y) * dy >= 0 for c in foes):
+                    continue
+                if min(max(abs(x - dx - c["dx"]), abs(y - dy - c["dy"])) - 1 - (n + 6) * self.foes.pace(c) for c in foes) > 0:
+                    found.append((n, [px + x - dx, py + y - dy], self.combat.STEPS[dx, dy]))
+        return min(found) if found else None
+
+    def wire(self, s, goal):
+        """The nearest place to step over a fence of wire toward the map tile @p goal: where to stand, and which way."""
+        return self.across(s, goal, {(x - s["map_radius"][0], y - s["map_radius"][1]) for y, row in enumerate(s["map"])
+                                     for x, ch in enumerate(row) if ch == "^"})
+
+    def link(self, s, goal):
+        """The same for a chain link fence, which is climbed without harm."""
+        return self.across(s, goal, self.links())
+
+    @staticmethod
+    def across(s, goal, line):
+        """Where to stand, and which way, to get over the nearest part of @p line toward the map tile @p goal."""
+        (rx, ry), (px, py, _z), rows, ground = s["map_radius"], s["pos"], s["map"], ".`',\""
+        found = []
+        for dx, dy, way in ((0, goal[1] - py // 24, "UP" if goal[1] < py // 24 else "DOWN"),
+                            (goal[0] - px // 24, 0, "LEFT" if goal[0] < px // 24 else "RIGHT")):
+            dx, dy = (dx > 0) - (dx < 0), (dy > 0) - (dy < 0)
+            for x, y in line if dx or dy else ():
+                if abs(x) < rx and abs(y) < ry and rows[y - dy + ry][x - dx + rx] in ground + "@" and \
+                        rows[y + dy + ry][x + dx + rx] in ground and {(x + dy, y + dx), (x - dy, y - dx)} <= line:  # across the way
+                    found.append((max(abs(x - dx), abs(y - dy)), [px + x - dx, py + y - dy], way))
+        return min(found)[1:] if found else None
+
+    def step_over(self, at, way):
+        """Over the wire beside the tile @p at. False if it is something else, or he did not get there."""
+        if self.game.state()["pos"][:2] != at and not self.game.do(f"goto @{at[0]},{at[1]}")["ok"] or self.game.state()["pos"][:2] != at:
+            return False
+        r = self.game.ask("act " + way)
+        if r.get("category") == "YESNO":
+            fence = re.search(r"Really step into (?:\w+ ){0,3}fence", " ".join(re.findall(r"\w+", self.game.question(r))))
+            self.game.ask("act YES" if fence else "act NO")
+            if not fence:
+                return False
+        self.game.do("act " + way)
+        now = self.game.state()
+        self.game.say(f"over the fence, now at {now['pos']}: " + "; ".join(n for n in r.get("messages", []) + now.get("messages", []) if "cut" in n))
+        return now["pos"][:2] != at
+
+    def travel(self, target, s, must=False):
+        """Around the places marked as dangerous if there is a way; what is there sees little by night."""
+        while s["pos"][2] < 0:  # no way leads anywhere from a basement
+            self.climb(s, 0)
+            s = self.game.state()
+        r = self.game.do("travel " + target)
+        if not r["ok"] and "'anyway'" in r["error"] and (must or self.water.desperate or self.errands.chosen or self.sky.dark(s)):
+            r = self.game.do(f"travel {target} anyway")
+        if "deep water" in r.get("stopped", ""):  # it draws a straight line even across a pond
+            self.ashore(s)
+            r = self.game.do("travel " + target)
+        return r
+
+    def ashore(self, s):
+        """Out of the water by the shallow tiles, to the nearest land."""
+        rx, ry = s["map_radius"]
+        land = sorted((max(abs(x - rx), abs(y - ry)), x - rx, y - ry) for y, line in enumerate(s["map"])
+                      for x, ch in enumerate(line) if ch in ".`'," and all(
+                          c in ".`'," for row in s["map"][max(0, y - 1):y + 2] for c in row[max(0, x - 1):x + 2]))
+        return any(self.game.do(f"goto {x} {y}")["ok"] for _far, x, y in land[:8])
+
+    def note_stairs(self, s):
+        """Remember the stairs on the map in @p s: {tile: 1 up, -1 down}."""
+        known, (rx, ry), (px, py, pz) = self.notes.trips.setdefault("stairs", {}), s["map_radius"], s["pos"]
+        for j, row in enumerate(s["map"]):
+            for i, c in enumerate(row):
+                if c in "<>":
+                    known[f"{px + i - rx},{py + j - ry},{pz}"] = 1 if c == "<" else -1
+        return known
+
+    def climb(self, s, z):
+        """One floor toward @p z, by the nearest stairs seen so far."""
+        px, py, pz = s["pos"]
+        way = 1 if z > pz else -1
+        found = []
+        for at, up in self.note_stairs(s).items():
+            x, y, level = map(int, at.split(","))
+            if level == pz and up == way:
+                found.append((max(abs(x - px), abs(y - py)), x, y))
+        for _far, x, y in sorted(found)[:4]:
+            if self.game.state()["pos"][:2] != [x, y] and not self.game.do(f"goto @{x},{y}")["ok"]:
+                continue
+            self.game.do("act " + ("LEVEL_UP" if way > 0 else "LEVEL_DOWN"))
+            now = self.game.state()
+            if now["pos"][2] != pz:
+                self.note_stairs(now)
+                self.notes.trips_file.write_text(json.dumps(self.notes.trips))
+                return
+        raise Stop("that is on another floor, and no stairs " + ("up" if way > 0 else "down") + " are known here")
+
+    def to_floor(self, tile):
+        """In the house, but upstairs or downstairs of @p tile: take the stairs. Whether he is on its floor now."""
+        for _ in range(4):
+            s = self.game.state()
+            if not tile or tile[2] == s["pos"][2]:
+                return True
+            if max(abs(tile[i] - s["pos"][i]) for i in (0, 1)) > 25:
+                return False
+            self.climb(s, tile[2])
+        return False
+
+    def walk_to(self, pos):
+        """To a tile by its absolute position, however far."""
+        x, y, z = pos
+        smoke, been = 0, {}
+        for _ in range(60):
+            s = self.game.state()
+            px, py, pz = s["pos"]
+            if (px, py, pz) == (x, y, z):
+                return
+            been[px, py] = been.get((px, py), 0) + 1
+            if been[px, py] in (2, 4) and pz == 0:  # to and fro inside a fence: up to it, straight on, and over
+                goal = x // 24, y // 24
+                if not self.wire(s, goal) and not self.link(s, goal):
+                    self.straight_on(s, goal)
+                    s = self.game.state()
+                if self.over_wire(s, goal, f"@{x},{y}", "over"):
+                    continue
+            if self.foes.hostiles(s, 15):
+                self.combat.delayed(s, f"to @{x},{y}" + (" (home)" if [x, y, z] == list(self.notes.base_tile() or ()) else ""))
+                if self.combat.fight() != "alone":
+                    continue
+            if pz != z and (pz < 0 or max(abs(x - px), abs(y - py)) <= 24):
+                self.climb(s, z)
+                continue
+            far = (x // 24 - px // 24, y // 24 - py // 24)
+            r = None
+            if max(abs(x - px), abs(y - py)) <= 55 and pz == z:
+                r = self.game.do(f"goto @{x},{y}")
+            if (not r or not r["ok"]) and far != (0, 0):
+                leg = self.past_fences((x // 24, y // 24)) or f"{far[0]} {far[1]}"
+                r = self.travel(leg, s, True)
+                if "cannot reach" in " ".join(r.get("messages", [])) and self.game.state()["pos"] == s["pos"] and self.fenced(leg):
+                    continue
+            if (not r or not r["ok"]) and max(abs(x - px), abs(y - py)) <= 55 and pz == z:
+                # smoke of the own oven lies on the tile: beside it will do, or a few minutes until it is gone
+                r = self.game.do(f"goto @{x},{y} 1")
+                if r["ok"] and self.game.state()["pos"] != s["pos"]:
+                    continue
+                if smoke < 8:
+                    smoke += 1
+                    self.game.do("act pause 60")
+                    continue
+                if r["ok"]:
+                    return
+            if not r or not r["ok"]:
+                raise Stop("no way there: " + (r["error"] if r else "?"))
+            if "deep water" in r.get("stopped", ""):
+                self.ashore(s)
+            if (now := self.game.state())["pos"] == s["pos"]:
+                self.combat.clear_way(now)
+        raise Stop("could not get there")
+
+    def walk_rooms(self):
+        """Look into the rooms of the house for wooden furniture, once in six hours; whether some is known now."""
+        home, now = self.notes.base_tile(), self.sky.hours(self.game.state())
+        if not home or 0 <= now - self.notes.trips.get("rooms", -99) < 6 or self.body.bars(self.game.state()["stamina"]) < 3 or self.foes.hostiles(self.game.state(), 20):
+            return False
+        self.notes.trips["rooms"] = now
+        tiles = [(x, y) for x, y, z in (map(int, k.split(",")) for k in self.notes.seen)
+                 if z == home[2] and max(abs(x - home[0]), abs(y - home[1])) <= 9]
+        been = [tuple(home[:2])]
+        while tiles and len(been) < 6 and not self.notes.trips.get("wooden"):
+            far = lambda t: min(max(abs(t[0] - a), abs(t[1] - b)) for a, b in been)
+            goal = min((t for t in tiles if far(t) >= 6), default=None, key=lambda t: max(abs(t[0] - home[0]), abs(t[1] - home[1])))
+            if not goal:
+                break
+            been.append(goal)
+            self.days.undisturbed(f"goto @{goal[0]},{goal[1]} 1")
+            if self.game.state()["outside"]:  # this is no room
+                self.notes.at_base()
+                continue
+            self.notes.note_items(self.game.do("look 10"))
+        self.notes.keep_notes()
+        self.notes.at_base()
+        return bool(self.notes.trips.get("wooden"))
+
+    def way_into(self, x, y):
+        """What he saw through a window has no known way to it: walk round, open or lever what is shut."""
+        tried, ring = set(), [(x + a, y + b) for a, b in ((0, 9), (9, 0), (-9, 0), (0, -9))]
+        for _ in range(12):
+            s = self.game.state()
+            if self.foes.hostiles(s, 15):
+                self.combat.fight()
+            if self.game.do(f"goto @{x},{y} 1")["ok"]:
+                return True
+            look = self.game.do("look 24")
+            cx, cy = look["center"][:2]
+            shut = {(cx + f["dx"], cy + f["dy"]): f["name"] for f in look["features"] if not f.get("dz") and
+                    (self.WAY_IN.search(f["name"]) or re.search(r"\bdoor", f["name"]) and "open" not in f["name"])}
+            # doors before windows, and the near ones first
+            ways = sorted((("window" in n) * 4 + max(abs(a - x), abs(b - y)), (a, b), n) for (a, b), n in shut.items()
+                          if (a, b) not in tried and max(abs(a - x), abs(b - y)) <= 12)
+            if ways:
+                _far, at, name = ways[0]
+                tried.add(at)
+                self.game.say(f"no known way to @{x},{y}: trying the {name} @{at[0]},{at[1]}")
+                if not ("locked" not in name and "door" in name and self.game.do(f"goto @{at[0]},{at[1]}")["ok"]):
+                    self.pry(at)
+            elif ring:
+                at = min(ring, key=lambda a: max(abs(a[0] - cx), abs(a[1] - cy)))
+                ring.remove(at)
+                self.game.do(f"goto @{at[0]},{at[1]} 3")
+            else:
+                break
+        return False
+
+    @skill("pry TILE")
+    def pry_skill(self, tile):
+        """Lever a locked door or a window open."""
+        self.pry(tuple(int(n) for n in tile.lstrip("@").split(",")))

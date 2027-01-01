@@ -1,0 +1,520 @@
+"""Doors, walls and furniture of the place he lives in, and of those he enters."""
+import heapq
+import itertools
+import json
+import re
+
+from .part import Part, Stop
+from .skills import skill
+
+
+class House(Part):
+    """Doors, walls and furniture of the place he lives in, and of those he enters."""
+
+    BLOCKED = "#\"+ TFV$"  # walls, windows, shut doors, never seen, trees, furniture and vehicles nobody walks over
+    HEAVY = r"speaker cabinet|glass front cabinet|refrigerator|dresser|wardrobe|bookcase|locker|washing machine|clothes dryer|\bdryer|display rack|utility shelf"
+    SHUT_OUT = r"amalgamation|wasp|dermatik|\bbee\b"
+
+    def start(self):
+        self.gaps = set()  # frames without a door that nothing could be dragged into
+        self.sheltering = False
+
+    def way_out(self, s, foes, run=False):
+        """Tiles to walk to where the enemies get last, best first, as (steps gained, x, y);
+        toward home if it is the same."""
+        px, py, _z = s["pos"]
+        rx, ry = s["map_radius"]
+        home = json.loads(self.notes.base_file.read_text())[:2] if self.notes.base_file.exists() else (px, py)
+
+        def far(ax, ay, bx, by):
+            return max(abs(ax - bx), abs(ay - by))
+        places = []
+        for row, line in enumerate(s["map"]):
+            for col, ch in enumerate(line):
+                x, y = col - rx, row - ry
+                if ch not in ".`'" or not 6 <= far(x, y, 0, 0) <= 25:
+                    continue
+                lead = self.foes.ahead_of(foes, x, y, 2 if run else 1)
+                if lead > 0:
+                    places.append((lead - .1 * far(px + x, py + y, *home), lead, px + x, py + y))
+        places.sort(reverse=True)
+        return [p[1:] for p in places[::max(1, len(places) // 40)][:5]]
+
+    def spread(self, s, starts, wall=None):
+        """Steps from the nearest of @p starts to every tile on the map around us that can be walked to."""
+        rx, ry = s["map_radius"]
+        steps = dict.fromkeys(starts, 0)
+        todo = list(steps)
+        for x, y in todo:
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    n = x + dx, y + dy
+                    if n in steps or n == wall or abs(n[0]) > rx or abs(n[1]) > ry or \
+                            s["map"][n[1] + ry][n[0] + rx] in self.BLOCKED:
+                        continue
+                    steps[n] = steps[x, y] + 1
+                    todo.append(n)
+        return steps
+
+    @staticmethod
+    def sides(steps, x, y):
+        """On how many sides of that tile they arrive; those with a long way round come too late to count."""
+        near = [steps[x + dx, y + dy] for dx in (-1, 0, 1) for dy in (-1, 0, 1)
+                if (dx or dy) and (x + dx, y + dy) in steps]
+        return sum(n <= min(near) + 12 for n in near)
+
+    def narrow(self, s, foes):
+        """(on how many sides they can stand next to us here, the nearest tile where that is one, or None)"""
+        rx, ry = s["map_radius"]
+        starts = [(max(-rx, min(rx, c["dx"])), max(-ry, min(ry, c["dy"]))) for c in foes[:12]]
+        here = self.sides(self.spread(s, starts, (0, 0)), 0, 0)
+        if here <= 1:
+            return here, None
+        theirs, best = self.spread(s, starts), None
+        for (x, y), n in self.spread(s, [(0, 0)]).items():
+            if not 0 < n <= 14 or best and n >= best[0] or (x, y) in starts or \
+                    s["map"][y + ry][x + rx] not in ".`',!$" or theirs.get((x, y), 99) <= n + 1:
+                continue
+            if self.sides(theirs, x, y) <= 4 and self.sides(self.spread(s, starts, (x, y)), x, y) == 1:
+                best = n, x, y
+        return here, best and (best[0], s["pos"][0] + best[1], s["pos"][1] + best[2])
+
+    @skill("den")
+    def den(self):
+        """Make this tile the place to rest and sleep: a small room without windows is best."""
+        self.notes.den_file.write_text(json.dumps(self.game.do("state")["pos"]))
+        self.game.say("rests and sleeps here from now on")
+
+    def to_den(self):
+        """Go to the den if it is near, or else home, and shut the doors."""
+        self.walking.to_floor(self.notes.den_tile() or self.notes.base_tile())
+        s = self.game.state()
+        if self.foes.stalked(s):  # the round of the other doors would lead to what waits out there
+            den = self.notes.den_tile()
+            if not self.in_den(s) and den and den[2] == s["pos"][2] and max(abs(den[i] - s["pos"][i]) for i in (0, 1)) <= 30:
+                self.walking.steps_to(s, den, 60)
+                s = self.game.state()
+            if self.in_den(s):
+                self.secure(2)
+                return
+        den = json.loads(self.notes.den_file.read_text()) if self.notes.den_file.exists() else self.notes.base_tile()
+        if den and den[2] == s["pos"][2] and 0 < max(abs(den[0] - s["pos"][0]), abs(den[1] - s["pos"][1])) <= 60:
+            self.walking.steps_to(s, den, 200)
+        self.lock_up()
+        self.secure(3 if self.notes.den_file.exists() else 12)
+        if den and self.game.do("state")["pos"] != den:
+            self.walking.steps_to(self.game.state(), den, 20)
+            if self.in_den(self.game.state()):  # its own door, behind him
+                self.secure(3)
+
+    @skill("door TILE")
+    def door(self, at):
+        """Remember that tile as a door of the house to the outside, to be found shut whenever he is in."""
+        x, y = at.lstrip("@").split(",")
+        doors = self.notes.trips.setdefault("doors", [])
+        if [int(x), int(y)] not in doors:
+            doors.append([int(x), int(y)])
+            self.notes.trips_file.write_text(json.dumps(self.notes.trips))
+
+    @skill("lock_up")
+    def lock_up(self):
+        """Shut the doors to the outside, from within. What lies in the doorway is dragged off it first."""
+        for x, y in self.notes.trips.get("doors", []):
+            s = self.game.state()
+            px, py = s["pos"][:2]
+            rx, ry = s["map_radius"]
+            if max(abs(x - px), abs(y - py)) > min(rx, ry) or self.foes.hostiles(s, 10):
+                continue
+            if s["map"][y - py + ry][x - px + rx] in "+F":  # shut, or something heavy stands in it
+                continue
+            why = self.shut(x, y, "open")
+            if why == "still open" and self.walking.clear_tile(x, y, (px, py)):
+                why = self.shut(x, y, "open")
+            s = self.game.state()  # an empty frame has nothing open in it, and lets everything in
+            px, py = s["pos"][:2]
+            there = [f["name"] for f in self.game.ask("look 2").get("features", []) if (px + f["dx"], py + f["dy"]) == (x, y)]
+            if not why and abs(x - px) <= rx and abs(y - py) <= ry and s["map"][y - py + ry][x - px + rx] not in "+F" and \
+                    not any("closed" in n for n in there):  # blood and slime on the map hide the door under them
+                why = "no door left in the frame" + self.block(x, y)
+                (self.gaps.add if "nothing to block" in why else self.gaps.discard)((x, y))
+            else:
+                self.gaps.discard((x, y))
+            self.game.say(f"door to the outside @{x},{y}: {why or 'shut'}")
+        if far := self.breach():
+            if far != self.notes.trips.get("breach"):
+                self.game.say(f"the house stands open: one can walk from here to @{far[0]},{far[1]} without a door")
+            self.notes.trips["breach"] = far
+        else:
+            self.notes.trips.pop("breach", None)
+
+    def breach(self):
+        """Where one gets outside from the base through a hole in the walls, all doors being shut; or None."""
+        s, home = self.game.state(), self.notes.base_tile()
+        px, py = s["pos"][:2]
+        rx, ry = s["map_radius"]
+        if not home or home[2] != s["pos"][2] or max(abs(home[0] - px), abs(home[1] - py)) > 6:
+            return None
+        inside = self.spread(s, [(0, 0)])
+        for x, y in inside:
+            if max(abs(x), abs(y)) >= min(18, rx, ry) and s["map"][y + ry][x + rx] != " ":
+                return [px + x, py + y]
+        for f in self.game.ask("look 14 window").get("features", []):  # on the map one without glass looks like any other
+            if re.search("empty window|window frame|broken", f["name"]) and \
+                    any((f["dx"] + a, f["dy"] + b) in inside for a in (-1, 0, 1) for b in (-1, 0, 1)):
+                return [px + f["dx"], py + f["dy"]]
+        return None
+
+    def block(self, x, y):
+        """Drag the nearest thing that nobody climbs over into that gap; answers how it went."""
+        s = self.game.state()
+        px, py = s["pos"][:2]
+        some = [f for f in self.game.do("look 12")["features"] if re.search(self.HEAVY, f["name"], re.I)
+                and [px + f["dx"], py + f["dy"]] not in self.notes.trips.get("doors", [])]  # that one fills a gap already
+        if some:  # nothing is dragged onto a heap
+            self.walking.clear_tile(x, y, (px, py))
+        for f in sorted(some, key=lambda f: ("cabinet" not in f["name"], abs(px + f["dx"] - x) + abs(py + f["dy"] - y)))[:4]:
+            try:
+                self.push(f"@{px + f['dx']},{py + f['dy']}", f"@{x},{y}")
+                return f", blocked with the {f['name']}"
+            except Stop as e:
+                self.game.say(f"could not block it with the {f['name']}: {str(e)[:160]}")
+        return " and nothing to block it with"
+
+    def shut_out(self, post):
+        """In and the door shut: these are too quick and hard to hit, but no door gives way to them."""
+        for _ in range(20):
+            s = self.game.state()
+            if s["pos"] == post or not self.walking.steps_to(s, post, 15):
+                break
+            if self.foes.hostiles(s, 1):
+                self.combat.fight(2)
+        self.secure(6)
+        self.game.say("shut the door on them")
+
+    def shelter(self, s):
+        """The nearest door with room behind it, as (steps, door, the tile behind), or None."""
+        rx, ry = s["map_radius"]
+        steps, best = self.spread(s, [(0, 0)]), None
+        px, py = s["pos"][:2]
+        doors = self.game.ask("look 9 door").get("features", [])
+        if (den := self.notes.den_tile()) and den[2] == s["pos"][2]:  # a room of its own, without windows
+            at = den[0] - px, den[1] - py
+            frame = [f for f in doors if re.search(r"\bdoor", f["name"]) and max(abs(f["dx"] - at[0]), abs(f["dy"] - at[1])) <= 2]
+            if not frame:  # round a corner or in the dark the door is not seen, but the map remembers it
+                frame = [{"dx": at[0] + x, "dy": at[1] + y, "name": "open"} for x in range(-2, 3) for y in range(-2, 3)
+                         if abs(at[0] + x) <= rx and abs(at[1] + y) <= ry and s["map"][at[1] + y + ry][at[0] + x + rx] in "+'"]
+            if 0 < steps.get(at, 99) <= 12 and len(frame) == 1 and \
+                    all(max(abs(c["dx"] - at[0]), abs(c["dy"] - at[1])) > 1 for c in s["creatures"]):
+                return steps[at], (px + frame[0]["dx"], py + frame[0]["dy"], frame[0]["name"]), tuple(den[:2])
+        for f in doors:
+            x, y = f["dx"], f["dy"]
+            if not re.search(r"\bdoor", f["name"], re.I) or re.search("lock|garage|glass|broken|frame", f["name"], re.I):
+                continue
+            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                front, behind = (x + dx, y + dy), (x - dx, y - dy)
+                n = steps.get(front, 99)
+                if n <= 7 and (not best or n + 2 < best[0]) and max(map(abs, behind)) <= min(rx, ry) and \
+                        s["map"][behind[1] + ry][behind[0] + rx] in ".`',!$ ":
+                    best = n + 2, (px + x, py + y, f["name"]), (px + behind[0], py + behind[1])
+        return best
+
+    def open_door(self, s, foes):
+        """An open door next to us that has all of @p foes on its other side, or None."""
+        px, py = s["pos"][:2]
+        for f in self.game.ask("look 1 open").get("features", []):
+            x, y = f["dx"], f["dy"]
+            if re.search(r"\bdoor", f["name"]) and abs(x) + abs(y) == 1 and \
+                    all((c["dx"], c["dy"]) != (x, y) and c["dx"] * x + c["dy"] * y > 1 for c in foes):
+                return px + x, py + y, f["name"]
+        return None
+
+    def go_in(self, door, behind):
+        """Through that door, and shut it at once. Not tried again soon if it fails: what came in with us has to be fought."""
+        before, self.combat.sheltered = self.combat.sheltered, self.sky.hours(self.game.state())
+        if not self.walking.steps_to(self.game.state(), behind, 12):
+            return False
+        s = self.game.state()
+        if s["pos"][:2] == list(behind) and not any((s["pos"][0] + c["dx"], s["pos"][1] + c["dy"]) == door[:2]
+                                                    for c in self.foes.hostiles(s, 2)):
+            if not self.shut(*door):
+                self.combat.sheltered = before
+                return True
+        return False
+
+    def pressed(self, foes):
+        """Only quick ones are close: they bite at every step of a retreat, so stand and strike them first."""
+        close = [c for c in foes if c["dist"] <= 8]
+        return any(self.foes.pace(c) >= 1.25 for c in close) and all(self.foes.pace(c) >= 1.25 for c in close)
+
+    def leave(self, s, places, run=False):
+        """Six steps toward the first of @p places that can be reached."""
+        if run:
+            self.game.do("act toggle_run")
+        try:
+            for _lead, x, y in places:
+                r = self.game.do(f"goto @{x},{y} 0 6")
+                if r["ok"] and r["pos"] != s["pos"]:
+                    return True
+            return False
+        finally:
+            if run and self.game.ask("state")["move_mode"] == "run":
+                self.game.ask("act toggle_run")
+
+    def storm_at_work(self):
+        """Whether to drop the work under the open sky because a portal storm came up; asked once for each storm."""
+        if self.sheltering or not self.fire.fire_side:
+            return self.sheltering and bool(self.fire.fire_side)
+        s = self.game.ask("state")
+        now = self.sky.hours(s)
+        if not s.get("outside") or "portal storm" not in str(s.get("weather")).lower() or 0 <= now - self.notes.trips.get("storm_asked", -99) < 1:
+            return False
+        self.notes.trips["storm_asked"] = now
+        self.sheltering = self.mind.judge(
+            "storm", f"{s['time']}, {s['weather']}. {self.foes.describe(s, self.foes.hostiles(s, 60))} The survivor works at a fire outside the door of the home. A portal storm "
+            "passes in an hour or less. While it lasts things out of other worlds appear around whoever is in the open; some daze, some kill. "
+            "Nothing appears beside somebody under a roof, least of all in a cellar. Work left half done keeps, and can be finished later.",
+            "Go on working out there, or leave everything and go in?",
+            {"in": "leave it all and go inside until it is over", "stay": "go on working"}, "in") == "in"
+        return self.sheltering
+
+    @skill("push TILE TILE")
+    def push(self, start, end, *full):
+        """Drag the furniture on @x,y to another tile, by a way found on the map: to block a gap, or clear one."""
+        spot, goal = (tuple(int(n) for n in t.lstrip("@").split(",")) for t in (start, end))
+        self.game.do(f"goto {start} 1")
+        s = self.game.state()
+        (px, py, _z), (rx, ry) = s["pos"], s["map_radius"]
+
+        # the map shows ourselves where we stand, not the stool below us
+        under = any(not f["dx"] and not f["dy"] for f in self.game.do("look 1")["features"])
+
+        def free(x, y, on=".`',"):
+            if (x, y) in full:
+                return False
+            x, y = x - px, y - py
+            if not x and not y:
+                return "@" in on or not under
+            if (x + px, y + py) == spot:
+                return True
+            return abs(x) <= rx and abs(y) <= ry and s["map"][y + ry][x + rx] in on
+
+        litter = {(px + i["dx"], py + i["dy"]) for i in self.game.do("look 20")["items"]
+                  if not any("corpse" in n for n in i["names"])}
+        litter |= {(px + x, py + y) for x in range(-rx, rx + 1) for y in range(-ry, ry + 1)
+                   if s["map"][y + ry][x + rx] == "!"}  # round a corner, only the map remembers them
+        litter -= {(px + f["dx"], py + f["dy"]) for f in self.game.do("look 20")["features"] if not re.search(r"\bdoor", f["name"])}
+
+        litter -= set(full)
+
+        def beside(f, us):
+            return f != us and max(abs(f[0] - us[0]), abs(f[1] - us[1])) <= 1
+
+        reach = {(px + x, py + y) for x, y in self.spread(s, [(0, 0)])
+                 if s["map"][y + ry][x + rx] != "^"}  # slime, fire: goto keeps off those
+
+        def places(f):  # to hold it from
+            return [us for us in ((f[0] + x, f[1] + y) for x, y in self.combat.STEPS)
+                    if us in reach and us != spot]
+        ways, count = {}, itertools.count()
+        todo = [(0, next(count), spot, us, None) for us in places(spot)]
+        while True:  # the shortest way over (where it stands, where we stand)
+            if not todo:
+                raise Stop(f"no way to drag it from {start} to {end}")
+            cost, _n, f, us, before = heapq.heappop(todo)
+            if (f, us) in ways:
+                continue
+            ways[f, us] = before
+            if f == goal:
+                break
+            for d in ((0, -1), (1, 0), (0, 1), (-1, 0)):
+                to = f[0] + d[0], f[1] + d[1]
+                if to not in (goal, spot) and not free(*to) and to not in litter:
+                    continue
+                # it is pushed or pulled along with us, or shoved sideways while we stand still
+                along = d in ((f[0] - us[0], f[1] - us[1]), (us[0] - f[0], us[1] - f[1]))
+                then = (us[0] + d[0], us[1] + d[1]) if along else us
+                if beside(to, then) and (then == f or then in reach):
+                    heapq.heappush(todo, (cost + 1 + 8 * (to in litter), next(count), to, then, (f, us)))
+            for side in places(f):
+                heapq.heappush(todo, (cost + 4, next(count), f, side, (f, us)))
+        path = [(f, us)]
+        while ways[path[-1]]:
+            path.append(ways[path[-1]])
+        path.reverse()
+        holding = False
+
+        def standing(at):
+            look = self.game.do("look 3")
+            return any((look["center"][0] + n["dx"], look["center"][1] + n["dy"]) == at and n["name"] == what
+                       for n in look["features"])
+
+        look = self.game.do("look 20")
+        what = next((n["name"] for n in look["features"]
+                     if (look["center"][0] + n["dx"], look["center"][1] + n["dy"]) == spot), None)
+        if not what:
+            raise Stop(f"no furniture in sight at {start}")
+        for tile in dict.fromkeys(f for f, _us in path if f in litter):  # it does not go over loose things
+            self.game.do(f"goto @{tile[0]},{tile[1]} 1")
+            for _ in range(20):
+                if not self.days.activity(f"take @{tile[0]},{tile[1]} all"):
+                    break
+            at = self.game.state()["pos"]
+            if any((at[0] + i["dx"], at[1] + i["dy"]) == tile for i in self.game.do("look 2")["items"]):  # no room in the bags
+                way = {f for f, _us in path}
+                aside = min((t for t in reach - way - litter), default=None,
+                            key=lambda t: abs(t[0] - tile[0]) + abs(t[1] - tile[1]))
+                if aside:
+                    self.walking.clear_tile(*tile, aside)
+        for (f, us), after in zip(path, path[1:] + [None]):
+            if after and after[0] != f:
+                if not holding:
+                    self.game.do(f"goto @{us[0]},{us[1]}")
+                    self.game.ask("act grab")
+                    self.game.do(f"act {self.combat.STEPS[f[0] - us[0], f[1] - us[1]]}")
+                    holding = True
+                first = len(self.game.messages)
+                for _ in range(10):  # heavy things take a few tries
+                    if standing(after[0]):
+                        break
+                    if self.foes.hostiles(self.game.state(), 5):
+                        self.game.ask("act grab")
+                        self.combat.fight(8)
+                        return self.push(f"@{f[0]},{f[1]}", end)
+                    self.days.activity(f"act {self.combat.STEPS[after[0][0] - f[0], after[0][1] - f[1]]}")
+                    if re.search("collides|in the way", " ".join(self.game.messages[-1:])):
+                        self.game.ask("act grab")  # something we did not see from afar: another way then
+                        if after[0] == goal or len(full) > 12:
+                            raise Stop(f"it stands at @{f[0]},{f[1]} now, and @{after[0][0]},{after[0][1]} is not free")
+                        return self.push(f"@{f[0]},{f[1]}", end, *full, after[0])
+                else:
+                    self.game.ask("act grab")
+                    raise Stop(f"it stands at @{f[0]},{f[1]} now, on the way to @{after[0][0]},{after[0][1]}: "
+                               + " ".join(dict.fromkeys(self.game.messages[first:])))
+            elif holding:
+                self.game.ask("act grab")
+                holding = False
+        self.game.say(f"dragged it to {end}")
+
+    @skill("board [TILES]")
+    def board(self, radius=10):
+        """Board up every window in sight, as long as the planks within reach last."""
+        tried = set()
+        while True:  # the next one may come into view on the way
+            look = self.game.do(f"look {radius} window")
+            cx, cy, _z = look["center"]
+            tile = next((t for t in (f"@{cx + f['dx']},{cy + f['dy']}" for f in look["features"]
+                                     if "boarded" not in f["name"]) if t not in tried), None)
+            if not tile:
+                break
+            tried.add(tile)
+            self.crafts.build(tile, "board up window")
+        if not tried:
+            self.game.say("no open window in sight")
+
+    def about(self, s):
+        """What matters for whether to go out at all."""
+        if self.breach():  # perhaps only a door he came in by
+            self.lock_up()
+        return (f"{self.foes.describe(s, [])} {s['date'].split(', ')[-1]} {s['time']}, "
+                f"{'dark: most enemies see only 3 tiles far' if self.sky.dark(s) else 'daylight: enemies see 40 tiles far in the open'}"
+                f", {s.get('weather')}. "
+                + (f"THE HOUSE STANDS OPEN at @{hole[0]},{hole[1]}: enemies walk in there, and that is to be closed first, with heavy "
+                   "furniture dragged into it. The house" if (hole := self.breach() or next(iter(self.gaps), None))
+                   else "The locked house is safe and")
+                + f" holds {self.kitchen.larder_told('of food')} "
+                f"({self.people.eaten()} are eaten a day) and {self.water.water_left():.0f} L of water. "
+                f"The survivor is {s['hunger'] or 'fed'}, {s['thirst'] or 'not thirsty'}. "
+                f"Bandages in the pocket: {self.body.carried_bandages()}."
+                + (f" Body weight: {s['weight_feeling']}." if s.get("weight_feeling") else ""))
+
+    @skill("home")
+    def home(self):
+        """Just go there."""
+        if not self.notes.base_file.exists():
+            raise Stop("no base yet, set it with `auto base`")
+        self.walking.walk_to(json.loads(self.notes.base_file.read_text()))
+
+    @skill("secure")
+    def secure(self, radius=12):
+        """Shut the open doors and curtains around, so that nothing walks or looks in."""
+        shut, failed = set(), set()
+        for _ in range(4):  # walking to one door can open another
+            look = self.game.do(f"look {radius} open")
+            cx, cy, _z = look["center"]
+            todo = [(cx + f["dx"], cy + f["dy"], f["name"]) for f in look.get("features", [])
+                    if re.search("open.*(door|curtain|window)|(door|curtain|window).*open",
+                                 f["name"], re.I)]
+            todo = [t for t in todo if t not in failed]
+            if not todo:
+                break
+            for x, y, name in todo:
+                why = self.shut(x, y, name)
+                if why:
+                    failed.add((x, y, name))
+                    self.game.say(f"could not shut: {name} @{x},{y}: {why}")
+                elif (x, y) not in shut:
+                    shut.add((x, y))
+                    self.game.say(f"shut: {name} @{x},{y}")
+        else:
+            self.game.say("some doors may still be open")
+
+    def shut(self, x, y, name):
+        """Shut the thing at that tile; answers why not, or nothing if it is shut."""
+        r = self.game.ask(f"goto @{x},{y} 1")
+        pos = r.get("pos") or self.game.state()["pos"]
+        if tuple(pos[:2]) == (x, y):  # in the doorway itself: one step on, to the side where he lives
+            s = self.game.state()
+            inside = next((t for t in (self.notes.den_tile(), self.notes.base_tile()) if t and t[2] == pos[2] and t[:2] != [x, y] and
+                           max(abs(t[0] - x), abs(t[1] - y)) <= 30), None)
+            if not inside or not self.walking.steps_to(s, inside, 1):
+                return "no place to step aside"
+            pos = self.game.state()["pos"]
+        dx, dy = x - pos[0], y - pos[1]
+        if (dx, dy) not in self.combat.STEPS:
+            return r.get("error", "stopped on the way")
+        r = self.game.ask("act close")
+        if "where?" in self.game.question(r):  # more than one thing to shut here
+            r = self.game.ask("act " + self.combat.STEPS[dx, dy])
+        if r.get("category", "DEFAULTMODE") != "DEFAULTMODE":
+            self.game.ask("act QUIT")
+        look = self.game.do("look 2")
+        lx, ly, _z = look["center"]
+        if any((lx + f["dx"], ly + f["dy"]) == (x, y) and name in f["name"] for f in look["features"]):
+            return "still open"
+        return ""
+
+    def in_den(self, s):
+        den = self.notes.den_tile()
+        return bool(den) and den[2] == s["pos"][2] and max(abs(den[i] - s["pos"][i]) for i in (0, 1)) <= 1
+
+    def bright_spot(self):
+        """Walk to where there is light enough to work at home by day: a room without a window is black even at noon."""
+        s, home = self.game.state(), self.notes.base_tile()
+        if s.get("light") != "very dark":
+            return True
+        if not home or self.walking.away(s) or self.sky.dark(s):
+            return False
+        if s["pos"][2] < 0:  # no window in a cellar: up the stairs, the day is there
+            try:
+                self.walking.climb(s, s["pos"][2] + 1)
+            except Stop:
+                return False
+            s = self.game.state()
+            if s["pos"][2] < 0 or self.foes.hostiles(s, 20):
+                self.walking.to_floor(home)
+                return False
+            if s.get("light") != "very dark" and not s["outside"]:
+                return True
+        x, y = s["pos"][:2]
+        spots = [tuple(self.notes.trips["bright"])] if "bright" in self.notes.trips else []
+        for (dx, dy), _far in sorted(self.spread(s, [(0, 0)]).items(), key=lambda a: a[1]):
+            at = x + dx, y + dy
+            if max(abs(at[0] - home[0]), abs(at[1] - home[1])) <= 12 and all(max(abs(at[0] - a), abs(at[1] - b)) > 3 for a, b in spots):
+                spots.append(at)
+        for at in spots[:8]:
+            if self.days.undisturbed(f"goto @{at[0]},{at[1]}", 2):
+                s = self.game.state()
+                if s.get("light") != "very dark" and not s["outside"]:
+                    self.notes.trips["bright"] = s["pos"][:2]
+                    return True
+        return False

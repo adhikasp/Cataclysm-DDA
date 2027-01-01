@@ -1,0 +1,338 @@
+"""Fire: wood, lighting, feeding, and keeping it from the house."""
+import re
+
+from .part import Died, Part, Stop
+
+
+class Fire(Part):
+    """Fire: wood, lighting, feeding, and keeping it from the house."""
+
+    HEARTH = "oven", "fireplace", "wood stove", "brazier", "fire ring"
+    BILLETS = ("splintered wood", "small wood block", "straight stick")  # a fire burns all that lies in it, so these are counted out
+    FUEL = re.compile(r"(?:\|. |\\. |\|\\ )?(?:(\d+) x )?(splintered wood|small wood block|straight stick|plank)\b")
+    PLANKS = 12  # as many are dragged at once
+
+    def start(self):
+        self.fire_side = None  # while he cooks at a fire away from the store, that tile stands for it
+        self.dousing = False
+        self.fire_asked = -99
+
+    def wood_on(self, tile):
+        look = self.game.ask("look 1")
+        at = [int(n) - c for n, c in zip(tile[1:].split(","), look["center"])]
+        text = "; ".join(n for i in look["items"] if [i["dx"], i["dy"]] == at for n in i["names"] if "burnt" not in n)
+        return sum(int(m[1] or 1) * {"plank": 3, "wooden panel": 9}.get(m[2], 1)
+                   for m in re.finditer(r"(?:(\d+) x )?(splintered wood|small wood block|plank|wooden panel|stick)", text))
+
+    def feed(self, tile, wood):
+        """Carry wood to the hearth until that much lies there, a plank counts for three."""
+        weapon = self.game.state()["wielding"]
+        try:
+            return self.feed_on(tile, wood)
+        finally:
+            if weapon != "nothing" and self.guns.plain(self.game.state()["wielding"]) != self.guns.plain(weapon):
+                self.gear.recover(self.guns.plain(weapon))  # a plank takes both hands
+                self.notes.at_base()
+
+    def lay(self, tile, wood, kind):
+        """Put that kind of wood on the hearth up to the amount, and the rest at his feet for the next fire."""
+        if kind not in self.BILLETS:
+            self.game.ask(f"drop {tile} {kind}")
+            self.days.activity("state")
+            return
+        self.game.ask(f"drop {tile} {max(1, wood - self.wood_on(tile))} {kind}")
+        self.days.activity("state")
+        if self.game.ask(f"inv {kind}").get("inventory"):
+            self.game.ask(f"drop {kind}")
+            self.days.activity("state")
+        self.notes.note_items(self.game.do("look 2"))
+
+    def feed_on(self, tile, wood):
+        failed = set()
+        self.gear.lamp_check()
+        for kind in self.BILLETS:  # what he carries comes first
+            if self.wood_on(tile) < wood and self.game.ask(f"inv {kind}").get("inventory"):
+                self.lay(tile, wood, kind)
+        while (have := self.wood_on(tile)) < wood:
+            self.notes.note_items(self.game.do("look 25"))
+            cx, cy, cz = self.game.state()["pos"]
+            todo = []
+            for at, names in self.notes.seen.items():  # in the other rooms too
+                x, y, z = (int(n) for n in at.split(","))
+                away = max(abs(x - cx), abs(y - cy))
+                if z == cz and away <= 25 and f"@{x},{y}" != tile and (x, y) not in failed:
+                    todo += [(away, x, y, kind) for kind in self.BILLETS + ("plank", "wooden panel")
+                             if any(re.match(rf"(\W*\s)?(\d+ x )?{kind}", n) for n in names)]
+            todo.sort()
+            if not todo:
+                return False
+            _d, x, y, kind = todo[0]
+            self.days.undisturbed(f"goto @{x},{y} 1")
+            self.notes.seen.pop(f"{x},{y},{cz}", None)
+            self.notes.note_items(self.game.do("look 2"))
+            if kind not in str(self.notes.seen.get(f"{x},{y},{cz}")):  # the note was old; what lies in reach may be the burnt rest
+                continue
+            r = {"ok": False}
+            if kind in self.BILLETS:
+                r = self.game.ask(f"take @{x},{y} {kind}")
+                self.days.activity("state")
+            if not r["ok"]:  # too long for any bag
+                held = self.game.state()
+                if held["wielding"] != "nothing":
+                    self.gear.dropped[self.guns.plain(held["wielding"])] = held["pos"]
+                r = self.game.ask(f"wield @{x},{y} {kind}")
+                if not r["ok"]:
+                    r = self.game.ask(f"wield {kind}")
+                if "Stop wielding" in str(r.get("menu")):
+                    r = self.game.ask("pick Drop item")
+            self.notes.at_base()
+            self.lay(tile, wood, kind)
+            if self.wood_on(tile) <= have:
+                failed.add((x, y))
+                self.game.close()
+        return True
+
+    def burning(self):
+        """Whether the game counts a fire near enough to cook on."""
+        r = self.game.ask("recipes cooked meat")
+        return "nearby fire" not in str(r.get("cannot_make", {}).get("cooked meat", ""))
+
+    def firewood(self):
+        """Break up the nearest wooden furniture known in the house; false if there is none or it holds."""
+        self.gear.lamp_check()
+        for _ in range(9):
+            look = self.game.do("look 15")
+            self.notes.note_items(look)
+            x, y, _z = look["center"]
+            near = sorted((max(abs(a - x), abs(b - y)), a - x, b - y)
+                          for a, b in (map(int, k.split(",")) for k in self.notes.trips.get("wooden", {}))
+                          if (a, b) not in self.combat.holds)
+            if not near:
+                if self.walking.walk_rooms():
+                    continue
+                return False
+            _d, dx, dy = near[0]
+            if any((f["dx"], f["dy"]) == (dx, dy) for f in look["features"]):
+                break
+            self.days.undisturbed(f"goto @{x + dx},{y + dy} 1")  # in another room
+            if self.game.state()["pos"][:2] == [x, y]:
+                self.notes.trips["wooden"].pop(f"{x + dx},{y + dy}", None)
+        else:
+            return False
+        self.crafts.smash(f"@{x + dx},{y + dy}")
+        self.notes.note_items(self.game.do("look 8"))
+        look = self.game.do("look 15")
+        gone = not any((look["center"][0] + f["dx"], look["center"][1] + f["dy"]) == (x + dx, y + dy) for f in look["features"])
+        if not gone:
+            self.combat.holds.add((x + dx, y + dy))
+        self.notes.at_base()
+        return gone or any((a, b) not in self.combat.holds for a, b in (map(int, k.split(",")) for k in self.notes.trips["wooden"]))
+
+    def light(self, tile, wood=4):
+        """A fire on the hearth with that much wood."""
+        while not self.feed(tile, wood) and not self.wood_on(tile):
+            if not self.firewood():
+                raise Stop("no wood in the house")
+        for _ in range(4):
+            hx, hy = (int(n) for n in tile[1:].split(","))
+            x, y, _z = self.game.state()["pos"]
+            if (hx - x, hy - y) not in self.combat.STEPS:  # called away meanwhile; never strike a light anywhere else
+                self.notes.at_base()
+                x, y, _z = self.game.state()["pos"]
+                if (hx - x, hy - y) not in self.combat.STEPS:
+                    raise Stop("not beside the hearth, so no fire is lit")
+            if self.burning():
+                return
+            r = self.game.ask("use lighter")
+            if "Light where" in self.game.question(r):
+                self.game.ask("act " + self.combat.STEPS[hx - x, hy - y])
+            self.days.activity("state")
+        raise Stop("the fire does not catch")
+
+    def cool_off(self):
+        """Heat takes a third of the speed: away from the hearth, and out of the thick clothes, until it is over."""
+        s = self.game.state()
+        hot = lambda s: re.search("hot|scorch|blaz", s.get("warmth") or "", re.I)
+        if not hot(s) or self.walking.away(s) or self.foes.hostiles(s, 20) or self.sky.hours(s) - self.notes.trips.get("cooled", -99) < 1:
+            return
+        self.notes.trips["cooled"] = self.sky.hours(s)
+        self.house.to_den()
+        before, here = s["speed"], self.game.state()["pos"]
+        with self.gear.coat_off(self.gear.THICK, f"@{here[0]},{here[1]}"):
+            for _ in range(12):
+                self.game.do("act pause 300")
+                s = self.game.state()
+                if not hot(s) or self.foes.hostiles(s, 15):
+                    break
+        self.game.say(f"cooled off: speed {before} -> {self.game.state()['speed']}, {s.get('warmth') or 'comfortable'}")
+
+    def fire_watch(self, look):
+        """Flames in the house outside the hearth: what to do about them is for whoever watches to say."""
+        home = self.notes.base_tile()
+        if not home or "center" not in look or look["center"][2] != home[2]:
+            return
+        cx, cy, _z = look["center"]
+        at = lambda f: (cx + f["dx"], cy + f["dy"])
+        hearths = {at(f) for f in look.get("features", []) if any(w in f["name"] for w in self.HEARTH)}
+        fires = sorted({at(f) for f in look.get("features", []) if re.search(r"DANGER: (small |raging )?fire$", f["name"])
+                        and max(abs(at(f)[0] - home[0]), abs(at(f)[1] - home[1])) <= 14} - hearths)
+        now = self.sky.hours(self.game.state())
+        if not fires or 0 <= now - self.fire_asked < .05:
+            return
+        self.fire_asked = now
+        if self.mind.handback("fire at home", f"{len(fires)} tiles burn in or beside the house, outside the hearth: {fires[:8]}",
+                         {"put_out": "fetch the extinguisher and spray, the nearest flame first",
+                          "leave": "carry on, it is no danger"}, self.foes.describe(self.game.state(), []), "put_out")[0] == "put_out":
+            self.douse(hearths)
+
+    def douse(self, hearths):
+        """Spray what burns near by, from the next tile; stops when hurt, when it is out, or when the spray is."""
+        weight = {"DANGER: small fire": 1, "DANGER: fire": 2, "DANGER: raging fire": 3}
+        self.dousing = True
+        try:
+            x, y, _z = self.game.state()["pos"]
+            if "small fire extinguisher" not in str(self.game.ask("inv extinguisher").get("inventory")):
+                self.notes.at_base()
+                self.game.ask("take small fire extinguisher")
+                self.days.activity("state")
+                self.game.ask(f"goto @{x},{y}")
+            for _ in range(20):
+                look = self.game.ask("look 9")
+                cx, cy, _z = look["center"]
+                fires = {(f["dx"], f["dy"]): weight[f["name"]] for f in look["features"] if f["name"] in weight
+                         and (cx + f["dx"], cy + f["dy"]) not in hearths}
+                if not fires:
+                    self.game.say("the fire is out")
+                    return True
+                if self.body.worst_hp(self.game.state()) < 3:
+                    break
+                if near := [k for k in fires if k in self.combat.STEPS]:
+                    r = self.game.ask("use small fire extinguisher")
+                    if r.get("category") != "DIRECTION":
+                        break
+                    self.game.ask("act " + self.combat.STEPS[max(near, key=fires.get)])
+                    continue
+                for dx, dy in sorted(fires, key=lambda k: max(map(abs, k))):
+                    self.game.ask(f"goto {dx} {dy} 1")
+                    if self.game.state()["pos"][:2] != [cx, cy]:
+                        break
+                else:
+                    break
+            self.game.say("the fire still burns")
+            return False
+        finally:
+            self.dousing = False
+
+    def next_wood(self, walked, most=12):
+        """The forest tile next to here that he has not been on, for walking on through a wood; None at its end."""
+        x, y = (p // 24 for p in self.game.state()["pos"][:2])
+        rows = self.game.do("overmap 2")["overmap"]
+        mid = len(rows) // 2
+        woods = [[x + cx - mid, y + cy - mid] for cy, row in enumerate(rows) for cx, c in enumerate(row) if c == "F"]
+        now = self.sky.hours(self.game.state())
+        woods = [w for w in woods if w not in walked and not self.places.avoided(*w) and not self.wilds.bare(*w, now) and
+                 max(abs(w[0] - walked[0][0]), abs(w[1] - walked[0][1])) <= self.wilds.LEASH]  # not ever further into the wild
+        return min(woods, key=lambda w: abs(w[0] - x) + abs(w[1] - y), default=None) if len(walked) < most else None
+
+    def fuel(self, near, far=0):
+        """Known wood on this floor between so many tiles from the store, as {(x, y): {kind: how many}}."""
+        hx, hy, hz = self.notes.base_tile()
+        out = {}
+        for at, names in self.notes.seen.items():
+            x, y, z = map(int, at.split(","))
+            if z == hz and far <= max(abs(x - hx), abs(y - hy)) <= near:
+                for n in names:
+                    if (m := self.FUEL.match(n)) and "burnt" not in n:
+                        lot = out.setdefault((x, y), {})
+                        lot[m[2]] = lot.get(m[2], 0) + int(m[1] or 1)
+        return out
+
+    def fuel_count(self, lots):
+        """How much that is to burn, a plank counts for three; a meal takes about five, an evening of cooking ten to twenty."""
+        return sum(n * (3 if kind == "plank" else 1) for lot in lots.values() for kind, n in lot.items())
+
+    def wood_rounds(self):
+        """Where wood was seen lying, when little is left at home, as (facts, what to call)."""
+        here = self.fuel_count(self.fuel(14))
+        lots = {at: lot for at, lot in self.fuel(110, 15).items() if not self.places.avoided(at[0] // 24, at[1] // 24)}
+        for x, y in self.notes.trips.get("no_haul", []):  # planks that stuck there once, behind a window
+            for at in [a for a in lots if max(abs(a[0] - x), abs(a[1] - y)) <= 2]:
+                lots[at].pop("plank", None)
+        lots = {at: lot for at, lot in lots.items() if lot}
+        if here >= 20 or not lots:
+            return []
+        hx, hy = self.notes.base_tile()[:2]
+        far = lambda a, b: max(abs(a[0] - b[0]), abs(a[1] - b[1]))
+        def brings(group):
+            """One walk brings what fits the bags and a dozen planks, dragged."""
+            return min(40, sum(n for lot in group.values() for kind, n in lot.items() if kind != "plank")) + \
+                3 * min(self.PLANKS, sum(lot.get("plank", 0) for lot in group.values()))
+
+        best = lambda at: brings({a: lot for a, lot in lots.items() if far(a, at) <= 12}) / (40 + far(at, (hx, hy)))
+        out = []
+        while lots and len(out) < 2:
+            mid = max(lots, key=best)
+            group = {a: lot for a, lot in lots.items() if far(a, mid) <= 12}
+            lots = {a: lot for a, lot in lots.items() if a not in group}
+            if brings(group) >= 6 and (facts := self.places.way_facts(mid[0] // 24, mid[1] // 24)):
+                out.append((f"fetch firewood: about {brings(group)} pieces can be brought from {far(mid, (hx, hy))} m away and only {here} are left in the "
+                            f"house (without a fire no cooking and no boiled water), {facts}", lambda group=group: self.gather_wood(group)))
+        return out
+
+    def drag_planks(self, piles, home):
+        """From the farthest pile to the nearest, each added to what already follows, then home; says how many came along."""
+        far = lambda a, b: max(abs(a[0] - b[0]), abs(a[1] - b[1]))
+        z, got, at = self.game.state()["pos"][2], 0, None
+        while piles and got < self.PLANKS:
+            nearer = [p for p in piles if at is None or far(p, home) <= far(at, home) + 2]
+            if not nearer:
+                break
+            goal = max(nearer, key=lambda p: far(p, home)) if at is None else min(nearer, key=lambda p: far(p, at))
+            n = piles.pop(goal)
+            if not self.days.undisturbed(f"goto @{goal[0]},{goal[1]}") or self.game.state()["pos"][:2] != list(goal):
+                continue
+            if self.game.ask("haul plank")["ok"]:
+                got, at = got + n, goal
+            self.notes.seen.pop(f"{goal[0]},{goal[1]},{z}", None)
+        if not got:
+            return 0
+        self.days.undisturbed(f"goto @{home[0]},{home[1]}")
+        x, y = self.game.state()["pos"][:2]
+        self.game.do("haul")
+        self.notes.note_items(self.game.do("look 12"))
+        came = self.fuel(3).get(tuple(home[:2]), {}).get("plank", 0)
+        came = came or far((x, y), home) <= 14
+        if not came:
+            self.notes.trips.setdefault("no_haul", []).append([x, y])
+        self.game.say(f"dragged {got} planks, " + ("they are home" if came else f"they stayed behind near @{x},{y}"))
+        return got
+
+    def gather_wood(self, group):
+        """What fits the bags goes in; planks, which fit in none, are dragged home behind him."""
+        self.notes.keep_save()
+        self.gear.wear_bag()
+        self.errands.chosen, self.gear.full_bags = True, False
+        home = self.notes.base_tile()
+        try:
+            left = {at: lot for at, lot in group.items() if set(lot) - {"plank"}}
+            while left and not self.gear.full_bags and int(re.sub(r"\D", "", str(self.game.state().get("carry", ""))) or 0) < 115:
+                x, y = self.game.state()["pos"][:2]
+                at = min(left, key=lambda a: max(abs(a[0] - x), abs(a[1] - y)))
+                self.walking.go(f"@{at[0]},{at[1]}")
+                self.wilds.gather([(*at, [k for k in left.pop(at) if k != "plank"])])
+                self.notes.note_items(self.game.do("look 12"))
+            stuck = self.notes.trips.get("no_haul", [])
+            planks = {at: n for at, lot in self.fuel(110, 15).items() if at in group and (n := lot.get("plank", 0))
+                      and not any(max(abs(at[0] - x), abs(at[1] - y)) <= 2 for x, y in stuck)}
+            if planks:
+                self.drag_planks(planks, home)
+        except Died:
+            raise
+        except Stop as why:
+            self.game.say(f"cut short: {why}")
+        finally:
+            self.errands.chosen = self.gear.full_bags = False
+        self.house.home()
+        self.gear.stash()
+        self.notes.note_items(self.game.do("look 12"))
+        self.game.say(f"firewood in the house now: {self.fuel_count(self.fuel(14))}")

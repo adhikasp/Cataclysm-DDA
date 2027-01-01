@@ -1,0 +1,179 @@
+"""The game itself: one command in, its answer out, with every question that comes up on the way answered."""
+import json
+import re
+
+from .part import Died, Part, Stop
+
+
+class Game(Part):
+    """The game itself: one command in, its answer out, with every question that comes up on the way answered."""
+
+    def start(self):
+        self.talking = False
+        self.tally_file = self.notes.state_dir / "tally.json"
+        self.live_file = self.notes.state_dir / "live.log"
+        try:
+            self.tally = json.loads(self.tally_file.read_text())
+        except (OSError, ValueError):
+            self.tally = {"looks": 0, "acts": 0}
+        self.log_lines, self.messages = [], []
+        self.noticed = {}
+        self.last = None  # the latest look around
+        self.retries = {}
+
+    def ask(self, line):
+        """One command as it is, and its plain reply. Counts how much the code does on its own, beside the decisions."""
+        self.tally["looks" if re.match("state|look|inv|gear|route|overmap|recipes|find|screen|shot", line) else "acts"] += 1
+        return self.send(line)
+
+    def tidy(self):
+        """Shut a menu that was left open by hand."""
+        if self.ask("state").get("category") in ("UILIST", "INVENTORY", "POPUP_WAIT"):
+            self.close()
+
+    def do(self, line):
+        r = self.ask(line)
+        if "only works on the main map" in r.get("error", "") and r.get("category") in ("POPUP_WAIT", "UILIST"):
+            self.dismiss()  # a notice that the command before left open would swallow all that follow
+            r = self.ask(line)
+        for _ in range(12):  # a companion in a doorway stops every walk
+            if not line.startswith(("goto", "travel")) or "NPC in the way" not in str(r.get("messages")) or not self.people.swap_places():
+                break
+            r = self.ask(line)
+        self.messages += [m for m in r.get("messages", []) if "safe mode" not in m]
+        for n in r.get("noticed", []):  # food and ripe plants passed on a walk
+            self.noticed[n["x"], n["y"], n["z"]] = n["name"]
+        if re.fullmatch(r"look \d+", line) and not self.fire.dousing:
+            self.fire.fire_watch(r)
+        if r.get("category") == "POPUP_WAIT":  # only news, such as an achievement
+            r = {"stopped": "a popup came up", **self.dismiss()}
+        for _ in range(5):  # an enemy came in sight meanwhile, and maybe one more
+            if r.get("category") == "CANCEL_ACTIVITY_OR_IGNORE_QUERY":
+                r = {"stopped": "interrupted", **self.ask("act YES")}
+        for _ in range(4):  # out of breath, and with a heavy load again a little further on
+            if r.get("category") == "UILIST" and not r.get("menu"):  # the answer came before the menu was up
+                r = {**r, **self.ask("state")}
+            if "struggle to continue" not in str((r.get("menu") or {}).get("title", "")):
+                break
+            r = {"stopped": "out of breath", **self.ask("pick Continue after a break")}
+        if "Diving will destroy" in str(r.get("menu", "")):  # the way led into deep water
+            self.ask("act QUIT")
+            r = {**self.ask("state"), "stopped": "deep water ahead"}
+        for _ in range(12):  # acid, fire, a trap; one question for each such tile
+            if r.get("category") != "YESNO" or "Really step into" not in self.question(r):
+                break
+            r = self.step_into(r)
+        if r.get("category") == "YESNO" and "rotten and smells awful" in str(r.get("menu", "")) + self.question(r):
+            r = {**self.ask("act NO"), "stopped": "it is rotten"}
+        if r.get("category") == "YESNO" and "full already" in self.question(r):  # the game offers the next sip by itself
+            self.ask("act NO")
+            self.close()
+            r = self.ask(line)
+        if r.get("category") in ("UILIST", "DIRECTION") and not line.startswith("act"):  # a menu that was left open
+            self.ask("act QUIT")
+            r = self.ask(line)
+        if r.get("category") == "CANCEL_ACTIVITY_OR_IGNORE_QUERY" and re.search(r"(spotted|heard|hear|see|close|attack\w*|hurt|hit|pain)\b.*Stop ", str(r.get("menu", "")) + self.question(r)):
+            self.ask("act YES")  # somebody came into view while catching breath: stop and look
+            r = {**self.ask("state"), "stopped": "something came into view"}
+        r = self.notes.theirs(r)
+        if self.talking:  # converse() answers what comes up
+            return r
+        if r.get("category") == "DIALOGUE":  # strangers walk up and begin to talk on their own
+            self.people.converse()
+            r = {**self.ask("state"), "stopped": "somebody came to talk"}
+        # a question or a window in the way is for the caller to answer
+        if r.get("category", "DEFAULTMODE") != "DEFAULTMODE":
+            self.check_alive()
+            if self.mind.breaker:
+                self.mind.handback("question", f"the game asks something after `{line}`: {self.question(r) or r['category']}",
+                              {"go": "it is answered by hand, carry on"})
+                return {**self.ask("state"), "stopped": "sorted out by hand"}
+            raise Stop("the game asks something, see `state`")
+        return r
+
+    def step_into(self, r):
+        """Slime only slows, so walk on; out of anything else."""
+        why = re.search(r"Really step into ([^?]*)", self.question(r))[1].strip()
+        if re.fullmatch(r"(thin |thick )?sludge trail", why):
+            return {**self.ask("act YES"), "stopped": f"{why} in the way"}
+        self.ask("act NO")
+        return {**self.ask("state"), "stopped": f"{why} in the way"}
+
+    def dismiss(self):
+        """Close a notice: some take QUIT, the others any key."""
+        r = self.ask("act QUIT")
+        return r if r.get("ok") else self.ask("act ANY_INPUT")
+
+    def check_alive(self):
+        """For when a window came up that nobody asked for."""
+        if re.search("In memory of|The End|Watch the last moments", str(self.ask("screen"))):
+            raise Died("THE SURVIVOR DIED: " + " ".join(self.messages[-6:]))
+
+    def say(self, text):
+        self.log_lines.append(text)
+        with self.live_file.open("a") as f:  # to follow a long skill while it runs
+            f.write(text + "\n")
+
+    def state(self):
+        s = self.do("state")
+        if s.get("safe_mode_stopped"):
+            # the skills watch the enemies themselves
+            self.do("act ignore_enemy")
+        if self.last and self.guns.plain(s["wielding"]) != self.guns.plain(self.last["wielding"]):
+            self.say(f"in hand now: {s['wielding']}, before: {self.last['wielding']}")
+        if self.body.bars(s["hp"].get("torso", "")):
+            self.last = s
+        self.foes.enemies |= {c["name"] for c in s.get("creatures", []) if c["attitude"] == "hostile"}
+        for c in s.get("creatures", []):
+            if re.search(r"^(chicken|domestic (duck|goose|turkey))$", c["name"]) and not c.get("dz"):
+                self.notes.trips.setdefault("hens", {})[f"{(s['pos'][0] + c['dx']) // 24},{(s['pos'][1] + c['dy']) // 24}"] = self.sky.hours(s)
+        self.notes.far_off(s)
+        known = self.notes.trips.setdefault("people", {})
+        for c in s.get("creatures", []):
+            if c.get("person"):
+                x, y, z = s["pos"]
+                known.setdefault(c["name"], {"follower": False, "stands": ""}).update(
+                    at=[x + c["dx"], y + c["dy"], z + c.get("dz", 0)], seen=round(self.sky.hours(s), 2))
+        return s
+
+    def wait(self, foes):
+        """One turn, or a few while nothing is close. At two steps a long weapon strikes first; with a short one the game
+        only waits a turn. Its own choice of a target would take an animal that means no harm as well."""
+        first, near = foes[0], [c for c in self.state().get("creatures", []) if c["dist"] <= 2 and not c.get("dz")]
+        if near and min(c["dist"] for c in near) == 2 == first["dist"] and all(c["attitude"] == "hostile" for c in near):
+            self.do("act autoattack")
+            return
+        for _ in range(1 if first["dist"] <= 4 else 3):
+            self.do("act pause")
+
+    @staticmethod
+    def question(r):
+        """The text of the window on top."""
+        windows = r.get("windows") or [{}]
+        return str(windows[-1])
+
+    def close(self):
+        """Close whatever menus are open."""
+        for _ in range(4):
+            r = self.dismiss()
+            if not r.get("ok"):  # some must be answered
+                r = self.ask("pick 0")
+            if r.get("category", "DEFAULTMODE") == "DEFAULTMODE":
+                break
+
+    def choose(self, text, r, take=True):
+        """Put the cursor of an item menu on that line and take it; r is the answer that opened the menu."""
+        first, last, rounds = None, None, 0
+        for _ in range(200):
+            line = " ".join(r.get("highlighted") or [])
+            if re.search(text, line):
+                if take:
+                    self.ask("act CONFIRM")
+                return True
+            rounds += bool(line) and line == first != last  # things of one name stand below each other
+            if r.get("category") != "INVENTORY" or rounds >= 3:
+                break
+            first, last = first or line, line
+            r = self.ask("act DOWN")
+        self.close()
+        return False

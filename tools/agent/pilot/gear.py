@@ -1,0 +1,427 @@
+"""What is worn, wielded and carried."""
+import itertools
+import json
+import re
+from contextlib import contextmanager
+
+from .part import Died, Part, Stop
+from .skills import skill
+from .tables import BAG, CLOTHES, KIT
+
+
+class Gear(Part):
+    """What is worn, wielded and carried."""
+
+    BLADES = r"knife|cleaver|machete|sword|dagger|hatchet"  # as good as nothing against armour
+    BROKEN = r"no handle|broken"
+    BULKY = r"bag|pack|purse|makeshift sling|respirator|gauntlet|\bheels\b"
+    ARMOUR = {"head": (r"helmet", r"helmet|hard hat"), "chest": (r"ballistic vest|plate carrier", r"ballistic vest|plate carrier")}
+    GOGGLES = "night vision goggles"
+    THICK = ("turnout coat", "turnout trousers", "flame-resistant hood", "flame-resistant gloves", "turnout boots",
+             "full-face motorcycle helmet", "ballistic vest")
+
+    def start(self):
+        self.full_bags = False  # something did not fit any more
+        self.against = None  # whether the weapon in hand was chosen for armour
+        self.changed = -99  # when it was last changed for another
+        self.dropped = {}  # weapon: where it was let go for a better one
+        self.frisked = set()  # where the dead were searched
+        self.heavy = False  # whether a blow with the weapon in hand costs much breath
+        self.torch = None  # not known yet: it may have been left on
+        self.no_lamp = self.notes.trips.get("no_lamp", False)
+
+    def suit(self, foes):
+        """The right weapon in hand for what comes: a blade does nothing to armour, a bar costs breath."""
+        first = min(foes, key=lambda c: c["dist"])
+        hard = first.get("harm", 9) < 1 if "harm" in first else bool(re.search(self.foes.ARMOURED, first["name"], re.I))
+        hard = hard or \
+            self.foes.shrugged.get(first["name"], 0) >= (3 if self.foes.pace(first) < 1.15 else 6)  # slow blows miss the quick ones
+        s = self.game.do("state")
+        before = s["wielding"]
+        # a knife without its handle, or blow after blow without harm: any change is better, also among many
+        broken = bool(re.search(self.BROKEN, before))
+        tired = self.heavy and self.body.bars(s["stamina"]) < 2
+        if broken or self.combat.useless >= 3:
+            hard, self.combat.useless = hard or not broken, 0
+        elif tired:
+            pass  # blows without breath are slow and weak
+        elif hard == self.against or sum(c["dist"] <= 4 for c in foes) > 1 or \
+                0 <= self.sky.hours(s) - self.changed < .1:  # else it costs more than it gives; not to and fro in one fight
+            return
+        self.against = hard
+        self.arm(hard, tired)
+        after = self.game.do("state")["wielding"]
+        if after != before:
+            self.dropped[before] = s["pos"]
+            self.changed = self.sky.hours(s)
+            self.game.say(f"{before} -> {after} for the {first['name']}")
+
+    def arm(self, hard=False, tired=False):
+        """Take up the best weapon in reach, by the figures that the game shows for it. The strongest blows win
+        while there is breath: a full one is enough for two or three of them with a heavy bar. @p tired wants the
+        light weapon."""
+        best = []
+        for text in self.game.ask("gear").get("weapons", []):
+            m = re.match(r"(.*) \((wielded|carried|nearby)\): .*Vs. Agile ([\d.]+), Vs. Armored ([\d.]+), .*?([\d.]+)% of stamina", text)
+            if m and not re.search("stun gun|" + self.BROKEN, m[1]):  # breath runs out long before the enemies do
+                agile, armoured, cost = (float(n) for n in m.groups()[2:])
+                # a kitchen blade cuts bare skin well and does nothing at all to a shell or a uniform
+                good = armoured if hard else .8 * agile + .4 * armoured
+                if hard and (real := re.search(r"against the .*? here ([\d.]+)", text)):  # its own armour: bones turn a spear, not a club
+                    good = float(real[1])
+                best.append((good / ((2 if tired else 30) + cost), m[1], m[2], cost))
+        # a change costs time and leaves the old one lying about: only for something clearly better
+        mine = max((b[0] for b in best if b[2] == "wielded"), default=0)
+        house = self.notes.base_tile() and not self.walking.away(self.game.ask("state"))  # there the better one may lie beside the stove
+        best = [b for b in best if b[2] == "wielded" or b[0] > (1.1 if house else 1.3) * mine and
+                (hard or not mine or house or b[2] == "carried")]
+        for _score, weapon, where, cost in sorted(best, reverse=True)[:4]:
+            if where == "wielded" or self.wield(weapon):
+                self.heavy = cost > 3
+                return True
+        return False
+
+    def spare(self):
+        """Before a trip: something against pain, and a second weapon that fits a pocket. A spear that snaps in a
+        fight leaves bare hands."""
+        if not re.search("|".join(self.body.PILLS), str(self.game.ask("inv").get("inventory"))):  # pain halves his strength and his pace
+            any(self.game.ask(f"take 4 {pill}").get("ok") for pill in self.body.PILLS)
+        found = []
+        for text in self.game.ask("gear").get("weapons", []):
+            m = re.match(r"(.*) \((wielded|carried|nearby)\): .*Vs. Agile ([\d.]+), .*?(\d+) moves", text)
+            if m and m[2] != "wielded" and float(m[3]) >= 1.5 and int(m[4]) <= 90 and not re.search(self.BROKEN, m[1]):
+                if m[2] == "carried":
+                    self.notes.trips["spare"] = m[1]
+                    return
+                found.append((float(m[3]), m[1]))
+        for _score, weapon in sorted(found, reverse=True)[:4]:
+            if self.game.ask(f"take {weapon}").get("ok"):
+                self.notes.trips["spare"] = weapon
+                self.game.say("a spare weapon in the pocket: " + weapon)
+                return
+
+    def lighten(self, but=None):
+        """Put down what is in the way in a fight. @return the names of it."""
+        names = []
+        for text in self.game.ask("gear").get("worn", []):
+            m = re.match(r"\W*(.*?)(?: \(pair\))?(?: > .*)?: encumbrance (\d+),", text)
+            name = re.sub(r" \(.*", "", m[1]) if m else ""  # "backpack (filthy)": any other filthy bag would answer to that
+            if m and re.search(self.BULKY, name) and int(m[2]) >= 3 and but not in (name, m[1]) and name not in names:
+                names.append(name)
+        if names:
+            if self.notes.base_tile() == list(self.game.state()["pos"]):  # inside a bag nobody counts it, or finds it when thirsty
+                inside = [n for line in self.game.ask("inv").get("inventory", []) for bag in names if f"{bag} > " in line
+                          for n in line.split("]: ", 1)[-1].split(", ")]
+                wet = [re.sub(r"^\d+ x |⁺", "", n) for n in inside if re.search(r"> .*(water|juice|milk|cola|soda)", n)]
+                if stock := wet + self.looting.food_among([n for n in inside if re.sub(r"^\d+ x |⁺", "", n) not in wet]):
+                    self.game.do("drop " + ", ".join("20 " + re.sub(r"^\d+ x |⁺", "", n) for n in stock))
+            self.game.do("drop " + ", ".join(names))
+            self.game.say("put down: " + ", ".join(names))
+        return names
+
+    def wear_bag(self):
+        """Before a trip: the best bag that lies here, unless one is worn already, and the armour."""
+        self.armour()
+        if any(BAG.search(text.split(" > ")[0]) for text in self.game.ask("gear").get("worn", [])):
+            return
+        lying = {m[0].lower() for item in self.game.do("look 2")["items"] for name in item["names"]
+                 if (m := BAG.search(name.split(" > ")[0]))}
+        for bag in BAG.pattern.split("|"):  # in order, the home-made one last
+            if bag in lying and self.days.activity("wear " + bag):
+                return
+
+    def protection(self, name):
+        """What the game's own description of a piece of clothing says about it, in a line."""
+        info = self.game.do("info " + name).get("info", "")
+        keep = re.findall(r"^ *((?:Covers|Total Coverage|Encumbrance|Warmth|Weight|Protection for|Bash|Cut|\d+%?: The).*)$",
+                          info, re.M)
+        return "; ".join(dict.fromkeys(keep))[:700]
+
+    def armour(self):
+        """Before a trip: helmet and vest from the store, each weighed once by the model with the game's figures."""
+        worn = " ".join(t.split(" > ")[0].split(": enc")[0] for t in self.game.ask("gear").get("worn", [])).lower()
+        fitted = self.notes.trips.setdefault("fitted", {})
+        for part, (good, cover) in self.ARMOUR.items():
+            if re.search(cover, worn):
+                continue
+            lying = {self.foes.short(name.split(" > ")[0]) for item in self.game.do("look 1")["items"] for name in item["names"]
+                     if re.search(good, name.split(" > ")[0], re.I)}
+            sheets = {name: self.protection(name) for name in sorted(lying)}
+            if not sheets:
+                continue
+            known = fitted.get(part)
+            if known not in sheets and known != "none":
+                options = {f"wear_{i}": f"{name}: {sheet}" for i, (name, sheet) in enumerate(sheets.items(), 1)}
+                picked = self.mind.judge(
+                    "gear", f"{self.foes.describe(self.game.do('state'), [])} Nothing hard protects the {part} on trips. The figures are the "
+                    "game's: Bash and Cut are taken off every blow that lands on a covered spot; the dead hit for about "
+                    "5 to 20. Encumbrance of the chest over 20 slows blows, that of the head alone does no harm, that of "
+                    "the mouth over 20 costs breath; warmth makes the summer heat worse.",
+                    f"What should the survivor wear on the {part}?", options | {"none": "nothing there"}, next(iter(options)))
+                fitted = self.notes.trips.setdefault("fitted", {})  # asking reads the file anew
+                known = fitted[part] = options.get(picked, "none").split(": ")[0]
+                self.notes.trips_file.write_text(json.dumps(self.notes.trips))
+            if known != "none" and self.days.activity("wear " + known):
+                self.game.say(f"wearing the {known}")
+
+    def uncovered(self):
+        """The parts of the body that nothing protects yet."""
+        worn = " ".join(text.split(" > ")[0].split(": enc")[0] for text in self.game.ask("gear").get("worn", [])).lower()
+        return {part for part, (_good, cover) in CLOTHES.items() if not re.search(cover, worn)}
+
+    @staticmethod
+    def dresses(name, bare):
+        """The bare part that this thing would cover; what the dead wore is filthy and makes wounds fester."""
+        if "filthy" in name or "corpse" in name or " > " in name:
+            return None
+        return next((part for part in bare if re.search(CLOTHES[part][0], name, re.I)), None)
+
+    def dead_weight(self, s):
+        """Whoever is hurt cannot walk off under much steel: each
+        heavy thing worn is thought over once, by the model."""
+        weighed = self.notes.trips.setdefault("weighed", {})
+        home, pos = self.notes.base_tile(), s["pos"]
+        if not home or home[2] != pos[2] or max(abs(home[0] - pos[0]), abs(home[1] - pos[1])) > 15 or self.foes.hostiles(s, 15):
+            return
+        for text in self.game.ask("gear").get("worn", []):
+            m = re.match(r"\W*(.*?)(?: \(pair\))?(?: \([^)]*\))*(?: > .*)?: encumbrance (\d+), ([\d.]+) kg", text)
+            if not m or float(m[3]) < 3.5 or m[1] in weighed or re.search(self.BULKY + "|belt|holster|coat|jacket", m[1]):
+                continue
+            verdict = self.mind.judge(
+                "gear", f"{self.foes.describe(s, [])} Speed {s.get('speed')} (100 is healthy). Worn: {text}. The game says of it: "
+                f"{self.protection(m[1])}. Bash and Cut are taken off every blow that lands on a covered spot; the dead hit "
+                "for about 5 to 20. When the survivor is hurt, strength falls and every kilogram costs breath.",
+                f"Should the survivor go on wearing the {m[1]}, or leave it at home?",
+                {"wear": "go on wearing it, it protects against what is met here", "leave": "leave it in the house"}, "wear")
+            weighed = self.notes.trips.setdefault("weighed", {})  # asking reads the file anew
+            weighed[m[1]] = verdict
+            if verdict == "leave":
+                self.notes.at_base()
+                self.game.do(f"drop {m[1]}")
+                self.game.say(f"left at home as dead weight: {m[1]}, {m[3]} kg")
+            self.notes.trips_file.write_text(json.dumps(self.notes.trips))
+
+    def wield(self, weapon):
+        """Take the weapon in hand; the one held before goes to its holster or bag, else to the ground."""
+        if self.guns.plain(self.game.do("state")["wielding"]).lower() == self.guns.plain(weapon).lower():
+            return True  # asked again the game would put it away
+        r = self.game.ask("wield " + weapon)
+        if "within reach" in r.get("error", "") and not self.foes.hostiles(self.game.do("state"), 30):  # a few steps away in the same house
+            look, name = self.game.do("look 12"), self.guns.plain(weapon)
+            spots = [(max(abs(i["dx"]), abs(i["dy"])), look["center"][0] + i["dx"], look["center"][1] + i["dy"])
+                     for i in look["items"] if any(self.guns.plain(n) == name for n in i["names"])]
+            if spots and self.game.do("goto @{},{} 1".format(*min(spots)[1:])).get("ok"):
+                r = self.game.ask("wield " + weapon)
+        entries = [re.sub(r"^>? *\d+: ", "", e) for e in r.get("menu", {}).get("entries", []) if "(disabled)" not in e]
+        put = next((e for start in ("Store in ++", "Store", "Drop") for e in entries if e.startswith(start)), None)
+        if put:
+            self.game.do("pick " + put.split("|")[0].strip())
+        elif entries:
+            self.game.ask("act QUIT")
+        return weapon.lower() in self.game.do("state")["wielding"].lower()
+
+    @skill("recover NAME...")
+    def recover(self, weapon):
+        """Fetch the weapon that a fight took out of the hands; no weapon is worth going back hurt for."""
+        s = self.game.do("state")
+        if s["wielding"] != "nothing" and (self.body.unfit(s) or self.body.worst_hp(s) < 3.5 or self.foes.hostiles(s, 15)):
+            self.game.say(f"left behind for now: {weapon}")
+            return False
+        look = self.game.ask(f"look 25 {weapon}")
+        places = [(look["center"][0] + i["dx"], look["center"][1] + i["dy"]) for i in look.get("items", [])]
+        if weapon in self.dropped:  # in the dark it is out of sight
+            places.insert(0, tuple(self.dropped.pop(weapon)[:2]))
+        for x, y in places:
+            try:
+                self.game.do(f"goto @{x},{y}")
+            except Died:
+                raise
+            except Stop:
+                continue
+            if self.wield(weapon):
+                self.game.say(f"got the {weapon} back")
+                return True
+        self.game.say(f"LOST: {weapon}")
+        return False
+
+    def in_hand_instead(self, name):
+        """Carry home in hand what is too long for the bags, if the weapon held now fits into one."""
+        before = self.guns.plain(self.game.state()["wielding"])
+        r = self.game.ask("wield " + name)
+        entries = [re.sub(r"^>? *\d+: ", "", e) for e in r.get("menu", {}).get("entries", []) if "(disabled)" not in e]
+        put = next((e for e in entries if e.startswith("Store")), None)
+        if put:
+            self.game.do("pick " + put.split("|")[0].strip())
+        elif entries:
+            self.game.ask("act QUIT")
+        if name.lower() in self.game.state()["wielding"].lower():
+            self.game.say(f"carrying the {name} in hand, it fits in no bag" + (f"; the {before} is in the bag" if put else ""))
+        else:
+            self.game.say(f"LEFT BEHIND: the {name} fits in no bag, and the {before} in hand fits in none either")
+
+    def overload(self):
+        """Over his limit every step costs breath, and a fight met without breath is lost: what stays is not for a rule to say."""
+        load = int(re.sub(r"\D", "", str(self.game.state().get("carry", ""))) or 0)
+        if load > 100:
+            self.mind.handback("load", f"he carries {load}% of what he can: every step costs breath, and a fight on the way finds him without any",
+                          {"go": "on with it as it is, or after dropping something by hand"}, "", "go")
+
+    def goggles(self, on):
+        """Night vision shows a dark house and nobody sees it, unlike a lamp. Answers whether they are on."""
+        def lit():
+            return f"{self.GOGGLES} (on" in str(self.game.ask("gear"))
+        now = lit()
+        if now == on or not now and self.GOGGLES not in str(self.game.ask("gear")):  # it has to be worn
+            return now
+        r = self.game.ask(f"use {self.GOGGLES}" + ("" if on else " (on"))
+        if on and re.search("dead|0 charges|batter", str(r.get("messages"))) and not lit():
+            if not self.guns.reload(self.GOGGLES):
+                self.game.say("the goggles have no battery left")
+                return False
+            self.game.ask(f"use {self.GOGGLES}")
+        return lit()
+
+    def flashlight(self, on):
+        """Only for indoors at night: outside it shows the bearer to all who look that way."""
+        if on == self.torch:
+            return
+        r = self.game.ask("use flashlight (" + ("off" if on else "on"))
+        if on and "0 charges" in str(r.get("messages")) and self.guns.reload("flashlight (off"):
+            r = self.game.ask("use flashlight (off")
+        if r.get("category") == "UILIST":  # some lamps have a menu
+            r = self.game.ask("pick Turn o" + ("n" if on else "ff"))
+        lit = " on" in str(r.get("messages")).lower() and "0 charges" not in str(r.get("messages"))
+        if not lit if on else self.torch == "phone":
+            lit = self.phone_light(on) and "phone"
+        if on:
+            if not lit and not self.no_lamp:
+                self.game.say("no working lamp")
+            self.no_lamp = self.notes.trips["no_lamp"] = not lit
+        self.torch = on and lit
+
+    def phone_light(self, on):
+        """A phone shines too, when the flashlight is empty."""
+        r = self.game.ask("use smartphone" + ("" if on else " - Flashlight"))  # so it is called while it shines
+        entry = next((e for e in r.get("menu", {}).get("entries", []) if f"Turn {'on' if on else 'off'} flashlight" in e
+                      and "(disabled)" not in e), None)
+        if not entry:
+            self.game.close()
+            return False
+        r = self.game.ask("pick " + re.search(r"\d+", entry)[0])
+        return "flashlight app" in str(r.get("messages"))
+
+    @contextmanager
+    def lamp_at_home(self):
+        """Behind the boarded windows the light may stay on while he looks for his things."""
+        s, home = self.game.state(), self.notes.base_tile()
+        on = not self.torch and not s["outside"] and home and self.sky.dark(s, -0.5) and \
+            max(abs(home[0] - s["pos"][0]), abs(home[1] - s["pos"][1])) <= 25 and not self.foes.hostiles(s, 15)
+        if on:
+            self.flashlight(True)
+        try:
+            yield
+        finally:
+            if on:
+                self.flashlight(False)
+
+    def lamp_check(self):
+        """At home in the dark: the batteries last a few hours, and in the dark he finds nothing."""
+        if self.torch and self.game.ask("state").get("light") not in ("bright", "lit"):
+            self.torch = False
+            self.flashlight(True)
+
+    @contextmanager
+    def coat_off(self, names=("turnout coat", "flame-resistant hood", "flame-resistant gloves"), at=None):
+        """Firefighter's clothes beside a fire halve the speed from heat; they come back on even if the cooking fails."""
+        off, s = [], self.game.state()
+        if self.foes.hostiles(s, 20) or self.body.bars(s["stamina"]) < 2.5:  # no time to stand there half dressed
+            names = ()
+        try:
+            for name in names:
+                if self.game.ask(f"takeoff {name}").get("ok"):
+                    off.append(name)
+                self.game.close()
+            yield
+        finally:
+            for name in off:
+                if self.foes.hostiles(self.game.state(), 8):  # hands first, sleeves later
+                    self.arm()
+                    self.combat.fight(8)
+                self.game.do(f"goto {at}") if at else self.notes.at_base()
+                if not self.days.activity(f"wear {name}"):
+                    self.game.close()
+                    self.game.do(f"goto {at}") if at else self.notes.at_base()
+                    if not (r := self.game.ask(f"wear {name}"))["ok"]:
+                        self.game.say(f"NOT PUT BACK ON: {name}: {r.get('error') or r.get('menu')}"[:200])
+
+    @skill("stash")
+    def stash(self):
+        """Carry the loot home and drop all but the everyday kit."""
+        self.house.home()
+        self.torch = None
+        self.flashlight(False)
+        self.goggles(False)
+        self.guns.reload("flashlight (off")
+        r = self.game.do("drop all but " + ", ".join(KIT + self.guns.armoury() + [f"1 {w}" for w in [self.notes.trips.get("spare")] if w]))
+        self.game.say(r.get("note", r.get("error", "")))
+        self.lighten()
+        self.arm()
+
+    def heed_room(self, r):
+        if "fits in no bag" in r.get("error", "") or any("not picked up" in m for m in r.get("messages", [])):
+            self.full_bags = True
+
+    def equip(self, s):
+        """Once a day by daylight: make a clearly better weapon than all at hand, or clothes for what is bare. What is
+        missing for it is remembered for the next trip."""
+        now = self.sky.hours(s)
+        if self.walking.away(s) or self.sky.dark(s) or self.foes.hostiles(s, 20) or self.body.bars(s["stamina"]) < 3 or now - self.notes.trips.get("equipped", -99) < 20:
+            return False
+        self.notes.trips["equipped"] = now
+        self.notes.at_base()
+        known = self.game.ask("recipes gear").get("gear", {})
+
+        def worth(e):
+            m = re.search(r"per second ([\d.]+)", e["what"])
+            return float(m[1]) if m else 99 if "shoes" in e["what"] else 0
+
+        def hours(e):
+            m = re.search(r"(\d+) (hour|day)", e["time"])
+            return int(m[1]) * (24 if m[2] == "day" else 1) if m else 0
+
+        ranked = sorted(known, key=lambda n: -worth(known[n]))
+        near = sorted((n for n in ranked if "missing" in known[n]), key=lambda n: len(known[n]["missing"]))  # the least is missing
+        kinds = [[n for n in near if kind in known[n]["what"]][:2] for kind in ("weapon", "shoes", "bare skin")]
+        self.notes.trips["wanted"] = [f"{n} ({known[n]['what']}): {known[n]['missing'][:160]}" for two in itertools.zip_longest(*kinds) for n in two if n][:5]
+        can = [n for n in ranked if "time" in known[n] and self.sky.clock(s) + hours(known[n]) < 20.5][:6]
+        if not can:
+            return False
+        options = {f"make_{i + 1}": f"make {n}: {known[n]['what']}; takes {known[n]['time']}, uses up {known[n]['uses'] or 'nothing'}"
+                   for i, n in enumerate(can)}
+        options["nothing"] = "make none of it today; think of it again tomorrow"
+        choice = self.mind.judge("equip", f"{self.foes.describe(s, [])} The survivor is {s['hunger'] or 'fed'}, {s['thirst'] or 'not thirsty'}, "
+                            f"{s['tiredness'] or 'awake'}. At home behind locked doors, {20.5 - self.sky.clock(s):.0f} hours of daylight left.",
+                            "Should the survivor make something better to fight with or to wear now? It serves for weeks; "
+                            "what is used up should not be needed for something better.", options, next(iter(options)))
+        if choice == "nothing":
+            return False
+        name = can[int(choice.split("_")[1]) - 1]
+        pieces = known[name]["pieces"]
+        if not self.learning.carry_up(pieces):
+            self.game.say(f"no place with light to make {name}")
+            self.learning.carry_down(pieces)
+            return False
+        try:
+            made = self.crafts.make(name)
+        except Stop as why:
+            self.game.say(str(why))
+            made = False
+        if made:
+            if "weapon" in known[name]["what"]:
+                self.arm()
+            else:
+                self.game.ask(f"wear {name}")
+                self.game.close()
+            self.game.say(f"made for the survivor: {name}, {known[name]['what']}")
+        self.learning.carry_down(pieces)
+        return True

@@ -1,0 +1,433 @@
+"""Cooking, butchering and what the larder holds."""
+import json
+import re
+
+from .part import Part, Stop
+from .skills import skill
+
+
+class Kitchen(Part):
+    """Cooking, butchering and what the larder holds."""
+
+    # raw thing, dish, and whether it is worth a fire of its own; what keeps for years waits for one
+    DISHES = [("large slab of uncut bacon", "uncooked bacon", True), ("uncooked bacon", "bacon", True),
+              ("chunk of poultry", "cooked poultry", True), ("chunk of meat", "cooked meat", True),
+              ("fillet of fish", "cooked fish", True), ("chunk of porkbelly", "cooked fatty meat", True),
+              ("scrap of meat", "cooked scrap of meat", False), ("scrap of poultry", "cooked scrap of poultry", False),
+              ("scrap of fish", "cooked scrap of fish", False), ("wild vegetables", "cooked wild vegetables", True),
+              (r"(?<!boiled )(?<!fried )(?<!scrambled )(?:(?!boiled |fried |scrambled )[a-z]+ ){0,2}egg\b(?! carton)", "boiled egg", True),
+              ("uncooked TV dinner", "cooked TV dinner", True), ("raw (?:macaroni|spaghetti)", "boiled noodles", False),
+              ("raw potato", "boiled potato", True), ("dried lentils", "cooked lentils", False),
+              ("bread flour", "flatbread", True), (r"(?<!bread )flour", "flatbread", True),
+              ("handfuls? of elderberries", "cooked elderberries", True),
+              ("Handful of shelled hickory nuts", "Handful of roasted hickory nuts", True)]
+    # what the game itself calls toxic before it is cooked
+    TOXIC_RAW = r"(?<!cooked )(?:elderberr|fiddlehead|bamboo shoot)|\bsnails?\b|frog's eggs|\broe\b|^[\d ]*morel mushroom|slime glob"
+    NUT, NUTS = 30, r"(?<!shelled )(?<!roasted )hickory nuts?\b"  # grams in a handful; those still in the shell
+    FLOUR = 12.5  # grams in a spoon
+    POTS = r"(?:\d+ x )?((?:[a-z]+ )*(?:tin can|pot|saucepan|kettle|frying pan))$"  # only an empty one boils
+    # one keeps awake, five slow to a crawl for hours
+    STIMULANT = r"cola|energy drink|coffee|caffein|Roy Rogers|Foodplace|Sugar Chomps|karsk"
+    NO_FOOD = r"rotten|knife|bruised|masher|grater|wheel|board|flour|seeds|cookbook|empty"  # named after food, or not yet food
+
+    def start(self):
+        self.larder = []  # the last such list of what there is to eat
+        self.diet = {}  # what the eating menu last said was eaten, in kcal and in percent of the vitamins needed
+        self.brief = set()
+        self.too_full = False
+
+    def eat_up(self):
+        """Eat and drink what is at hand until the stomach is full."""
+        self.notes.at_base()
+        had = []
+        for _ in range(12):
+            s = self.game.state()
+            drink = bool(re.search("thirst|dehydr|parched", s["thirst"], re.I))
+            if self.foes.hostiles(s, 15) or re.search("full|engorged", s["hunger"], re.I):
+                break
+            if not (got := self.consume(drink) or drink and self.consume(False)):
+                break
+            had.append(got)
+        self.game.say("ate up: " + (", ".join(had) or "nothing at hand"))
+
+    def at_hand(self, pattern, radius=1):
+        """How many of those lie within reach, in boxes too, without the rotten."""
+        look, n = self.game.ask(f"look {radius}"), 0
+        for i in look["items"]:
+            for text in i["names"] + i.get("inside", []):
+                for m in re.finditer(rf"(?:(\d+) (?:x )?|([\d.]+)(m?)L |([\d.]+)lbs )?(?<!cooked )(?:\b{pattern})([^,>]*)", text):
+                    much = float(m[2]) / (250 if m[3] else .25) if m[2] else int(m[1] or 1)  # a portion is 250 mL
+                    if m[4] and "flour" in pattern:
+                        much = float(m[4]) * 453.6 / self.FLOUR
+                    elif m[4] and "nuts" in pattern:
+                        much = round(float(m[4]) * 453.6 / self.NUT)
+                    n += int(much) * ("rotten" not in m[5])
+        return n
+
+    def to_cook(self):
+        return [(self.at_hand(raw), raw, dish, own) for raw, dish, own in self.DISHES if self.at_hand(raw) and not self.too_few(raw, dish)]
+
+    def too_few(self, raw, dish):
+        """Whether it cannot be cooked: not enough for one helping, as 15 sparrow eggs where a boiled egg takes 17, or no pan."""
+        name = re.sub(r"^\d+ ", "", dish)
+        why = str((self.game.ask(f"recipes {name}").get("cannot_make") or {}).get(name, ""))
+        if re.search("food cooking of [2-9]", why):  # no pan for it: a spear holds no berries
+            return True
+        why = why.partition("components are missing:")[2]
+        return bool(why and re.search(raw, why))
+
+    def roast(self, tile, dish):
+        """Make that dish and keep the fire going for it. Answers whether it is done."""
+        name = re.sub(r"^\d+ ", "", dish)
+        why = str((self.game.ask(f"recipes {name}").get("cannot_make") or {}).get(name, ""))
+        if "components are missing" in why and f"in progress {name}" not in str(self.game.ask("look 1 in progress").get("items")):
+            raise Stop(f"too little for {dish}, no fire is lit")  # six small eggs make one dish
+        for _ in range(8):
+            if self.house.storm_at_work():
+                return False
+            self.fire.light(tile, 3)  # all that lies in a fire burns at the same time, so a small one lasts longer on the same wood
+            if self.crafts.make(dish):
+                return True
+        return False
+
+    @skill("cook")
+    def cook(self, told=False):
+        """Light the hearth beside the store, cook what is raw there, and boil water with what is left of the fire."""
+        self.house.home()
+        with self.gear.lamp_at_home(), self.gear.coat_off(self.gear.THICK):
+            self.water.bring_water()
+            self.notes.at_base()
+            x, y, _z = self.game.state()["pos"]
+            look = [f for word in self.fire.HEARTH for f in self.game.ask(f"look 1 {word}").get("features", [])]
+            self.notes.trips["hearthless"] = not look
+            if look:
+                return self.cook_on(f"@{x + look[0]['dx']},{y + look[0]['dy']}")
+        if not self.cook_apart(told):
+            self.water.purify()
+
+    def cook_apart(self, told=False):
+        """The fire may burn elsewhere at home, as outside the door of a cellar: what is to be cooked goes there and comes back.
+        False if there is no such fire, nothing to cook, or this is not the time for it."""
+        at, s, now = self.notes.trips.get("hearth"), self.game.state(), self.sky.hours(self.game.state())
+        food = self.to_cook()
+        if not at or not food and self.water.glasses(False) < 4 or not told and 0 <= now - self.notes.trips.get("cook_later", -99) < 3:
+            return False
+        what = ", ".join(f"{n} {re.sub(r'[(].*?[)]', '', dish)}" for n, _raw, dish, _own in food) or "raw water to boil"
+        if self.foes.hostiles(s, 20) or not told and self.mind.judge(
+                "cook", f"{s['time']}, {s.get('weather')}. {self.foes.describe(s, [])} The fire place is {max(abs(at[0] - s['pos'][0]), abs(at[1] - s['pos'][1]))} steps from the "
+                f"store{', up the stairs' if at[2] > s['pos'][2] else ''}; if it is outdoors, its light and smoke can be seen from far in the dark, "
+                f"and rain puts it out. Ready to eat at home: {self.larder_told()}. Could be cooked: {what}.",
+                "Carry the food to the fire place now and cook there? It takes an hour or two.",
+                {"cook": "take it there, cook, and bring it back", "later": "not now; think of it again in three hours"}, "later") != "cook":
+            self.notes.trips["cook_later"] = now
+            return False
+        names, wet = [], self.water.glasses(False) >= 1
+        for i in self.game.ask("look 1")["items"]:
+            for n in i["names"] if (i["dx"], i["dy"]) == (0, 0) else []:
+                plain = re.sub(r"^\d+ x |^[\d.]+ ?(?:m?L|lbs) ", "", n)
+                if re.match(self.POTS, n) or "rotten" not in n and (
+                        any(re.search(r"(?<!cooked )\b" + raw, n) for _n, raw, _dish, _own in food)):
+                    names.append(plain.split(" > ")[0])
+                elif re.search(r"> [\d.]+ ?m?L water" if wet else r"> [\d.]+ ?m?L clean water", n):
+                    if wet or not any("bottle" in m or "jar" in m for m in names):  # one is enough for the pot
+                        names.append(plain.split(" > ")[0])
+        self.game.ask("haul " + ", ".join(dict.fromkeys(names)))
+        try:
+            self.walking.to_floor(at)
+            self.days.undisturbed(f"goto @{at[0]},{at[1]} 1")
+            s = self.game.state()
+            self.game.ask("haul")
+            if s["pos"][2] != at[2] or max(abs(at[0] - s["pos"][0]), abs(at[1] - s["pos"][1])) != 1:
+                self.game.say("did not get to the fire place with it")
+                return True
+            self.notes.trips["at_fire"] = self.fire.fire_side = s["pos"]
+            if not any(self.game.ask(f"look 1 {word}").get("features") for word in self.fire.HEARTH):
+                del self.notes.trips["hearth"]
+                self.game.say("the fire place is gone")
+                return True
+            self.cook_on(f"@{at[0]},{at[1]}")
+        finally:
+            self.fire.fire_side, fled, self.house.sheltering = None, self.house.sheltering, False
+        if fled:  # the food waits out there: an hour later it is fetched, or cooked on
+            self.notes.at_base()
+            self.notes.trips["cook_later"] = now = self.sky.hours(self.game.state())
+            self.game.say("went in from the storm, the food stays at the fire for now")
+            self.days.pass_time(60)
+            self.notes.trips["cook_later"] = now - 2
+        self.from_fire()
+        return True
+
+    def from_fire(self):
+        """Bring home what was carried to the fire place; the wood stays there."""
+        at = self.notes.trips.get("at_fire")
+        if not at or self.foes.hostiles(self.game.state(), 20):
+            return
+        self.walking.to_floor(at)
+        self.days.undisturbed(f"goto @{at[0]},{at[1]}")
+        if self.game.state()["pos"] != at:
+            return
+        here = [n for i in self.game.ask("look 1")["items"] if (i["dx"], i["dy"]) == (0, 0) for n in i["names"]]
+        names = [re.sub(r"^\d+ x |^[\d.]+ ?(?:m?L|lbs) ", "", n).split(" > ")[0] for n in here
+                 if not re.search(r"splintered wood|plank|wood block|stick$|twig|log$|ash|rock$", n)]
+        if names:
+            self.game.ask("haul " + ", ".join(dict.fromkeys(names)))
+            self.walking.to_floor(self.notes.store_tile())
+            self.notes.at_base()
+            self.game.ask("haul")
+        if self.game.state()["pos"] == self.notes.store_tile() or not names:
+            del self.notes.trips["at_fire"]
+            self.game.say("brought home from the fire place: " + (", ".join(names) or "nothing"))
+
+    def cook_on(self, tile):
+        """Cook what is raw in reach on the hearth on that tile, and boil water with what is left of the fire."""
+        with self.gear.lamp_at_home(), self.gear.coat_off(self.gear.THICK):
+            made = []
+            self.water.sip(tile)
+            # a fire that went out leaves the food half done: that comes first, it holds all that went into it
+            lying = str(self.game.ask("look 1 in progress").get("items"))
+            for dish in {dish for _raw, dish, _own in self.DISHES if f"in progress {dish}" in lying}:
+                made += [f"the half done {dish}"] * self.roast(tile, dish)
+            for raw, dish, _own in self.DISHES:
+                n = self.at_hand(raw)  # asked as it comes: the slices come before the frying
+                n = min(n, 4) if dish == "boiled noodles" else min(n, 20) if "berries" in dish else n  # cooked they keep no longer
+                if "nuts" in dish:  # 24 minutes a handful: by day only what is needed now, in the evening until bedtime
+                    clock = self.sky.clock(self.game.state())
+                    n = min(n, max(3, int((23 - clock) / .4)) if clock >= 17 else
+                            3 if self.food_left() - self.notes.trips.get("unroasted", 0) < 1 else 0)
+                if dish == "flatbread":  # 11 spoons and two glasses each
+                    n = min(n // 11, 3)
+                need = {"boiled noodles": 1, "flatbread": 2}.get(dish, 0)  # glasses for each
+                if n and self.water.glasses(True) < need * n:
+                    if self.water.glasses(False):
+                        self.water.boil(tile, 16)
+                    n = min(n, self.water.glasses(True) // need)
+                most = 1 if dish == "flatbread" else 20 if "nuts" in dish or "berries" in dish or dish == "bacon" else 4
+                while n > 0:
+                    some = min(n, most)
+                    try:
+                        done = self.roast(tile, f"{some} {dish}")
+                    except Stop as e:
+                        if some > 1:  # two kinds of egg do not go in one pot
+                            most = some // 2
+                            continue
+                        self.game.say(str(e))
+                        break
+                    if not done:
+                        break
+                    n -= some
+                    made.append(f"{some} {dish}")
+            if self.water.glasses(False) >= 4:
+                self.water.boil(tile, 16)
+            self.gear.arm()
+        self.game.say("cooked: " + (", ".join(made) or "nothing"))
+
+    @skill("butcher")
+    def butcher(self):
+        """Cut up the fresh game that lies beside the store, or was brought along."""
+        done = 0
+        with self.gear.lamp_at_home():
+            self.notes.at_base()
+            self.game.ask("drop corpse of a")
+            for _ in range(6):
+                look = self.game.ask("look 1 corpse of a")
+                names = [(n, i) for i in look["items"] for n in i["names"] for n in n.split(", ")
+                         if re.search("corpse of a " + self.foes.PREY[1:], n) and "rotten" not in n]
+                if not names:
+                    break
+                name = re.search("corpse of an? ([a-z ]+)", names[0][0])[1].strip()
+                x, y, _z = look["center"]
+                self.game.do(f"goto @{x + names[0][1]['dx']},{y + names[0][1]['dy']}")
+                self.game.ask("act butcher")
+                self.game.ask(f"pick {name}")
+                r = self.game.ask("pick Full butchery")
+                if not r["ok"]:
+                    self.game.close()
+                    break
+                self.days.activity("state")
+                done += 1
+                self.notes.at_base()
+        self.game.say(f"butchered {done}")
+
+    def crack_nuts(self):
+        """Nuts in the shell feed nobody: twenty at a time are cracked on a large rock."""
+        self.notes.trips["anvil"] = bool(self.at_hand("large rock"))
+        while (n := self.at_hand(self.NUTS)) >= 20 and self.at_hand("large rock"):
+            try:
+                self.crafts.make("Handful of shelled hickory nuts")
+            except Stop as e:
+                self.game.say(str(e))
+                break
+            if self.at_hand(self.NUTS) >= n:
+                break
+
+    def rock_wanted(self):
+        """An anvil for the nuts: one large rock, if none lies at home or is carried."""
+        base = self.notes.base_tile()
+        return bool(base) and not self.notes.trips.get("anvil") and self.sky.hours(self.game.state()) - self.notes.trips.get("no_rock", -99) > 72 and not any("large rock" in str(names) for at, names in self.notes.seen.items()
+                                      if max(abs(a - b) for a, b in zip(map(int, at.split(",")), base)) <= 2) and \
+            "large rock" not in str(self.game.ask("inv large rock").get("inventory"))
+
+    @skill("kitchen")
+    def serve(self):
+        """Butcher and cook when it pays: fresh meat at once, what keeps only when food or clean water runs short."""
+        self.looting.clear_larders()
+        self.from_fire()  # what a fight made him leave there
+        self.house.home()
+        self.notes.at_base()
+        self.notes.note_items(self.game.do("look 3"))
+        try:
+            if self.at_hand("corpse of a " + self.foes.PREY[1:]) or re.search("corpse of a " + self.foes.PREY[1:], str(self.game.ask("inv"))):
+                self.butcher()
+            self.wilds.throw_out()
+            self.crack_nuts()
+            wet = self.water.glasses(True) + self.water.glasses(False)
+            todo = [d for d in self.to_cook() if d[2] not in ("flatbread", "boiled noodles") or wet >= 2]
+            lying = str(self.game.ask("look 1 in progress").get("items"))
+            if any(f"in progress {d[1]}" in lying for d in self.DISHES) or any(own and (n >= 11 or dish != "flatbread") for n, _raw, dish, own in todo) or todo and self.food_left() < 4 or \
+                    self.water.glasses(True) < 2 and self.water.glasses(False) >= 8 or self.notes.trips.get("hearthless") and self.water.glasses(False) >= 4:
+                self.cook()
+        except Stop as e:
+            self.game.say(f"kitchen: {e}")
+            self.game.close()
+            self.gear.arm()
+
+    def pantry(self):
+        """What the game's own eating menu offers here, in packs inside packs too, as (name, kcal, quench,
+        joy, keeps for less than a month), the menu left open; and the kcal eaten today."""
+        r = self.game.ask("act eat")
+        lines = (r.get("text") or []) if r.get("category") == "INVENTORY" else []
+        today = int((re.search(r"Today: (\d+) kcal", "\n".join(lines)) or [0, 0])[1])
+        if m := re.search(r"Yesterday: (\d+) kcal", "\n".join(lines)):
+            self.diet = {"today": today, "yesterday": int(m[1]),
+                         **{k.lower(): int(n) for k, n in re.findall(r"(Iron|Calcium|Vitamin C): (-?\d+)%", "\n".join(lines))}}
+        found, ends, self.brief = [], None, set()
+        for line in lines:
+            if "CALORIES" in line and "QUENCH" in line:
+                heads = [h for h in ("CALORIES", "QUENCH", "JOY/MAX", "HEALTH", "SHELF LIFE") if h in line]  # empty columns are left out
+                ends = [line.index(h) + len(h) for h in heads]
+            elif re.match(r"\W*Drugs", line):
+                break
+            elif ends and re.search(r"[+-]\d", line) and not re.search("rotten|dirty|edible|Can't|tainted", line):
+                name = re.split(r"\s{3,}", re.sub(r"^[|\s]*(\w(?=[ ▶]))?[ ▶]*", "", line))[0].strip()
+                cut = dict(zip(heads, (line[a:b] for a, b in zip([len(name)] + ends, ends))))
+                kcal, quench, joy = (int((re.search(r"[+-]\d+", cut.get(h, "")) or ["0"])[0]) for h in ("CALORIES", "QUENCH", "JOY/MAX"))
+                if re.search(r"hour|\b[1-3] days?\b", cut.get("SHELF LIFE", "")):
+                    self.brief.add(name)
+                found.append((name, kcal, quench, joy, bool(re.search(r"day|\b[1-4] week", cut.get("SHELF LIFE", "")))))
+        self.larder = found
+        return found, today, r
+
+    def consume(self, drink):
+        """Eat or drink the best thing at hand; its name, or None."""
+        s = self.game.state()  # before the menu opens
+        now = self.sky.hours(s)
+        thin, light = self.body.thin(s), re.search("underweight|emaciat|skelet", s.get("weight_feeling", ""), re.I)
+        found, today, r = self.pantry()
+        if s.get("morale", 0) < 5:  # what tastes good lifts the mood, and what is hated presses it down further
+            found = [(name, kcal, quench, 2 * joy, soon) for name, kcal, quench, joy, soon in found]
+        self.too_full = False
+        best, spoons = [], []
+        glasses = [h for h in self.notes.trips.get("glasses", []) if now - 6 < h <= now]
+        parched = re.search("dehydr|parched|very", s["thirst"], re.I)  # seltzer and beer quench as well as water
+        for name, kcal, quench, joy, soon in found:
+            if re.search(self.TOXIC_RAW, name):
+                continue
+            strong = bool(re.search(self.body.ALCOHOL, name, re.I))
+            if strong and len(glasses) >= (4 if parched else 1):  # one glass is a drink, ten are a poison
+                continue
+            awake = bool(re.search(self.STIMULANT, name, re.I))
+            if awake and 0 <= now - self.notes.trips.get("awake", -99) < 8:
+                continue
+            if drink and quench >= 10:
+                raw = bool(re.match(r"water\b", name))  # out of a pond: only when there is nothing else
+                if raw and self.water.boiling:
+                    continue
+                best.append((quench / 5 + joy - 60 * strong - 30 * awake - 20 * raw, name))
+            elif not drink and kcal >= (40 if soon else 50) and quench < 40 and not strong:
+                best.append((kcal / 25 + joy + 10 * soon + min(quench, 0) / 4, name))
+            elif not drink and kcal >= 15 and -10 < quench < 40 and joy > (-10 if light else -6) and not strong:  # bitter greens feed too
+                spoons.append((kcal / 25 + joy, name))
+        if not drink and today > 3500:  # hunger comes back sooner than the body needs anything
+            self.game.close()
+            self.too_full = True
+            return None
+        if not drink and "eckish" in s["hunger"]:  # who is too light takes sugar too, but no raw flour
+            spoons = [a for a in spoons if thin and a[0] > 0 or light and not re.search("flour|starch", a[1])]
+        for _score, name in sorted(best or spoons, reverse=True)[:3]:  # sugar, sprinkles, flour: better than nothing
+            if r.get("category") != "INVENTORY":
+                r = self.game.ask("act eat")
+            first = len(self.game.messages)
+            if self.game.choose(re.escape(name) + r"(?! \(rotten| \(dirty)", r, take=False) and self.days.activity("act CONFIRM", other="no") and re.search(
+                    "You (eat|drink|consume|swallow|take|slurp|chew)", " ".join(self.game.messages[first:])):
+                if re.search(self.body.ALCOHOL, name, re.I):
+                    self.body.tipsy = self.notes.trips["tipsy"] = now
+                    self.notes.trips["glasses"] = glasses + [now]
+                    self.notes.trips_file.write_text(json.dumps(self.notes.trips))
+                if re.search(self.STIMULANT, name, re.I):
+                    self.notes.trips["awake"] = now
+                    self.notes.trips_file.write_text(json.dumps(self.notes.trips))
+                return name
+            if self.too_full:
+                self.game.close()
+                return None
+            r = {}
+        self.game.close()
+        return None
+
+    def larder_told(self, what=""):
+        n = self.food_left()
+        soon = min(n, self.notes.trips.get("brief", 0))
+        return f"{n} portions {what}".strip() + (f" ({soon} of them spoil within three days)" if soon else "")
+
+    def per_pound(self, name, kcal):
+        """The kcal in a pound of it: nuts hold five times what stewed berries do."""
+        known = self.notes.trips.setdefault("per_pound", {})
+        if name not in known:
+            weight = re.search(r"Weight: ([\d.]+) lbs", str(self.game.ask(f"info {name}")))
+            known[name] = round(kcal / float(weight[1])) if weight and float(weight[1]) else 1600
+        return known[name]
+
+    def food_left(self):
+        """Portions of 400 kcal at home that are eaten gladly, counted from the eating menu when he is there, else as
+        last counted: names alone took soy sauce, flowers and a cheese long gone for five meals, and he starved on them."""
+        base, s = self.notes.base_tile(), self.game.state()
+        now = self.sky.hours(s)
+        if not base:
+            return 0
+        if s["pos"][2] == base[2] and max(abs(s["pos"][i] - base[i]) for i in (0, 1)) <= 1 and \
+                s.get("category", "DEFAULTMODE") == "DEFAULTMODE" and not 0 <= now - self.notes.trips.get("counted", -99) < .1:
+            found = self.pantry()[0]
+            self.game.close()
+            if (look := self.game.ask("look 1")).get("items") is not None:  # a meal just taken from a heap still counted as there
+                self.notes.note_items(look)
+            lying = [n.split(" > ")[-1] for at, names in self.notes.seen.items() for n in names
+                     if max(abs(a - b) for a, b in zip(map(int, at.split(",")), base)) <= 1]
+            count = {m[2].strip(): int(m[1]) for n in lying if (m := re.match(r"(\d+) x ([^(]+)", n))}
+            total = unroasted = brief = 0
+            for name, kcal, _quench, joy, _soon in found:
+                shelled = "shelled hickory nuts" in name  # roasting makes them good
+                if kcal < 15 or joy < -2 and not shelled or re.search(self.TOXIC_RAW, name) or re.search(self.body.ALCOHOL, name, re.I):
+                    continue
+                before = total
+                plain = re.sub(r"^[\d.]+(lbs)? ?|[(].*", "", name).strip()
+                if plain in count:
+                    total += kcal * count[plain]
+                elif m := re.match(r"([\d.]+)lbs", name):  # a heap, told by its weight
+                    total += float(m[1]) * self.per_pound(plain, kcal)
+                elif m := re.search(r"\(([\d.]+)(m?)L\)", name):  # by the glass
+                    total += kcal * max(1, float(m[1]) * (.004 if m[2] else 4))
+                else:
+                    total += kcal * int((re.match(r"(\d+) ", name) or re.search(r"\((\d+)\)", name) or [0, 1])[1])
+                unroasted += (total - before) * shelled
+                brief += (total - before) * (name in self.brief)
+            self.notes.trips["counted"], self.notes.trips["portions"], self.notes.trips["unroasted"] = now, round(total / 400), unroasted // 400
+            self.notes.trips["brief"] = round(brief / 400)
+            self.notes.trips_file.write_text(json.dumps(self.notes.trips))
+        return self.notes.trips.get("portions", 0)
+
+    @staticmethod
+    def left(hazard, now):
+        """What is left of that danger: they wander off with the days, slower where the survivor died."""
+        if re.search("turret|searchlight", hazard[4]):
+            return hazard[2]
+        return hazard[2] / 2 ** (abs(now - hazard[3]) / (96 if hazard[4] == "died here" else 48))

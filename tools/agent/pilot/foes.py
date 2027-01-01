@@ -1,0 +1,166 @@
+"""Who is around, what they can do, and how a fight against them would go."""
+import json
+import re
+
+from .part import Part
+from .tables import DANGER, HABITS, danger_of, first_match
+
+
+class Foes(Part):
+    """Who is around, what they can do, and how a fight against them would go."""
+
+    HEARD = re.compile(r"You hear .*(moan|groan|grunt|wheez|gasp|shuffl|growl|shriek)", re.I)
+    ARMOURED = r"\bcop\b|hazmat|fireman|firefighter|soldier|swat|guard|skelet|armou?red|hulk|brute|riot|armor|bio-op|pupating"
+    SHOOTS = "thorny|spitter|shocker|feral|turret|soldier"
+    BREATHES = r"feral|maniac|murderer|scientist|survivalist|militia|bandit"  # the dead do not mind the gas
+    ARMORED = r"amalgamation|soldier|armou?red|kevlar|skeletal juggernaut|riot|swat"
+    PREY = r"^(\w+ chick$|chick$|chicken|rooster|duck|goose|turkey|pheasant|grouse|quail|pigeon|rabbit|hare|cottontail|squirrel|groundhog|woodchuck)"
+
+    def start(self):
+        self.enemies = set()  # kinds that were hostile; one that bites and backs off is "neutral" meanwhile
+        self.shrugged = self.notes.trips.setdefault("shrugged", {})  # name: how often the usual weapon did it no harm
+
+    def hostiles(self, s, within=60):
+        return [c for c in s.get("creatures", []) if c["dist"] <= within and not c.get("dz") and
+                (c["attitude"] == "hostile" or c["attitude"] == "neutral" and not c.get("person") and
+                 # one that stands right here in between bites blocks the way just the same
+                 (c["name"] in self.enemies or c["dist"] <= 2 and first_match(DANGER, c["name"], None) is not None))]
+
+    def danger(self, creatures):
+        """Those near count fully, those far hardly."""
+        return sum(danger_of(c["name"]) * self.body.bars(c["health"]) / 5 *
+                   min(1, 12 / max(c["dist"], 1)) for c in creatures)
+
+    def describe(self, s, foes):
+        return (f"Health (5 bars is full): head {self.body.bars(s['hp'].get('head', ''))}, torso "
+                f"{self.body.bars(s['hp']['torso'])}. Stamina {self.body.bars(s['stamina'])} of 5. "
+                f"{s['pain'] or 'No pain'}. Weapon: {s['wielding']}.{self.weakness(s)}\nEnemies: " +
+                ("; ".join(f"{c['name']}{' (a human with ' + (c['wields'] or 'empty hands') + ')' if c.get('person') else ''} "
+                           f"{c['dist']} m away, health {self.body.bars(c['health'])} of 5"
+                           for c in sorted(foes, key=lambda c: c["dist"])[:8]) or "none") +
+                (f"; and {len(foes) - 8} more behind them" if len(foes) > 8 else "") + "." +
+                "".join(f" A {c['name']}: {habit}." for name, c in {c["name"]: c for c in foes}.items()
+                        if (habit := first_match(HABITS, name, ""))))
+
+    def odds(self, s, foes, narrow=False):
+        """The enemies' strength over ours; 1 is an even fight. In the open several at once hold, crush and
+        surround, so a group is worth much more than its members; in a @p narrow place they come one by one."""
+        group = sum(min(1, 15 / max(c["dist"], 1)) for c in foes)
+        crowd = .7 if narrow else 1 + .25 * max(0, group - 1)
+        pain = first_match([("mild", .95), ("moderate", .85), ("distract", .7), (".", .5)], s["pain"], 1)
+        ours = 4.5 * self.body.worst_hp(s) / 5 * (.35 + .65 * self.body.bars(s["stamina"]) / 5) * pain * self.grip(s)
+        first = min(foes, key=lambda c: c["dist"], default=None)
+        blunt = bool(first and re.search(self.ARMOURED, first["name"], re.I) and re.search(self.gear.BLADES, s["wielding"], re.I))
+        harm = first.get("harm") if first else None  # the game's figure for this weapon on this enemy, armour taken off
+        vain = 2 if blunt else 1 if harm is None else min(4, max(1, 1.5 / max(harm, .1)))
+        return self.danger(foes) * crowd * vain / max(ours, .1)
+
+    @staticmethod
+    def grip(s):
+        """What our blows are worth, 1 for a sound arm with a weapon. Pain takes the strength: a fist at strength 2
+        does no harm at all, and 24 such blows at a zombie child were the end of him."""
+        strength = min(1, s.get("lowered_stats", {}).get("str", 8) / 8)
+        return max(.08, .5 * strength ** 1.5) if s["wielding"] == "nothing" else .4 + .6 * strength
+
+    def weakness(self, s):
+        """What the bars do not show: strength, pace and a weapon about to break."""
+        low, text = s.get("lowered_stats", {}), ""
+        if low.get("str", 8) <= 5:
+            text += f" Pain or illness has the strength down to {low['str']} (8 is average)" + \
+                (": bare-handed blows do no damage at all." if s["wielding"] == "nothing" and low["str"] <= 3 else ", blows are weak.")
+        if s.get("speed", 100) < 75:
+            text += f" The survivor moves and strikes at {s['speed']}% of the normal speed."
+        if s.get("can_run") is False:
+            text += " Running is not possible."
+        for name, harm in {c["name"]: c["harm"] for c in s.get("creatures", []) if c["attitude"] == "hostile" and
+                           c["dist"] <= 30 and c.get("harm", 9) < 1}.items():
+            text += f" Blows with what is in hand do next to nothing to the {name} ({harm} damage per second)" + \
+                (": points and edges slide off bones, a heavy blunt thing breaks them." if "skelet" in name else ".")
+        if re.match(r"(\|\.|\\\.|\.)", s["wielding"]):
+            text += " The weapon is close to breaking."
+        elif s["wielding"].startswith("|\\"):
+            text += " The weapon is worn and may snap in a long fight."
+        return text
+
+    @staticmethod
+    def pace(foe):
+        """How fast it is next to us at a walk: the game's own figure, or what it says about it in words."""
+        if "pace" in foe:
+            return foe["pace"]
+        return first_match([("immobile", 0), ("much faster", 1.5), ("bit faster", 1.1), ("faster", 1.25),
+                            ("as fast", 1), ("bit slower", .85), ("much slower", .45), ("slower", .7)],
+                           foe.get("speed", ""), 1)
+
+    def unseen(self, s, foes):
+        """How much stronger they are by those the dark still hides: heard just now, or likely in a built-up
+        street. Where two are close at night, more are coming."""
+        if not self.sky.dark(s) or sum(c["dist"] <= 5 for c in foes) < 2:
+            return 0
+        x, y = (p // 24 for p in s["pos"][:2])
+        town = sum(max(abs(x - bx), abs(y - by)) <= 2 for bx, by in self.places.built)
+        return .2 * sum(bool(self.HEARD.search(m)) for m in self.game.messages[-8:]) + .05 * town
+
+    def ahead_of(self, foes, x, y, speed=1):
+        """How far the nearest of them still is once we have walked to that offset."""
+        return min(max(abs(x - c["dx"]), abs(y - c["dy"])) - max(abs(x), abs(y)) * self.pace(c) / speed for c in foes)
+
+    def shied_from(self, foes):
+        """What the decider cannot know from one look: that this one was there before, and let him go."""
+        times = [d for name, d in self.combat.shied if name == foes[0]["name"]]
+        return (f"\nEarlier on this same way the survivor already turned back {len(times)} times from a {foes[0]['name']} "
+                f"(at {', '.join(map(str, times[-5:]))} m), and it did not come after them; each time the way began anew."
+                if len(times) > 1 else "")
+
+    def beware(self, s, foes):
+        """Where a gang stood that is too strong: the ways after this one lead around it. Also after a save is put back,
+        for the gang stands there again."""
+        foes = [c for c in foes if c["dist"] <= 30 and danger_of(c["name"]) >= .3]
+        home = self.notes.base_tile()
+        if not foes:
+            return
+        first = max(foes, key=lambda c: danger_of(c["name"]))
+        at = [(p + first[d]) // 24 for p, d in zip(s["pos"], ("dx", "dy"))]
+        if home and max(abs(at[i] - home[i] // 24) for i in (0, 1)) < 2:  # no way leads around the own door
+            return
+        power, now = round(sum(danger_of(c["name"]) * self.body.bars(c["health"]) / 5 for c in foes), 1), round(self.sky.hours(s), 2)
+        same = [h for h in self.notes.trips["hazards"] if h[:2] == at and h[4] == first["name"] and abs(now - h[3]) < 24]
+        if same and same[0][2] >= power:
+            return
+        self.notes.trips["hazards"] = [h for h in self.notes.trips["hazards"] if h not in same] + [[*at, power, now, first["name"]]]
+        self.notes.trips_file.write_text(json.dumps(self.notes.trips))
+        self.notes.mark()
+
+    @staticmethod
+    def short(name):
+        return re.split(r" [>(\[]", re.sub(r"^[^\w]+", "", name))[0].replace(",", " ")
+
+    def guarded(self, s, foe):
+        """Where a turret or its searchlight stands, others do: no way leads past there again."""
+        at = [(p + foe[d]) // 24 for p, d in zip(s["pos"], ("dx", "dy"))]
+        if re.search("turret|searchlight", foe["name"]) and \
+                not any(h[:2] == at and h[4] == foe["name"] for h in self.notes.trips["hazards"]):
+            self.notes.trips["hazards"].append([*at, 40, round(self.sky.hours(s), 2), foe["name"]])
+            self.notes.mark()
+
+    def quiet(self, x, y):
+        """Seen with own eyes: nobody is left around that map tile."""
+        for h in self.notes.trips["hazards"]:
+            if max(abs(h[0] - x), abs(h[1] - y)) <= 1 and not re.search("turret|searchlight", h[4]):
+                h[2] = round(h[2] / 4, 1)
+        self.notes.trips.setdefault("cleared", []).append([x, y, round(self.sky.hours(self.game.state()))])
+        self.notes.trips_file.write_text(json.dumps(self.notes.trips))
+
+    def stalked(self, s):
+        """Whether one of those that no door gives way to, but nobody outruns, was about in the last two hours."""
+        now = self.sky.hours(s)
+        if any(re.search(self.house.SHUT_OUT, c["name"], re.I) for c in self.hostiles(s, 20)):
+            self.notes.trips["stalked"] = now
+            self.notes.trips_file.write_text(json.dumps(self.notes.trips))
+        if "portal storm" in s.get("weather", "").lower():
+            return True
+        return abs(now - self.notes.trips.get("stalked", -99)) < (8 if self.sky.dark(s) else 2)
+
+    def met(self, here, route, now):
+        """How much of what was met before stands along that way, from map tile @p here."""
+        return sum(self.kitchen.left(h, now) for h in self.notes.trips["hazards"]
+                   if min([max(abs(h[0] - here[0] - wx), abs(h[1] - here[1] - wy)) for wx, wy in route] or [9]) <= 1)
