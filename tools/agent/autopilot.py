@@ -3555,7 +3555,7 @@ class Autopilot:
             x, y, _z = self.state()["pos"]
             look = [f for word in self.HEARTH for f in self.ask(f"look 1 {word}").get("features", [])]
             if not look:
-                raise Stop("nothing beside the store that holds a fire")
+                return self.purify()
             tile = f"@{x + look[0]['dx']},{y + look[0]['dy']}"
             made = []
             self.sip(tile)
@@ -3721,6 +3721,28 @@ class Autopilot:
                     raise
             finally:
                 self.boiling = False
+
+    def purify(self):
+        """Without a hearth: tablets or bleach make the raw water at the store clean, a litre at a time."""
+        if self.glasses(False) < 4:
+            raise Stop("nothing beside the store that holds a fire")
+        before = self.glasses(True)
+        while (raw := self.glasses(False)) >= 4:
+            self.boiling = True
+            try:
+                self.make("1 clean water")
+            except Stop as e:
+                if "missing" in str(e) and self.glasses(True) == before:
+                    raise Stop("nothing beside the store that holds a fire, and nothing that purifies water") from e
+                if "missing" not in str(e):
+                    raise
+                break
+            finally:
+                self.boiling = False
+            if self.glasses(False) >= raw:
+                break
+        self.arm()
+        self.say(f"purified water: {self.glasses(True) - before:g} glasses")
 
     def butcher(self):
         """Cut up the fresh game that lies beside the store, or was brought along."""
