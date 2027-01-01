@@ -1375,6 +1375,30 @@ class Autopilot:
                  for m in re.finditer(r"(?:^ *wielding|^|[>,:]) *([^>,:\[\]\n]+?) \[(\d+)/\d+ rounds\]", text, re.M)]
         return [(n, name) for _, n, name in sorted(found, reverse=True) if n and not re.search("magazine|speedloader|belt", name)]
 
+    AFAR = re.compile("boomer|bloated|gas|acid|spitter|corrosive|shocker|necro|hulk|brute|grabber|grappler|smoker|feral|soldier|turret", re.I)
+
+    def worth_a_bullet(self, s, foes, odds, guns):
+        """What speaks for and against a shot: rounds are few and a bang is heard by the whole street; some must never come close."""
+        rounds, hp = sum(n for n, _ in guns), self.worst_hp(s)
+        said = [f"Shoot or strike? {rounds} rounds are loaded, for {len(foes)} of them; one of the dead takes two to five hits, and rounds are hard to find."]
+        never = sorted({c["name"] for c in foes if self.AFAR.search(c["name"])})
+        if never:
+            said.append(f"The {' and '.join(never)} does its worst up close or from afar: a good one to shoot before it gets there.")
+        elif odds <= .5 and hp >= 3 and self.bars(s["stamina"]) >= 2.5:
+            said.append("They are weak against him: blows are enough, and the rounds are saved for what is strong.")
+        elif odds > 1:
+            said.append("They are stronger than he is with blows: this is what the rounds are kept for, unless he can simply get away.")
+        at, now = [p // 24 for p in s["pos"][:2]], self.hours(s)
+        near = [h for h in self.trips["hazards"] if max(abs(h[0] - at[0]), abs(h[1] - at[1])) <= 3 and now - h[3] < 24 * 10 and h[4] != "died here"]
+        if near:
+            said.append("Within earshot of a shot were seen lately: " + ", ".join(
+                f"{h[4]} {24 * max(abs(h[0] - at[0]), abs(h[1] - at[1]))} m off" for h in sorted(near, key=lambda h: -h[2])[:4]) + "; the bang may bring them.")
+        else:
+            said.append("Nothing else dangerous was seen lately within earshot.")
+        if not self.away(s):
+            said.append("This is his own house: a shot calls the neighbourhood to his door.")
+        return " " + " ".join(said)
+
     AIMED = {"Current": "FIRE", "Regular": "AIMED_SHOT", "Careful": "CAREFUL_SHOT", "Precise": "PRECISE_SHOT"}
 
     def aims(self):
@@ -1656,8 +1680,8 @@ class Autopilot:
                     (choked or s["wielding"] == "nothing") else
                     gassed if gassed and odds > .5 else
                     "shut_door" if "shut_door" in options else
-                    self.best_shot(aims, foes, options) if any(k.startswith("shoot") for k in options) and (odds > .6 or not near_by) and best_aim >= 30 and stance != "leave" else
-                    "draw_gun" if "draw_gun" in options and odds > .8 and stance == "fight" else
+                    self.best_shot(aims, foes, options) if any(k.startswith("shoot") for k in options) and (odds > .6 or self.AFAR.search(foes[0]["name"])) and best_aim >= 30 and stance != "leave" else
+                    "draw_gun" if "draw_gun" in options and (odds > .8 or self.AFAR.search(foes[0]["name"])) and stance == "fight" else
                     "take_weapon" if near_by and "take_weapon" in options else
                     away if away and stance == "leave" else
                     "take_weapon" if "take_weapon" in options else
@@ -1675,6 +1699,7 @@ class Autopilot:
                      f" They can stand on {sides} sides of you; several at once hold and crush.") +
                     (" In the dark only those within a few steps are seen; more of them are coming." if hidden > .3 else "") +
                     self.shied_from(foes) +
+                    (self.worth_a_bullet(s, foes, odds, guns) if guns and any(re.match("shoot|draw", k) for k in options) else "") +
                     (" Your last ten moves have not lowered its health at all: go on like this and you lose." if futile else "") +
                     (f" An arm or leg is down to {self.worst_limb(s)} of 5; broken, it cannot hold or stand."
                      if self.worst_limb(s) <= 2 else "") +
