@@ -3266,6 +3266,9 @@ class Autopilot:
         """One rest, errand or trip; False when there is nothing left to do."""
         s = self.state()
         clock = f"{s['date'].split(', ')[-1]} {s['time']}"
+        if any(c["dist"] <= 5 for c in self.hostiles(s)):  # started, or back from a mishap, with one of them right there
+            self.fight(6)
+            s = self.state()
         self.no_progress(s, clock)
         self.health_watch(s, clock)
         self.get_breath(s, clock)
