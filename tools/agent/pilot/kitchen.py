@@ -3,6 +3,7 @@ import json
 import re
 
 from .part import Part, Stop
+from .tables import plain_name, vitamin_table
 from .skills import skill
 
 
@@ -318,6 +319,12 @@ class Kitchen(Part):
         self.larder = found
         return found, today, r
 
+    def wholesome(self, name):
+        """How much that food is worth for the vitamins today's meals still lack: bacon won every time over forty handfuls
+        of mulberries, and the vitamin C stood at nothing."""
+        holds = vitamin_table().get(plain_name(name), {})
+        return 25 * sum(min(1, 4 * part) for word, part in holds.items() if self.diet.get(word, 100) < 65)
+
     def consume(self, drink):
         """Eat or drink the best thing at hand; its name, or None."""
         s = self.game.state()  # before the menu opens
@@ -345,7 +352,7 @@ class Kitchen(Part):
                     continue
                 best.append((quench / 5 + joy - 60 * strong - 30 * awake - 20 * raw, name))
             elif not drink and kcal >= (40 if soon else 50) and quench < 40 and not strong:
-                best.append((kcal / 25 + joy + 10 * soon + min(quench, 0) / 4, name))
+                best.append((kcal / 25 + joy + 10 * soon + min(quench, 0) / 4 + self.wholesome(name), name))
             elif not drink and kcal >= 15 and -10 < quench < 40 and joy > (-10 if light else -6) and not strong:  # bitter greens feed too
                 spoons.append((kcal / 25 + joy, name))
         if not drink and today > 3500:  # hunger comes back sooner than the body needs anything

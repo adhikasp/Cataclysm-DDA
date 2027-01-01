@@ -116,10 +116,10 @@ def first_match(table, name, other):
 
 
 @functools.cache
-def edible_names():
-    """Every food of the game that feeds and is not foul, by its names, out of the game's own data."""
+def foods():
+    """Every food of the game as (names, its entry, what looks a key up there or in what it is copied from), out of the game's own data."""
     raw = {}
-    for file in (Path(__file__).resolve().parents[3] / "data/json/items").rglob("*.json"):
+    for file in (Path(__file__).parents[3] / "data/json/items").rglob("*.json"):
         for i in json.loads(file.read_text()):
             if key := i.get("id", i.get("abstract")):
                 raw.setdefault(key if isinstance(key, str) else key[0], i)
@@ -130,19 +130,53 @@ def edible_names():
                 break
             i = raw.get(i.get("copy-from"))
         return other if i is None else i.get(key, other)
-    names = set()
+    found = []
     for i in raw.values():
-        if "id" in i and get(i, "comestible_type", "") == "FOOD" and get(i, "calories", 0) >= 30 and get(i, "fun", 0) > -10:
+        if "id" in i and get(i, "comestible_type", "") == "FOOD":
             name = get(i, "name", "")
             name = name if isinstance(name, dict) else {"str": name}
-            names |= {name[k].lower() for k in ("str", "str_sp", "str_pl") if name.get(k)} | {name.get("str", "").lower() + "s"}
+            found.append(({name[k].lower() for k in ("str", "str_sp", "str_pl") if name.get(k)} | {name.get("str", "").lower() + "s"}, i, get))
+    return found
+
+
+@functools.cache
+def edible_names():
+    """Every food that feeds and is not foul, by its names."""
+    names = set()
+    for called, i, get in foods():
+        if get(i, "calories", 0) >= 30 and get(i, "fun", 0) > -10:
+            names |= called
     return {n for n in names if not re.search(r"tainted|human|mutant|acorn|\bnuts?\b|in shell|seed|\bdough|batter", n)} - {"s", ""}
+
+
+DAILY = {"vitC": ("vitamin c", 90e3), "iron": ("iron", 18e3), "calcium": ("calcium", 1e6)}  # the game's id, its eating menu's word, a day's need in μg
+
+
+@functools.cache
+def vitamin_table():
+    """What part of a day's need one portion holds, by name."""
+    table = {}
+    for called, i, get in foods():
+        holds = {}
+        for entry in get(i, "vitamins", None) or []:
+            m = re.match(r"([\d.]+) ?(mg|g)?", str(entry[1]))
+            if entry[0] in DAILY and m:
+                word, need = DAILY[entry[0]]
+                holds[word] = float(m[1]) / 96 if isinstance(entry[1], int) else float(m[1]) * {"mg": 1e3, "g": 1e6}.get(m[2], 1) / need
+        for name in called:
+            table.setdefault(name, holds)
+    return table
+
+
+def plain_name(name):
+    """The name of what a line of a list holds, without number, pack and state."""
+    name = re.sub(r"^\W*(\d+ x |[\d.]+ ?(lbs?|mL|L|kg|g) (of )?|\d+ )?", "", name.split(" > ")[-1])
+    return re.sub(r" ?[(\[⁺].*", "", name).strip().lower()
 
 
 def edible(name):
     """Whether that line of a list names food, in whatever it is packed."""
-    name = re.sub(r"^\W*(\d+ x |[\d.]+ ?(lbs?|mL|L|kg|g) (of )?|\d+ )?", "", name.split(" > ")[-1])
-    return re.sub(r" ?[(\[⁺].*", "", name).strip().lower() in edible_names()
+    return plain_name(name) in edible_names()
 
 
 def danger_of(name):
@@ -167,7 +201,7 @@ DRINK = ["clean water", "apple cider", "juice", "soda", "cola", "milk", "tea", "
 
 # What a place promises, by its name on the map; 0 is not worth the walk.
 PLACES = [(r"lab|microlab|military|bunker|nest|hive|crater|triffid|anthill|mine|sewer|subway|prison", 0),
-          (r"hardware|home improvement|outdoors|\bgun\b|hunting|sporting|army surplus", 12),
+          (r"hardware|home improvement|outdoors|\bgun\b|hunting|sporting|surplus", 12),
           (r"garage|police|pawn|fire station|farm|cabin|lumber|workshop|scrap", 9),
           (r"grocer|supermarket|butcher|food|megastore|warehouse|pharmacy|library|book", 8),
           (r"^house|home|mansion|duplex|apartment|gas station|doctor|clinic|electronic", 7),
