@@ -1021,7 +1021,7 @@ class Autopilot:
                 if fast:
                     offer("run_away", f"six steps away at a run, ending {fast[0][0]:.0f} m ahead of them; "
                           "costs breath", lambda: self.leave(s, fast, True))
-            if self.aim and foes[0]["dist"] > 6 and not held and not crawls:
+            if self.aim and foes[0]["dist"] > 6 and not held and not crawls and not self.sore_abroad(s):
                 offer("carry_on", f"take no further notice of them and go on {self.aim}", lambda: True)
             stance, fresh = self.encounter(s, foes, options, odds) if options else (None, False)
             if fresh:  # the answer may have taken a while, and moves by hand
@@ -1308,6 +1308,11 @@ class Autopilot:
                 "in pain" if re.search("unmanag|severe|intense" if self.away(s) else self.TOO_SORE, s["pain"], re.I) else
                 "bitten, with nothing to clean it" if self.festers and "Bite (" in str(s["effects"]) and self.away(s) else None)
 
+    def sore_abroad(self, s):
+        """Hurt enough on the way out that the next fight starts badly: the way on is for another day."""
+        return "pain has grown on the way out" if not self.desperate and self.away(s) and \
+            re.search("distract|" + self.TOO_SORE, s["pain"], re.I) else None
+
     holds = set()  # furniture that did not break
     larder = []  # the last such list of what there is to eat
     diet = {}  # what the eating menu last said was eaten, in kcal and in percent of the vitamins needed
@@ -1543,7 +1548,7 @@ class Autopilot:
                 s = self.state()
                 if how == "alone":
                     self.passed = [(c["name"], c["dist"]) for c in self.hostiles(s)]
-                if bad := self.unfit(s):
+                if bad := self.unfit(s) or self.sore_abroad(s):
                     raise Stop(f"turning back, {bad}: {self.describe(s, [])}")
                 self.rest(20, 4, False)  # the noise brings more of them, and they should find us with breath
                 s = self.state()
