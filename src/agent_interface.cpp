@@ -980,6 +980,7 @@ void write_surroundings( JsonOut &json, int radius, const std::string &filter )
     std::set<const vehicle *> vehicles;
     for( const tripoint_bub_ms &p : points ) {
         std::string name;
+        bool fence = false;
         if( const optional_vpart_position vp = here.veh_at( p ) ) {
             if( !vehicles.insert( &vp->vehicle() ).second ) {
                 continue;
@@ -990,8 +991,10 @@ void write_surroundings( JsonOut &json, int radius, const std::string &filter )
         } else {
             const ter_t &t = here.ter( p ).obj();
             const char glyph = ter_glyph( t );
+            // on the map it looks like a wall; asked for, all of it, to find a place where it can be climbed
+            fence = !filter.empty() && here.has_flag( ter_furn_flag::TFLAG_CLIMBABLE, p );
             if( glyph != '+' && glyph != '\'' && glyph != '<' && glyph != '>' && glyph != '"' &&
-                !can_forage( p ) ) {
+                !fence && !can_forage( p ) ) {
                 continue;
             }
             name = t.name();
@@ -1000,7 +1003,7 @@ void write_surroundings( JsonOut &json, int radius, const std::string &filter )
             continue;
         }
         // The nearest three of each kind are enough to act on.
-        if( ++listed[name] > 3 ) {
+        if( ++listed[name] > 3 && !fence ) {
             continue;
         }
         json.start_object();

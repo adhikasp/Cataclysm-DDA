@@ -925,7 +925,7 @@ class Autopilot:
             if run and self.ask("state")["move_mode"] == "run":
                 self.ask("act toggle_run")
 
-    WALKS = ("narrow_place", "indoors", "go_home", "walk_away", "run_away")
+    WALKS = ("narrow_place", "over_fence", "indoors", "go_home", "walk_away", "run_away")
     held_pass = False  # in a doorway, with a single enemy
     SHUT_OUT = r"amalgamation|wasp|dermatik|\bbee\b"
 
@@ -1299,7 +1299,8 @@ class Autopilot:
                     self.say(f"the {weapon} is out of our hands: " + " ".join(self.messages[-3:])[:200])
                 self.lost = weapon
             # not for one far off: most never come, and the bags must be fetched again
-            if bags_at is None and (1 if len(foes) == 1 else 2) < foes[0]["dist"] <= 7:
+            # and not for one a step or two away: it takes hold while the hands are at the straps
+            if bags_at is None and not {"break_free", *self.WALKS} & set(moves) and 3 <= foes[0]["dist"] <= 7 and (foes[0]["dist"] - 1) / max(.1, self.pace(foes[0])) >= 2:
                 bags_at = s["pos"]
                 if bags := self.lighten():
                     continue
@@ -1363,6 +1364,10 @@ class Autopilot:
                     (door := self.shelter(s)):
                 offer("indoors", f"{door[0]} steps through a door, and shut it: it cannot open doors",
                       lambda: self.go_in(*door[1:]))
+            if not crawls and not held and not near and foes[0]["dist"] <= 20 and (fence := self.fence_out(s, foes)):
+                offer("over_fence", f"{fence[0]} steps to a chain link fence and climb it, some five seconds in all: most of the "
+                      "dead cannot climb, they have to break it or go around, and it gives a long lead",
+                      lambda: self.climb_over(*fence[1:]))
             # nobody outruns the quick ones, but they can be led away from the rest and fought alone
             slow = [c for c in foes if self.pace(c) < 1.25] or foes
             quick = [c for c in foes if c not in slow]
@@ -1385,7 +1390,9 @@ class Autopilot:
                               self.pace(c) >= 1.25 or "feral" in c["name"] for c in foes if c["dist"] <= 30))))
                 if places:
                     offer("walk_away", f"six steps away at a walk, ending {places[0][0]:.0f} m ahead of {'the slow ones' if quick else 'them'}; "
-                          "breath comes back slowly", lambda: self.leave(s, places))
+                          "breath comes back slowly" + (f"; the {close[0]['name']} keeps up with a walk and takes hold again"
+                                                        if (close := [c for c in foes if c["dist"] <= 3 and self.pace(c) >= .6]) else ""),
+                          lambda: self.leave(s, places))
                 fast = self.way_out(s, slow, True) if breath >= 1.5 and s.get("can_run", True) else []
                 if fast:
                     offer("run_away", f"six steps away at a run, ending {fast[0][0]:.0f} m ahead of them; "
@@ -1504,7 +1511,7 @@ class Autopilot:
                "leave": "no fight: get away from them, or put a door or distance between",
                "pass_by": "take no notice of them and go on with the errand, keeping an eye on them"}
     SHOOTS = "thorny|spitter|shocker|feral|turret|soldier"
-    LEAVING = {"walk_away", "run_away", "go_home", "indoors", "shut_door"}
+    LEAVING = {"over_fence", "walk_away", "run_away", "go_home", "indoors", "shut_door"}
     cornered = False
     facing = None  # the encounter that was last decided: who, how strong, and what to do about it
 
@@ -1639,7 +1646,10 @@ class Autopilot:
         """Take up the bags again that were put down for a fight; at home they may lie, before a trip one is put on."""
         if self.base_tile() and not self.away(self.ask("state")):
             return
-        if self.hostiles(self.state(), clear) or not self.do(f"goto @{at[0]},{at[1]}")["ok"]:
+        there = [c for c in self.hostiles(self.state(), 20) if self.pace(c) >= .3 and  # by the time we are there, so is it
+                 max(abs(at[i] - self.state()["pos"][i] - c[d]) for i, d in ((0, "dx"), (1, "dy"))) <= clear]
+        if there or self.hostiles(self.state(), clear) or not self.do(f"goto @{at[0]},{at[1]}")["ok"] or \
+                self.hostiles(self.state(), 4):
             self.say(f"LEFT BEHIND at @{at[0]},{at[1]}: " + ", ".join(bags))
             return
         for bag in bags:
@@ -3413,6 +3423,8 @@ class Autopilot:
 
     def blocked(self, why, s, goal):
         """Nothing leads on to the map tile @p goal: whoever watches knows a way, or not. True to try again."""
+        if (link := self.link(s, goal)) and self.climb_over(*link):
+            return True
         over = self.wire(s, goal)
         answer = self.handback("way", why, {"go": "try again, after a step by hand", "home": "give it up, home"} | (
             {"over": "step over the barbed wire there: " + self.WIRE} if over else {}), self.describe(s, self.hostiles(s, 20)), "home")[0]
@@ -3429,6 +3441,8 @@ class Autopilot:
 
     def over_wire(self, s, goal, target, rule="round"):
         """Step over the wire toward the map tile @p goal, if there is some and that is wanted. Whether he is across."""
+        if (link := self.link(s, goal)) and self.climb_over(*link):  # costs seconds and no blood
+            return True
         if (over := self.wire(s, goal)) and self.climbs is None:  # thought over once, for every fence on the way
             self.climbs = self.trips.get("climbs") and self.worst_hp(s) >= 3 or self.handback("fence", f"barbed wire is in the way to {target}", {
                 "over": "step over it, here and wherever it is in the way: " + self.WIRE,
@@ -3437,18 +3451,68 @@ class Autopilot:
             self.trips["climbs"] = self.climbs or self.trips.get("climbs", False)  # and on later trips, while he is well
         return bool(over and self.climbs and self.step_over(*over))
 
+    LINKS = "chain link fence"
+
+    def links(self):
+        """The tiles of chain link fence in sight, as offsets: no step leads over them, but hands do."""
+        return {(f["dx"], f["dy"]) for f in self.ask("look 25 " + self.LINKS).get("features", []) if f["name"] == self.LINKS}
+
+    def climb_over(self, at, way):
+        """Over the chain link fence beside the tile @p at: some five seconds up, one step down. Whether he is across."""
+        if self.state()["pos"][:2] != at and not self.do(f"goto @{at[0]},{at[1]}")["ok"] or self.state()["pos"][:2] != at:
+            return False
+        for _ in range(4):  # hands slip, the more so when out of breath
+            r = self.ask("act examine")
+            for answer in ("act " + way, "act YES", "act YES"):  # the second one puts away what takes both hands
+                if r.get("category") is None and answer == "act YES":
+                    break
+                r = self.ask(answer)
+            if self.state()["pos"][:2] != at:
+                self.do("act " + way)
+                self.say(f"climbed over the fence, now at {self.state()['pos']}")
+                return True
+            if self.hostiles(self.state(), 1):
+                break
+        return False
+
+    def fence_out(self, s, foes):
+        """(steps, where to stand, which way) for the nearest chain link fence that all of @p foes stay behind, if there is
+        time to climb it before the first of them is there."""
+        if any(self.bars(v) < 2 for k, v in s["hp"].items() if "arm" in k) or self.bars(s["stamina"]) < 1 or not (links := self.links()):
+            return None
+        (rx, ry), (px, py, _z), found = s["map_radius"], s["pos"], []
+        steps = self.spread(s, [(0, 0)])
+        for x, y in links:
+            for dx, dy in ((0, 1), (0, -1), (1, 0), (-1, 0)):
+                n, (bx, by) = steps.get((x - dx, y - dy), 99), (x + dx, y + dy)
+                if n > 10 or (x + dy, y + dx) not in links or (x - dy, y - dx) not in links or abs(bx) > rx or abs(by) > ry or \
+                        s["map"][by + ry][bx + rx] not in ".`'," or any((c["dx"] - x) * dx + (c["dy"] - y) * dy >= 0 for c in foes):
+                    continue
+                if min(max(abs(x - dx - c["dx"]), abs(y - dy - c["dy"])) - 1 - (n + 6) * self.pace(c) for c in foes) > 0:
+                    found.append((n, [px + x - dx, py + y - dy], self.STEPS[dx, dy]))
+        return min(found) if found else None
+
     def wire(self, s, goal):
         """The nearest place to step over a fence of wire toward the map tile @p goal: where to stand, and which way."""
+        return self.across(s, goal, {(x - s["map_radius"][0], y - s["map_radius"][1]) for y, row in enumerate(s["map"])
+                                     for x, ch in enumerate(row) if ch == "^"})
+
+    def link(self, s, goal):
+        """The same for a chain link fence, which is climbed without harm."""
+        return self.across(s, goal, self.links())
+
+    @staticmethod
+    def across(s, goal, line):
+        """Where to stand, and which way, to get over the nearest part of @p line toward the map tile @p goal."""
         (rx, ry), (px, py, _z), rows, ground = s["map_radius"], s["pos"], s["map"], ".`',\""
         found = []
         for dx, dy, way in ((0, goal[1] - py // 24, "UP" if goal[1] < py // 24 else "DOWN"),
                             (goal[0] - px // 24, 0, "LEFT" if goal[0] < px // 24 else "RIGHT")):
             dx, dy = (dx > 0) - (dx < 0), (dy > 0) - (dy < 0)
-            for y in range(1, len(rows) - 1) if dx or dy else ():
-                for x in range(1, len(rows[y]) - 1):
-                    if rows[y][x] == "^" and rows[y - dy][x - dx] in ground + "@" and rows[y + dy][x + dx] in ground and \
-                            rows[y + dx][x + dy] == "^" == rows[y - dx][x - dy]:  # part of a line across the way
-                        found.append((max(abs(x - dx - rx), abs(y - dy - ry)), [px + x - dx - rx, py + y - dy - ry], way))
+            for x, y in line if dx or dy else ():
+                if abs(x) < rx and abs(y) < ry and rows[y - dy + ry][x - dx + rx] in ground + "@" and \
+                        rows[y + dy + ry][x + dx + rx] in ground and {(x + dy, y + dx), (x - dy, y - dx)} <= line:  # across the way
+                    found.append((max(abs(x - dx), abs(y - dy)), [px + x - dx, py + y - dy], way))
         return min(found)[1:] if found else None
 
     def step_over(self, at, way):
@@ -3539,7 +3603,7 @@ class Autopilot:
             been[px, py] = been.get((px, py), 0) + 1
             if been[px, py] in (2, 4) and pz == 0:  # to and fro inside a fence: up to it, straight on, and over
                 goal = x // 24, y // 24
-                if not self.wire(s, goal):
+                if not self.wire(s, goal) and not self.link(s, goal):
                     self.straight_on(s, goal)
                     s = self.state()
                 if self.over_wire(s, goal, f"@{x},{y}", "over"):
