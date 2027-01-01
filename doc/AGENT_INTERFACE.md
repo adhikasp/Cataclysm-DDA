@@ -35,7 +35,7 @@ or is cut short. `--json` prints the raw replies.
 
 | Command | What it does |
 |---|---|
-| `state` | Date, health, wounds, needs, visible creatures, map around you, new messages |
+| `state` | Date, hours since the start (`since_start`, in seconds), health, wounds, needs, visible creatures, map around you, new messages |
 | `look [RADIUS] [TEXT]` | Visible items, furniture, doors, stairs and vehicles with offsets, or only those with TEXT in their name. Fire, smoke and the like come first, as DANGER |
 | `inv` | What you carry, bag by bag |
 | `gear` | What is worn, with its encumbrance and weight, and every weapon in reach with the damage per second the game shows for it |

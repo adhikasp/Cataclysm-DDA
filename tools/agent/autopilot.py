@@ -1061,7 +1061,7 @@ class Autopilot:
             done = act[choice]()
             if held and choice in self.WALKS:  # broke loose or tried to, that took the turn, unless the clock stood still
                 now = self.ask("state")
-                done = (now["time"], now["pos"]) != (s["time"], s["pos"])
+                done = any(now.get(k) != s.get(k) for k in ("time", "since_start", "pos"))
             with open(self.state_dir / "moves.log", "a") as f:  # to see afterwards what each move came to
                 f.write(f"{s['time']} {s['pos'][:2]} {choice} {done} " + " ".join(
                     f"{c['name']}{c['dx']:+d}{c['dy']:+d}" for c in foes[:5]) + f" | {s['stamina']} | {self.refused}\n")
@@ -3189,11 +3189,28 @@ class Autopilot:
         self.lighten()
         self.arm()
 
-    @staticmethod
-    def hours(s):
-        """The game's clock, in hours."""
-        at = datetime.strptime(f"{s['date'].split(', ')[-1][:3]} {s['date'].split()[-1]} 2000 {s['time'].replace(' ', '')}", "%b %d %Y %I:%M:%S%p")
-        return at.timestamp() / 3600
+    # What the sky tells without a watch: from and to, in hours of the day.
+    SKY = {"Around midnight": (23, 25), "Dead of night": (1, 4), "Around dawn": (4.5, 7), "Early morning": (5, 8),
+           "Morning": (8, 11), "Around noon": (11, 13), "Afternoon": (13, 17), "Early evening": (17, 19),
+           "Evening": (19, 21), "Around dusk": (18.5, 22)}
+
+    def hours(self, s):
+        """The game's clock, in hours. Without a watch it is the last time known for sure, or else the morning it all
+        began, and what has gone by since, put right by the sky."""
+        day = datetime.strptime(f"{s['date'].split(', ')[-1][:3]} {s['date'].split()[-1]} 2000", "%b %d %Y").timestamp() / 3600
+        gone = s.get("since_start", 0) / 3600
+        try:
+            at = datetime.strptime(s["time"].replace(" ", ""), "%I:%M:%S%p")
+            now = day + at.hour + at.minute / 60 + at.second / 3600
+        except ValueError:
+            now = self.trips.get("clock", day - (gone + 8) // 24 * 24 + 8) + gone
+            low, high = self.SKY.get(s["time"], (0, 24))
+            if s["time"] == "Around midnight" and now < day + 12:  # the new day has begun
+                low, high = 0, 1
+            now = min(max(now, day + low), day + high, day + 23.99)
+        if "since_start" in s:
+            self.trips["clock"] = now - gone
+        return now
 
     def dose_due(self, s):
         """One painkiller lasts five hours, more at once is an overdose."""
@@ -4340,9 +4357,8 @@ class Autopilot:
         if self.worst_hp(s) < 3 or not self.out_hours(s, 1):
             raise Stop("still not fit to go out: " + self.describe(s, []))
 
-    @staticmethod
-    def clock(s):
-        at = datetime.strptime(s["time"].replace(" ", ""), "%I:%M:%S%p")
+    def clock(self, s):
+        at = datetime.fromtimestamp(self.hours(s) * 3600)
         return at.hour + at.minute / 60
 
     def pass_time(self, minutes):

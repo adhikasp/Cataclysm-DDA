@@ -643,6 +643,8 @@ void write_status( JsonOut &json )
     };
     json.member( "date", display::date_string() );
     json.member( "time", display::time_string( u ) );
+    // known without a watch too: the message log tells how long ago each thing was
+    json.member( "since_start", to_seconds<int>( calendar::turn - calendar::start_of_game ) );
     json.member( "weather", text( display::weather_text_color( u ) ) );
     json.member( "light", get_light_level( u.fine_detail_vision_mod() ).first );
     json.member( "lit_at_night", is_lit_at_night( u, u.pos_bub() ) );
