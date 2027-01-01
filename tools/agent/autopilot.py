@@ -36,6 +36,7 @@
   car @X,Y                look over the vehicle there: does it run, and what is missing
   smash @X,Y              break furniture for planks and nails
   board [RADIUS]          nail planks over the windows around (10)
+  outfit                  make what a bare house still gives: a sharp stone, bandages and a bag from a flag, a stake
   recover NAME            fetch a weapon lying around and take it in hand
   den                     make this tile the place to rest and sleep, best a room without windows
 """
@@ -2338,6 +2339,60 @@ class Autopilot:
             had.append(got)
         self.say("ate up: " + (", ".join(had) or "nothing at hand"))
 
+    def outfit(self):
+        """What a bare house and the grass around it still give, once a day: an edge from a flaking rock, with it
+        bandages and a bag from a flag, and a stake from a plank. Two weeks were played with a bent pipe over all that."""
+        s = self.state()
+        if self.trips.get("outfit") == s["date"] or self.dark(s) or self.unfit(s) or self.worst_hp(s) < 3 or not self.base_tile():
+            return
+        self.trips["outfit"] = s["date"]
+        x, y, _z = self.base_tile()
+        self.to_floor([x, y, 0])
+        look = self.do("look 30")
+        if self.hostiles(self.state(), 30):
+            return self.to_den()
+        cx, cy, _z = look["center"]
+
+        def near(kind, pattern):
+            tiles = []
+            for i in look[kind]:
+                names = i.get("names") or [i.get("name", "")]
+                if any(re.search(pattern, n.split(" > ")[0]) for n in names):
+                    tiles.append((max(abs(i["dx"]), abs(i["dy"])), f"@{cx + i['dx']},{cy + i['dy']}"))
+            return [at for _far, at in sorted(tiles)]
+
+        def get(what):
+            for at in near("items", what):
+                if self.do(f"goto {at} 1").get("ok") and self.ask(f"take {at} {what}").get("ok"):
+                    return True
+            return False
+        try:
+            if self.carried_bandages() < 4 and (cloth := near("items", r"\bflag$")):
+                if not re.search(r"knife|scissors|sharp rock|shears|scalpel|cleaver|machete|razor", str(self.ask("inv"))) and \
+                        not get("sharp rock") and get("flaking rock"):
+                    self.make("sharp rock")
+                    self.ask("take sharp rock")  # with something in hand it lies on the ground
+                if self.undisturbed(f"goto {cloth[0]}"):
+                    self.apart("flag")
+                    self.bandages(12)
+                    if not any(BAG.search(t.split(" > ")[0]) for t in self.ask("gear").get("worn", [])):
+                        self.make("makeshift sling")
+                        self.wear_bag()
+            blows = [float(m[1]) for t in self.ask("gear").get("weapons", []) if (m := re.search(r"Vs. Agile ([\d.]+)", t))]
+            if max(blows, default=0) < 2.2:
+                planks = near("items", r"(^|\d x )plank$")
+                if not planks and (bench := near("features", "^(bench|wooden crate|pallet)$")):
+                    self.smash(bench[0])
+                    planks = bench
+                if planks and self.undisturbed(f"goto {planks[0]} 1"):
+                    self.make("pointy stick")
+                    self.arm()
+        except Died:
+            raise
+        except Stop as why:
+            self.say(f"outfit: {why}")
+        self.to_den()
+
     def campaign_step(self):
         """One rest, errand or trip; False when there is nothing left to do."""
         s = self.state()
@@ -2368,6 +2423,7 @@ class Autopilot:
         if not self.away(s) and re.search("hungry|famish|starv|thirst|parched", s["hunger"] + s["thirst"], re.I):
             self.needs()  # nobody decides or walks well on an empty stomach
             s = self.state()
+        self.outfit()
         self.day_report(s, clock)
         self.water_low(2)
         if not self.dark(s, -1) and not (self.dusk() and self.clock(s) >= 17) and self.errand(s, clock):
@@ -3524,7 +3580,16 @@ class Autopilot:
         tries = self.trips.get("tries", {}).get(f"{x},{y}", 0)
         text += "" if around else "; no way around the places marked as dangerous is known"
         return text + (f"; turned back before it {tries} times" if tries else "") + \
-            (f"; the watcher calls it {said[0]}{': ' + said[1] if said[1] else ''}" if said else "")
+            (f"; the watcher calls it {said[0]}{': ' + said[1] if said[1] else ''}" if said else self.near_avoided(x, y, here, route))
+
+    def near_avoided(self, x, y, here, route):
+        """A crowd at the next door is as near as one at the target itself."""
+        for at, (word, why) in self.trips.get("said", {}).items():
+            a = tuple(map(int, at.split(",")))
+            if word == "avoid" and min(max(abs(a[0] - wx), abs(a[1] - wy)) for wx, wy in
+                                       [(x, y), *((here[0] + dx, here[1] + dy) for dx, dy in route)]) <= 1:
+                return f"; a place next to {'it' if max(abs(a[0] - x), abs(a[1] - y)) <= 1 else 'the way'} is to be avoided: {why}"
+        return ""
 
     def avoided(self, x, y):
         return self.trips.setdefault("said", {}).get(f"{x},{y}", [""])[0] == "avoid"
@@ -4791,7 +4856,8 @@ class Autopilot:
             if not options:
                 raise Stop("nothing left on the map that is worth a trip")
             options["stay"] = "stay in for now and rest" + \
-                ("" if self.trips.get("hours") == "day" else ", and lure enemies to the door one by one by day")
+                (", and lure enemies to the door one by one by day" if self.trips.get("hours") != "day" and self.post_file.exists()
+                 and self.carried_bandages() else "")
             first = next((k for k, (o, _f) in places.items() if o[5] <= 2.6), "stay")
             choice = self.judge("trip", self.house(s) + " Wanted: food, bandages, antiseptic, skill books, a saw, ammunition. "
                                 + ("There is no working lamp: in a dark house nothing is found. " if self.no_lamp else "") +
@@ -4897,7 +4963,7 @@ class Autopilot:
                 self.find_seen(" ".join(args))
             elif name == "water":
                 self.water()
-            elif name in ("base", "home", "stash", "needs", "secure", "lock_up", "den", "places", "treat", "bandages", "post", "siege", "cook", "butcher", "kitchen", "fill", "water"):
+            elif name in ("base", "home", "stash", "outfit", "needs", "secure", "lock_up", "den", "places", "treat", "bandages", "post", "siege", "cook", "butcher", "kitchen", "fill", "water"):
                 getattr(self, name)()
             elif name == "apart":
                 self.apart(" ".join(args))
