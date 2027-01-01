@@ -5794,6 +5794,8 @@ class Autopilot:
                 s.get("category", "DEFAULTMODE") == "DEFAULTMODE" and not 0 <= now - self.trips.get("counted", -99) < .1:
             found = self.pantry()[0]
             self.close()
+            if (look := self.ask("look 1")).get("items") is not None:  # a meal just taken from a heap still counted as there
+                self.note_items(look)
             lying = [n.split(" > ")[-1] for at, names in self.seen.items() for n in names
                      if max(abs(a - b) for a, b in zip(map(int, at.split(",")), base)) <= 1]
             count = {m[2].strip(): int(m[1]) for n in lying if (m := re.match(r"(\d+) x ([^(]+)", n))}
