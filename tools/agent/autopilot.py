@@ -3332,7 +3332,7 @@ class Autopilot:
                 self.flashlight(False)
 
     def draw(self):
-        done, odd = {}, False
+        done, odd, drained = {}, False, False
         for _ in range(60):
             if self.hostiles(self.state(), 8):
                 self.fight(10)
@@ -3348,6 +3348,7 @@ class Autopilot:
             if "water" not in menu.get("title", "") or not any("Pour into" in str(e) for e in menu.get("entries", [])):
                 self.close()
                 if done:  # drawn to the last drop, or so it seems
+                    drained = True
                     self.say("no more to draw: " + (menu.get("title") or " ".join(r.get("messages", [])[-2:]) or str(r.get("windows"))[:150]))
                     break
                 raise Stop("no water to draw here: " + (menu.get("title") or " ".join(r.get("messages", [])[-2:]) or
@@ -3368,7 +3369,9 @@ class Autopilot:
         if done:
             at = self.state()["pos"]
             spots = self.trips.setdefault("water", [])
-            if at not in spots:
+            if drained:  # a toilet or a tub: nothing flows in again
+                spots[:] = [s for s in spots if s != at]
+            elif at not in spots:
                 spots.append(at)
         self.say("filled: " + (", ".join(f"{n} {name}" for name, n in done.items()) or "nothing"))
 
