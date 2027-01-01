@@ -9,6 +9,7 @@ class Guns(Part):
     """Firearms, sprays and stun guns."""
 
     AFAR = re.compile("boomer|bloated|gas|acid|spitter|corrosive|shocker|necro|hulk|brute|grabber|grappler|smoker|feral|soldier|turret", re.I)
+    QUIET = re.compile(r"bow\b", re.I)
     AIMED = {"Current": "FIRE", "Regular": "AIMED_SHOT", "Careful": "CAREFUL_SHOT", "Precise": "PRECISE_SHOT"}
 
     def start(self):
@@ -19,6 +20,9 @@ class Guns(Part):
         text = "\n".join(self.game.ask("inv rounds").get("inventory", []))
         found = [(text[max(0, m.start() - 1):m.start(1)].strip().endswith("wielding"), int(m[2]), self.plain(m[1].strip()))
                  for m in re.finditer(r"(?:^ *wielding|^|[>,:]) *([^>,:\[\]\n]+?) \[(\d+)/\d+ rounds\](?!: \d+ x (?:\w+ )?batter)", text, re.M)]  # a watch has "rounds" too
+        for m in re.finditer(r"^ *(wielding)? *([^>,:\[\]\n]*\b(cross)?bow)\b[^\[\n]*\[\d+ rounds\]", text, re.M):  # strung for each shot, from the quiver
+            arrows = re.findall(rf"(\d+) x [^,>\n]*{'bolt' if m[3] else 'arrow'}", text)
+            found.append((bool(m[1]), sum(int(n) for n in arrows), self.plain(m[2].strip())))
         return [(n, name) for _, n, name in sorted(found, reverse=True) if n and not re.search("magazine|speedloader|belt", name)]
 
     def armoury(self):
@@ -26,19 +30,25 @@ class Guns(Part):
         text = "\n".join(self.game.ask("inv").get("inventory", []))
         return sorted({name for _n, name in self.at_hand()} |
                       {re.sub(r"^\d+ (?:x )?", "", m) for m in re.findall(r"(?:\d+ x )?[\w./ -]*(?:magazine|9x19mm|5\.56x45mm|\.223 Rem|\.4[045] )[^,>\[\]⁺]*", text)
-                       for m in [m.strip()] if "box" not in m})
+                       for m in [m.strip()] if "box" not in m} |
+                      (set(re.findall(r"\d+ x ([^,>:\[\]\n]*\b(?:arrow|bolt))\b", text)) if self.QUIET.search(text) else set()))  # they stay in the quiver
 
     def worth_a_bullet(self, s, foes, odds, guns):
         """What speaks for and against a shot: rounds are few and a bang is heard by the whole street; some must never come close."""
         rounds, hp = sum(n for n, _ in guns), self.body.worst_hp(s)
-        said = [f"Shoot or strike? {rounds} rounds are loaded, for {len(foes)} of them; one of the dead takes two to five hits, and rounds are hard to find."]
+        quiet = bool(guns and self.QUIET.search(guns[0][1]))
+        said = [f"Shoot or strike? {rounds} arrows are in the quiver, for {len(foes)} of them; a shot is quiet, most arrows can be picked up again, "
+                "and every shot teaches; weak bows take many hits." if quiet else
+                f"Shoot or strike? {rounds} rounds are loaded, for {len(foes)} of them; one of the dead takes two to five hits, and rounds are hard to find."]
         never = sorted({c["name"] for c in foes if self.AFAR.search(c["name"])})
         if never:
             said.append(f"The {' and '.join(never)} does its worst up close or from afar: a good one to shoot before it gets there.")
-        elif odds <= .5 and hp >= 3 and self.body.bars(s["stamina"]) >= 2.5:
+        elif not quiet and odds <= .5 and hp >= 3 and self.body.bars(s["stamina"]) >= 2.5:
             said.append("They are weak against him: blows are enough, and the rounds are saved for what is strong.")
         elif odds > 1:
             said.append("They are stronger than he is with blows: this is what the rounds are kept for, unless he can simply get away.")
+        if quiet:
+            return " " + " ".join(said)
         at, now = [p // 24 for p in s["pos"][:2]], self.sky.hours(s)
         near = [h for h in self.notes.trips["hazards"] if max(abs(h[0] - at[0]), abs(h[1] - at[1])) <= 3 and now - h[3] < 24 * 10 and h[4] != "died here"]
         if near:

@@ -290,6 +290,8 @@ class Kitchen(Part):
                 self.cook()
         except Stop as e:
             self.game.say(f"kitchen: {e}")
+            if "no wood" in str(e):  # the same question at once again would end the same way
+                self.notes.trips["cook_later"] = self.sky.hours(self.game.state())
             self.game.close()
             self.gear.arm()
 

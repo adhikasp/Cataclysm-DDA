@@ -1,0 +1,77 @@
+# The pilot
+
+Plays Cataclysm: DDA through the agent interface, many turns per command: `cdda-agent auto SKILL ...`,
+`cdda-agent auto campaign 24` for a whole day. `cdda-agent auto help` lists the skills.
+
+It only knows what a player can see. What it does not know how to decide, it asks.
+
+## How it decides what to do
+
+**The day is a list of states** (`days.py`), the most urgent first. A state says why it is wanted now, or nothing, and
+does one piece of work. The loop (`machine.py`) takes the first one that is wanted; when something came of it, it starts
+again from the top. So whatever grows urgent meanwhile comes first by itself, and no state has to think of the others.
+
+    out of breath, thirsty            Breath, Parched
+    undressed, things lying about     Undressed, Leftovers
+    away from home, laden             Homeward, Laden
+    hurt, hungry                      Hurt, Hungry
+    daily care and housekeeping       one Chore each
+    work and trips                    StayIn, Errand, Siege, Unready, Trip
+    free time                         rest(): sleep, eat, learn, wait
+
+A state that gets nowhere three times within an hour is left alone for half an hour. If it is a *vital* one, nothing
+below it may go on either: then somebody is asked.
+
+**Danger is no state**, it does not wait for the work to end. Every command to the game goes through the guard
+(`guard.py`): is an enemy close, he fights until nobody is back, gets his breath, goes back to where he was and carries
+on. Only if he cannot (hurt, driven too far off, no end of them) the work is cut short by `Interrupted`, and the loop
+decides from the top.
+
+**An encounter is decided once** (`combat.py`): fight, leave, or take no notice. The moves of the fight (`fight.py`,
+`moves.py`) then carry that out. It is asked again when others turn up or it gets worse.
+
+**What was put down, taken off or left behind is written down at once** (`loose.py`) and struck off when it is settled,
+so nothing is forgotten however the work ended.
+
+## Who decides
+
+`mind.py`, three levels:
+
+1. **The rule.** One way only, or a clear case: no question asked.
+2. **The decision model.** More than one way: it gets the situation, the options and what the rule would do.
+3. **Whoever watches** (`cdda-agent watch`, `cdda-agent answer CHOICE`). When the model does not answer or is less than
+   35% sure; when a grave choice of the model differs from the careful rule; when he leaves the house; and always for
+   what no rule or model may settle: a fight in doubt, a bite without antiseptic, health going down, no progress.
+
+With `campaign HOURS alone` nobody is asked: the model's choice stands, the rule's where the model is silent, and being
+stuck ends the run.
+
+## How to add something
+
+| To add | Do this |
+|---|---|
+| a small thing to see to now and then | a `Chore("name", lambda me, now: ..., every=HOURS)` in `days.py` |
+| something he can be in the middle of | a `State` with `wanted` and `act`, and its place in the list in `days.py` |
+| a move in a fight | a function in `moves.py` that yields its name, what it means, and how it is done |
+| a command | `@skill("name ARGS")` above a method; the docstring is its help |
+| a kind of trip | an entry in `OFFERS` in `errands.py`: its name, what there is to fetch, how many to offer at most, by night or not; which one is taken is asked there |
+| a question | `self.mind.judge(kind, situation, question, {option: what it means}, rule)` |
+| a subject of its own | a class of `Part` in a file of its own, named in `pilot.py` and `part.py` |
+| a thing worth taking, a food, a danger | a line in `tables.py` |
+
+No part has to look out for enemies or ask who is watching: the guard and the mind do that for all of them.
+
+## The files
+
+| | |
+|---|---|
+| how it runs | `pilot` puts the parts together, `part` is what they have in common, `skills` the commands, `game` one command in and one answer out, `machine` the loop, `days` the states, `guard` danger on the way, `mind` who decides, `notes` what is remembered, `loose` unfinished business, `work` long actions, `tables` what things are |
+| danger | `foes` who is about and how strong, `combat` the encounter, `fight` one fight turn by turn, `moves` what can be done in a turn, `guns` firearms, sprays and stun guns |
+| himself | `body` wounds, breath, pain and sleep, `care` clean, fed, rested and in good spirits, `gear` worn, wielded and carried, `learning` skills, `people` other survivors |
+| the house | `house` doors and walls, `kitchen`, `fire`, `water`, `crafts` making, building and taking apart |
+| outside | `errands` which trip and how it went, `walking`, `places` the map, `looting`, `hunting`, `wilds` wild food, `sky` time, light and weather |
+
+## Tests
+
+From `tools/agent`: `python -m unittest` (a pretend game in `tests/fake.py`, about a second). A change to how he fights or
+travels is also worth a day on a copied save.

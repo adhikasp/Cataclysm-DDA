@@ -62,7 +62,8 @@ def shoot(f, t):
     for mode, (cost, chance, words) in sorted(t.aims.items(), key=lambda a: a[1]):
         if chance >= 5:
             yield f"shoot_{mode.lower()}", f"fire the {t.guns[0][1]} at the {t.aimed_at or t.foes[0]['name']}, {cost / max(30, t.s['speed']):.1f} " \
-                f"seconds with the aiming, {chance}% to hit ({words}); {t.guns[0][0]} rounds left; the bang is heard far around", \
+                f"seconds with the aiming, {chance}% to hit ({words}); {t.guns[0][0]} rounds left; " \
+                + ("quiet, and the arrow can often be used again" if f.guns.QUIET.search(t.guns[0][1]) else "the bang is heard far around"), \
                 lambda mode=mode: f.guns.shoot(mode)
 
 

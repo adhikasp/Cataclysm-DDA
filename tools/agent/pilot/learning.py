@@ -125,11 +125,16 @@ class Learning(Part):
         _level, _what, skill, (how, name, pieces) = few[int(choice.split("_")[1]) - 1]
         try:
             if how == "make":
-                if pieces and not re.search(re.escape(name), str(self.game.ask("recipes practice").get("can_make"))):
-                    self.notes.at_base()
-                    if not self.carry_up(pieces):
-                        raise Stop(f"no light to work by for {name}")
-                self.crafts.make(name)
+                carried = pieces and not re.search(re.escape(name), str(self.game.ask("recipes practice").get("can_make")))
+                try:
+                    if carried:
+                        self.notes.at_base()
+                        if not self.carry_up(pieces):
+                            raise Stop(f"no light to work by for {name}")
+                    self.crafts.make(name)
+                finally:
+                    if carried:
+                        self.carry_down(pieces)
             else:
                 self.work.activity(f"read {name}", other="no")
         except Stop as why:
