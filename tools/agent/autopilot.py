@@ -4645,7 +4645,7 @@ class Autopilot:
             night = self.out_hours(s, 1) or self.trips.get("hours") != "day" and self.clock(s) >= 17  # or soon: whoever goes to bed now misses it
             if re.search("dead|exhaust|sleep" if night else "tired|exhaust|sleep", s["tiredness"], re.I):
                 self.sleep()  # by day if it can wait that long, or the days turn round
-            elif "portal storm" in str(s.get("weather")).lower() or not self.out_hours(s) or self.worst_hp(s) < (4.2 if again else hp) or \
+            elif "portal storm" in str(s.get("weather")).lower() or not (self.out_hours(s) and self.out_hours(s, 1)) or self.worst_hp(s) < (4.2 if again else hp) or \
                     min(map(self.bars, s["hp"].values())) < 3 or \
                     pain and re.search("moderate|distract|" + self.TOO_SORE, s["pain"], re.I):
                 day = s["date"]
@@ -4661,7 +4661,8 @@ class Autopilot:
             else:
                 self.rest(60, 4.5, False)
                 self.bandages()
-                break
+                if self.out_hours(self.state(), 1):  # else too late for tonight: on to the next one
+                    break
         self.arm()
         self.festers = False
         if "antiseptic" not in str(self.ask("inv")):  # a bite on the way festers before he is back

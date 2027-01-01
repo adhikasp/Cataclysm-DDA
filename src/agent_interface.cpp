@@ -1809,9 +1809,21 @@ void write_route( JsonOut &json, const tripoint_rel_omt &to, const bool anyway )
     const avatar &u = get_avatar();
     const tripoint_abs_omt from = pos_above_ground();
     const bool driving = u.in_vehicle && u.controlling_vehicle;
-    std::vector<tripoint_abs_omt> path = overmap_ui::get_overmap_path_to( from + to, driving );
-    if( path.empty() && anyway ) {
-        path = overmap_ui::get_overmap_path_to( from + to, driving, true, true );
+    std::vector<tripoint_abs_omt> path;
+    if( from == u.pos_abs_omt() ) {
+        path = overmap_ui::get_overmap_path_to( from + to, driving );
+        if( path.empty() && anyway ) {
+            path = overmap_ui::get_overmap_path_to( from + to, driving, true, true );
+        }
+    } else if( overmap_buffer.seen( from + to ) != om_vision_level::unseen ) {
+        // from a basement: the way as it is from the top of the stairs
+        overmap_path_params params = overmap_path_params::for_player();
+        path = overmap_buffer.get_travel_path( from, from + to, params ).points;
+        if( path.empty() && anyway ) {
+            params = overmap_path_params::flatten_pathfinding_costs( params );
+            params.avoid_danger = false;
+            path = overmap_buffer.get_travel_path( from, from + to, params ).points;
+        }
     }
     std::reverse( path.begin(), path.end() );
     json.member( "route" );
