@@ -251,7 +251,7 @@ DRINK = ["clean water", "apple cider", "juice", "soda", "cola", "milk", "tea", "
 
 # What a place promises, by its name on the map; 0 is not worth the walk.
 PLACES = [(r"lab|microlab|military|bunker|nest|hive|crater|triffid|anthill|mine|sewer|subway|prison", 0),
-          (r"hardware|home improvement|outdoors|\bgun\b|hunting|sporting|army surplus", 12),
+          (r"hardware|home improvement|outdoors|\bgun\b|hunting|sporting|surplus", 12),
           (r"garage|police|pawn|fire station|farm|cabin|lumber|workshop|scrap", 9),
           (r"grocer|supermarket|butcher|food|megastore|warehouse|pharmacy|library|book", 8),
           (r"^house|home|mansion|duplex|apartment|gas station|doctor|clinic|electronic", 7),
