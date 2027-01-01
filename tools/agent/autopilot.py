@@ -2952,7 +2952,7 @@ class Autopilot:
                 self.close()
                 return
 
-    RAW_WATER = r"(?<!clean )(?<!soapy )(?<!salt )water\b(?! purif)"
+    RAW_WATER = r"(?<!clean )(?<!soapy )(?<!salt )water\b(?! purif| faucet| heater)"
 
     def glasses(self, clean):
         """How many glasses of clean or else of raw water he can cook with: what stands in reach, and what he carries."""
@@ -3416,7 +3416,7 @@ class Autopilot:
                 return self.stock
             self.home()
         names = [n for i in self.ask(f"look {radius or 1} water").get("items", []) for n in i["names"]]
-        found = [re.search(r"^(?:(\d+) x )?.*> (?:([\d.]+) ?(m?)L )?(?:clean )?water\b(?! purif)", n) for n in names]
+        found = [re.search(r"^(?:(\d+) x )?.*> (?:([\d.]+) ?(m?)L )?(?:clean )?water\b(?! purif| faucet| heater)", n) for n in names]
         much = sum(int(m[1] or 1) * float(m[2] or .25) / (1000 if m[3] else 1) for m in found if m)
         if not radius:
             self.stock = much
@@ -3578,7 +3578,7 @@ class Autopilot:
         home, pos = self.base_tile(), self.state()["pos"]
         near = home and home[2] == pos[2] and max(abs(home[0] - pos[0]), abs(home[1] - pos[1])) <= 1
         if near and not 0 <= now - self.trips.get("vitamins", -99) < 20:  # out of tins alone comes scurvy
-            for pill in ("multivitamin", "calcium tablet"):
+            for pill in ("multivitamin", "calcium tablet", "vitamin C"):
                 if self.ask(f"eat {pill}").get("ok"):
                     self.trips["vitamins"] = now
                 self.close()
