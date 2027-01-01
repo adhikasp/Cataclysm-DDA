@@ -2117,6 +2117,17 @@ void write_uses( JsonOut &json, const recipe &r )
             }
         }
     }
+    // a tool that lies about, like the rock to practise throwing with, has to come along as well
+    for( const std::vector<tool_comp> &any_of : req.get_tools() ) {
+        for( const tool_comp &tool : any_of ) {
+            if( tool.available == available_status::a_true ) {
+                if( !u.has_amount( tool.type, 1 ) ) {
+                    names.push_back( item::nname( tool.type, 1 ) );
+                }
+                break;
+            }
+        }
+    }
     json.member( "uses", uses );
     json.member( "pieces", names );
 }
