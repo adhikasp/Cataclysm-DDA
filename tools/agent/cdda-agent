@@ -199,6 +199,8 @@ def show(r, seen=None):
         add("highlighted: " + re.sub(" {3,}", "  ", " | ".join(marked)))
     for i in r.get("items", []):
         add(f"item {where(i)} on {i['on']}: " + ", ".join(i["names"]))
+        if i.get("packed"):
+            add("  packed in those: " + ", ".join(i["packed"]))
         if i.get("inside"):
             add("  on the dead there: " + ", ".join(i["inside"]))
     for i in r.get("features", []):

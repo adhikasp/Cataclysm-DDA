@@ -751,6 +751,24 @@ std::string name_with_volume( const item &it )
            string_format( "%s [%.2f L]", name, units::to_milliliter<double>( it.volume() ) / 1000 ) : name;
 }
 
+// What a toolbox or a kit holds, packs inside packs too: its own name tells only the first kind of thing.
+void add_contents( const item &it, std::vector<std::string> &names )
+{
+    const std::list<const item *> inside = it.all_items_container_top();
+    if( inside.size() > 1 ) {  // a single one is in the name
+        std::map<std::string, int> found;
+        for( const item *in : inside ) {
+            found[name_with_volume( *in )] += in->made_of( phase_id::LIQUID ) ? 1 : in->count();
+        }
+        for( const auto &[name, count] : found ) {
+            names.push_back( count > 1 ? string_format( "%d x %s", count, name ) : name );
+        }
+    }
+    for( const item *in : inside ) {
+        add_contents( *in, names );
+    }
+}
+
 bool knows_tile( const tripoint_bub_ms &p );
 
 // Where the known floor of a building ends in something not yet looked at: a dark corner, the room
@@ -826,12 +844,24 @@ void write_surroundings( JsonOut &json, int radius, const std::string &filter )
             continue;
         }
         std::vector<std::pair<std::string, int>> names;
+        std::vector<std::string> packed;
+        const bool beside = rl_dist( u.pos_bub(), p ) <= 1;
         for( const item_location &it : items_at( p ) ) {
             const std::string name = name_with_volume( *it );
             const int count = it->made_of( phase_id::LIQUID ) ? 1 : it->count();
-            if( !filter.empty() && !lcmatch( name, filter ) ) {
-                continue;
+            std::vector<std::string> holds;
+            if( beside && !it->is_corpse() ) {
+                add_contents( *it, holds );
             }
+            if( !filter.empty() && !lcmatch( name, filter ) ) {
+                holds.erase( std::remove_if( holds.begin(), holds.end(), [&filter]( const std::string & h ) {
+                    return !lcmatch( h, filter );
+                } ), holds.end() );
+                if( holds.empty() ) {
+                    continue;
+                }
+            }
+            packed.insert( packed.end(), holds.begin(), holds.end() );
             const auto same = std::find_if( names.begin(), names.end(), [&name]( const auto & n ) {
                 return n.first == name;
             } );
@@ -854,7 +884,8 @@ void write_surroundings( JsonOut &json, int radius, const std::string &filter )
         }
         json.end_array();
         // next to it one can go through the pockets of the dead
-        if( rl_dist( u.pos_bub(), p ) <= 1 ) {
+        if( beside ) {
+            json.member( "packed", packed );
             json.member( "inside" );
             json.start_array();
             for( const item_location &it : items_at( p ) ) {
@@ -1479,12 +1510,12 @@ wait_result take_items( const std::string &line, const std::vector<std::string> 
             note = "no room or too heavy: " + list_items( left );
         }
     } else {
-        // Then what is in open containers there.
-        const size_t on_top = pile.size();
-        for( size_t i = 0; i < on_top; ++i ) {
-            if( !pile[i]->any_pockets_sealed() ) {
-                for( item *inside : pile[i]->all_items_container_top() ) {
-                    pile.emplace_back( pile[i], inside );
+        // Then what is in open containers there, and in those within them: the bandages of the kit in a toolbox.
+        for( size_t i = 0; i < pile.size(); ++i ) {
+            item_location outer = pile[i];
+            if( !outer->any_pockets_sealed() ) {
+                for( item *inside : outer->all_items_container_top() ) {
+                    pile.emplace_back( outer, inside );
                 }
             }
         }
