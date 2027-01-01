@@ -1399,7 +1399,7 @@ class Autopilot:
         at = [(p + foe[d]) // 24 for p, d in zip(s["pos"], ("dx", "dy"))]
         if re.search("turret|searchlight", foe["name"]) and \
                 not any(h[:2] == at and h[4] == foe["name"] for h in self.trips["hazards"]):
-            self.trips["hazards"].append([*at, 40, round(self.hours(s)), foe["name"]])
+            self.trips["hazards"].append([*at, 40, round(self.hours(s), 2), foe["name"]])
             self.mark()
 
     def turn_back_from(self, s, foes):
@@ -1433,7 +1433,7 @@ class Autopilot:
             self.facing = {"names": {c["name"] for c in foes}, "odds": odds, "hp": self.worst_hp(s), "at": self.hours(s), "stance": "pass_by"}
         if choice == "walk_on":
             return
-        self.trips["hazards"].append([*at, round(sum(danger_of(c["name"]) * self.bars(c["health"]) / 5 for c in foes), 1), round(self.hours(s)),
+        self.trips["hazards"].append([*at, round(sum(danger_of(c["name"]) * self.bars(c["health"]) / 5 for c in foes), 1), round(self.hours(s), 2),
                                      near["name"]])
         if choice == "go_around":
             self.mark()
@@ -3275,25 +3275,29 @@ class Autopilot:
         return self.judge(
             "pick_on", f"Out for wild food, {picked} plants picked so far, {fights} fights on this trip. {s['time']}. "
             f"Head or torso at {self.worst_hp(s)} of 5, breath {self.bars(s['stamina'])} of 5, {s.get('pain') or 'no pain'}. "
+            f"At home {self.trips.get('portions', 0)} portions of food, three to four are eaten a day; body weight: "
+            f"{s.get('weight_feeling') or 'normal'}. {'It gets dark' if self.dark(s, -2) else 'Hours of daylight are left'}; crossing one more wood takes "
+            f"some five minutes, coming out here again half an hour. "
             f"The next wood: {self.way_facts(*on) or 'no way there is known'}.",
-            "Go on looking for wild food in the next wood, or go home with what there is? A wood next to one that had nothing "
-            "seldom has more; every further wood is further from help.",
+            "Go on looking for wild food in the next wood, or go home with what there is? One wood in two or three has something; "
+            "every further wood is further from help.",
             {"on": "walk on to the next wood", "home": "go home now"}, "home" if fights or not picked else "on") == "on"
 
-    def next_wood(self, walked, most=6):
+    def next_wood(self, walked, most=12):
         """The forest tile next to here that he has not been on, for walking on through a wood; None at its end."""
         x, y = (p // 24 for p in self.state()["pos"][:2])
         rows = self.do("overmap 2")["overmap"]
         mid = len(rows) // 2
         woods = [[x + cx - mid, y + cy - mid] for cy, row in enumerate(rows) for cx, c in enumerate(row) if c == "F"]
         woods = [w for w in woods if w not in walked and not self.avoided(*w) and
-                 max(abs(w[0] - walked[0][0]), abs(w[1] - walked[0][1])) <= 2]  # not ever further into the wild
+                 max(abs(w[0] - walked[0][0]), abs(w[1] - walked[0][1])) <= 4]  # not ever further into the wild
         return min(woods, key=lambda w: abs(w[0] - x) + abs(w[1] - y), default=None) if len(walked) < most else None
 
     ROAMER = r"amalgamation|wasp|dog|wolf|runner|hunter"  # fast: met two map tiles further on the next day
 
     @staticmethod
     def ago(hours):
+        hours = max(0, hours)
         return f"{hours / 24:.0f} days ago" if hours >= 36 else f"{hours:.0f} hours ago" if hours >= 2 else f"{hours * 60:.0f} minutes ago"
 
     def way_facts(self, x, y, here=None):
@@ -4528,7 +4532,7 @@ class Autopilot:
                 x, y = (p // 24 for p in self.last["pos"][:2])
                 foes = self.hostiles(self.last, 12)
                 # by night only the nearest of them were in sight
-                self.trips["hazards"].append([x, y, max(25, round(2 * self.danger(foes), 1)), round(self.hours(self.last)),
+                self.trips["hazards"].append([x, y, max(25, round(2 * self.danger(foes), 1)), round(self.hours(self.last), 2),
                                               "died here"])
                 self.say(f"at map tile {x},{y}: {self.describe(self.last, foes)}")
         except Stop as why:
