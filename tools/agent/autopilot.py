@@ -90,6 +90,19 @@ HABITS = [("pupating", "armoured and its flesh closes faster than a light weapon
 GUN = (r"\bglock|holster|pistol|rifle|shotgun|revolver|carbine|\bsmg\b|submachine|\d rounds\]|\bacp\b|\d ?mm\b.*(jhp|fmj)|"
        r"\.(22|223|308|357|38|40|44|45|50)\b|crossbow|grenade")
 RUBBISH = r"corpse|rotten|dirty|filthy|broken|used |empty|flyer|newspaper|wrapper|pamphlet"
+# what the next levels of a skill are good for, told to the model that picks the exercise
+UNLOCKS = [
+    ("food handling", "at 3, with survival 2, acorns become food, and they lie about in heaps; better meals lift the mood"),
+    ("fabrication", "at 2 doors and walls can be built, at 3 better tools and armor"),
+    ("survival", "more is found when foraging, and at 2 or 3 more can be made from it"),
+    ("dodg", "fewer blows land: what the survivor dies of is fights"),
+    ("melee|bashing", "blows land more often and harder with the weapon in hand"),
+    ("health care", "wounds heal faster and bandages do more"),
+    ("athletics", "less breath lost in running away"),
+    ("throwing", "birds can be hit for meat"),
+    ("tailoring", "clothes are mended and fitted"),
+]
+
 WORTH = [(GUN, 9),
          (r"ballistic|kevlar|stun gun|taser|tear gas|pepper spray|gas mask|body armou?r|night vision", 9),
          (RUBBISH, 0),
@@ -305,6 +318,10 @@ class Autopilot:
             r = self.step_into(r)
         if r.get("category") == "YESNO" and "rotten and smells awful" in str(r.get("menu", "")) + self.question(r):
             r = {**self.ask("act NO"), "stopped": "it is rotten"}
+        if r.get("category") == "YESNO" and "full already" in self.question(r):  # the game offers the next sip by itself
+            self.ask("act NO")
+            self.close()
+            r = self.ask(line)
         if r.get("category") in ("UILIST", "DIRECTION") and not line.startswith("act"):  # a menu that was left open
             self.ask("act QUIT")
             r = self.ask(line)
@@ -2889,6 +2906,7 @@ class Autopilot:
             self.needs()  # nobody decides or walks well on an empty stomach
             s = self.state()
         self.outfit()
+        self.care(s)
         if self.no_lamp and not self.away(s) and "flashlight (off)" in str(self.ask("inv flashlight").get("inventory", [])):
             self.flashlight(True)  # one that was brought home since may shine
             self.flashlight(False)
@@ -5319,7 +5337,7 @@ class Autopilot:
         if news:
             self.say("nothing at hand against: " + ", ".join(news))
         dying = [w for w in failed - full if re.search("dehydr|parched|starv", w, re.I)]
-        if dying and not self.away(s) and now - self.begged > 3:  # he would wait at home until it kills him
+        if dying and not self.away(s) and not self.boiling and now - self.begged > 3:  # he would wait at home until it kills him
             self.begged = now
             dry = self.water_known() and not re.search("starv", " ".join(dying), re.I)
             if self.handback("dying", f"{', '.join(dying)}, and nothing at home against it",
@@ -5380,6 +5398,8 @@ class Autopilot:
         now = self.hours(s)
         thin, light = self.thin(s), re.search("underweight|emaciat|skelet", s.get("weight_feeling", ""), re.I)
         found, today, r = self.pantry()
+        if s.get("morale", 0) < 5:  # what tastes good lifts the mood, and what is hated presses it down further
+            found = [(name, kcal, quench, 2 * joy, soon) for name, kcal, quench, joy, soon in found]
         self.too_full = False
         best, spoons = [], []
         glasses = [h for h in self.trips.get("glasses", []) if now - 6 < h <= now]
@@ -5804,6 +5824,137 @@ class Autopilot:
         at = datetime.fromtimestamp(self.hours(s) * 3600)
         return at.hour + at.minute / 60
 
+    def bright_spot(self):
+        """Walk to where there is light enough to work at home by day: a room without a window is black even at noon."""
+        s, home = self.state(), self.base_tile()
+        if s.get("light") != "very dark":
+            return True
+        if not home or self.away(s) or self.dark(s):
+            return False
+        x, y = s["pos"][:2]
+        spots = [tuple(self.trips["bright"])] if "bright" in self.trips else []
+        for (dx, dy), _far in sorted(self.spread(s, [(0, 0)]).items(), key=lambda a: a[1]):
+            at = x + dx, y + dy
+            if max(abs(at[0] - home[0]), abs(at[1] - home[1])) <= 12 and all(max(abs(at[0] - a), abs(at[1] - b)) > 3 for a, b in spots):
+                spots.append(at)
+        for at in spots[:8]:
+            if self.undisturbed(f"goto @{at[0]},{at[1]}", 2):
+                s = self.state()
+                if s.get("light") != "very dark" and not s["outside"]:
+                    self.trips["bright"] = s["pos"][:2]
+                    return True
+        return False
+
+    WASHER = "washing kit"
+
+    def wash(self):
+        """What is worn and filthy spoils the mood all day, and with it the focus: washed with soap and water, 2 L for each litre."""
+        def filthy():
+            return [n for n in self.ask("gear").get("worn", []) if "(filthy)" in n]
+
+        if not (before := filthy()):
+            return
+        found = self.ask(f"look 20 {self.WASHER}").get("items", [])
+        held = self.WASHER in str(self.ask(f"inv {self.WASHER}").get("inventory", []))
+        if not found and not held:
+            if self.WASHER not in self.ask(f"recipes {self.WASHER}").get("can_make", {}):
+                return
+            if not self.bright_spot() or not self.make(self.WASHER):
+                return
+            found = self.ask(f"look 20 {self.WASHER}").get("items", [])
+        if not self.bright_spot():
+            return
+        if found and not held:
+            look = self.ask(f"look 20 {self.WASHER}")
+            (x, y), item = look["center"][:2], look["items"][0]
+            at, here = (x + item["dx"], y + item["dy"]), self.state()["pos"][:2]
+            if max(abs(at[0] - here[0]), abs(at[1] - here[1])) > 1:  # too big for a bag
+                self.haul(f"@{at[0]},{at[1]}", f"@{here[0]},{here[1]}", self.WASHER)
+        r = self.ask(f"use {self.WASHER}")
+        if r.get("category") != "INVENTORY":
+            self.close()
+            return self.say(f"cannot wash: {' '.join(r.get('messages', [])) or r.get('error', '')}")
+        keep, chosen = 24, []  # a quarter of a litre each: six litres stay for drinking
+
+        def needs():
+            text = "\n".join(self.ask("screen").get("text", []))
+            return [tuple(map(int, m.groups())) if (m := re.search(what + r"\s+(\d+)/\s*(\d+)", text)) else (1, 0)
+                    for what in ("Water", "Cleanser")]
+
+        lines = self.ask("screen").get("text", [])
+        start = next((i for i, line in enumerate(lines) if "Items worn" in line), len(lines))
+        for line in lines[start + 1:]:
+            if not (m := re.match(r"\W*(\w) - (.*\(filthy\))", line)):
+                break
+            self.ask(f"key {m[1]}")
+            (water, there), (soap, bars) = needs()
+            if water > there - keep or soap > bars:
+                self.ask(f"key {m[1]}")
+            else:
+                chosen.append(m[2])
+        if not chosen:
+            self.close()
+            return self.say("nothing washed: too little water or soap")
+        self.activity("act CONFIRM")
+        left = filthy()
+        self.say(f"washed: {len(before) - len(left)} of {len(before)} filthy things worn" + (f", left: {', '.join(left)[:120]}" if left else ""))
+
+    def care(self, s):
+        """Once in six hours at home, before anything goes wrong: clean clothes, and a treat for a low mood."""
+        now = self.hours(s)
+        if self.away(s) or self.dark(s) or now - self.trips.get("cared", -99) < 6 or self.hostiles(s, 20):
+            return
+        self.trips["cared"] = now
+        self.wash()
+        if self.state().get("morale", 0) < 10:
+            found, _today, r = self.pantry()
+            treats = [(joy, name) for name, kcal, _quench, joy, _soon in found
+                      if joy > 0 and kcal < 50 and not re.search(f"{self.ALCOHOL}|{self.STIMULANT}|{self.TOXIC_RAW}", name, re.I)]
+            if treats and self.choose(re.escape(max(treats)[1]), r, take=False):
+                self.activity("act CONFIRM", other="no")
+                self.say(f"a treat for the mood: {max(treats)[1]}")
+            self.close()
+        s = self.state()
+        why = ", ".join(f"{k} {v:+d}" for k, v in sorted(s.get("morale_reasons", {}).items(), key=lambda a: a[1])[:5])
+        self.say(f"mood {s.get('morale')} ({why or 'nothing weighs on it'}), focus {s.get('focus')} heading for {s.get('focus_heads_for')}")
+
+    FOCUSED = 50  # what is learned is this share of what could be, and learning itself wears it down
+
+    def train(self):
+        """An hour of exercise at home while nothing else is to be done and the mind is fresh. @return whether an hour went by with it."""
+        s = self.state()
+        if s.get("focus", 0) < self.FOCUSED or self.away(s) or self.dark(s) or self.hostiles(s, 20) or self.bars(s["stamina"]) < 3 or \
+                self.hours(s) < self.trips.get("no_training", -99):
+            return False
+        skills = s.get("skills", {})
+        can = {k: p for k, p in self.ask("recipes practice").get("practice", {}).items()
+               if "time" in p and p["difficulty"] <= skills.get(p["skill"], 0) < p["up_to"]}
+        options = {f"train_{i + 1}": f"{name}: {p['skill']}, now {skills.get(p['skill'], 0)}, this exercise leads up to {p['up_to']}, takes {p['time']}"
+                   + (f"; {use}" if (use := first_match(UNLOCKS, p["skill"], "")) else "")
+                   for i, (name, p) in enumerate(sorted(can.items(), key=lambda a: skills.get(a[1]["skill"], 0))[:8])}
+        if not options:
+            self.trips["no_training"] = self.hours(s) + 24
+            return False
+        options["rest"] = "only rest: the body needs it more"
+        choice = self.judge("train", f"{self.describe(s, [])} The survivor is {s['hunger'] or 'fed'}, {s['thirst'] or 'not thirsty'}, "
+                            f"{s['tiredness'] or 'awake'}. Focus {s['focus']} of 100: the more, the more is learned. "
+                            f"Skills: {', '.join(f'{k} {v}' for k, v in skills.items())}. At home behind locked doors, nobody near, an hour to spare.",
+                            "Which skill should the survivor exercise in this quiet hour? What unlocks or saves most comes first.",
+                            options, next(iter(options)))
+        if choice == "rest" or not self.bright_spot():
+            self.trips["no_training"] = self.hours(s) + 2
+            return False
+        name = list(sorted(can, key=lambda k: skills.get(can[k]["skill"], 0)))[int(choice.split("_")[1]) - 1]
+        try:
+            self.make(name)
+        except Stop as why:
+            self.say(str(why))
+            self.trips["no_training"] = self.hours(s) + 12
+            return False
+        then, skill = self.state(), can[name]["skill"]
+        self.say(f"trained {skill}: {skills.get(skill, 0)} to {then.get('skills', {}).get(skill, 0)}, focus {s['focus']} to {then.get('focus')}")
+        return self.hours(then) > self.hours(s)
+
     def pass_time(self, minutes):
         end = self.hours(self.state()) + minutes / 60
         self.treat()
@@ -5817,6 +5968,8 @@ class Autopilot:
                 self.sleep()
                 continue
             self.cool_off()
+            if minutes >= 60 and self.train():
+                continue
             self.ask("act wait")
             self.ask("pick Wait a while")
             if not self.activity("pick 1 hour" if minutes >= 60 else "pick 30 minutes"):

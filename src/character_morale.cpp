@@ -218,6 +218,11 @@ int Character::get_morale_level( bool raw ) const
     return morale->get_level();
 }
 
+std::vector<std::pair<std::string, int>> Character::get_morale_reasons() const
+{
+    return morale->get_reasons();
+}
+
 void Character::add_morale( const morale_type &type, int bonus, int max_bonus,
                             const time_duration &duration, const time_duration &decay_start,
                             bool capped, const itype *item_type )

@@ -700,6 +700,32 @@ void write_status( JsonOut &json )
     json.member( "pain", text( display::pain_text_color( u ) ) );
     json.member( "speed", u.get_speed() );
     json.member( "can_run", u.can_run() );
+    // The focus shown in the sidebar and where it is heading, and why, as the morale screen tells it.
+    json.member( "focus", u.get_focus() );
+    json.member( "focus_heads_for", u.calc_focus_equilibrium() );
+    json.member( "morale", u.get_morale_level() );
+    json.member( "morale_reasons" );
+    json.start_object();
+    std::map<std::string, int> reasons;
+    for( const std::pair<std::string, int> &reason : u.get_morale_reasons() ) {
+        reasons[remove_color_tags( reason.first )] += reason.second;
+    }
+    for( const std::pair<const std::string, int> &reason : reasons ) {
+        json.member( reason.first, reason.second );
+    }
+    json.end_object();
+    // As on the skills screen: 2.35 is level 2 and 35% of the way to 3.
+    json.member( "skills" );
+    json.start_object();
+    for( const Skill *skill : Skill::get_skills_sorted_by( []( const Skill & a, const Skill & b ) {
+    return a.name() < b.name();
+    } ) ) {
+        const SkillLevel &level = u.get_skill_level_object( skill->ident() );
+        if( !skill->obsolete() && ( level.level() > 0 || level.exercise() > 0 ) ) {
+            json.member( skill->name(), level.level() + std::min( level.exercise(), 99 ) / 100.0 );
+        }
+    }
+    json.end_object();
     // Only the ones lowered by pain, shocks, sickness and the like.
     json.member( "lowered_stats" );
     json.start_object();
@@ -2066,9 +2092,15 @@ void write_recipes( JsonOut &json, const std::string &filter )
     avatar &u = get_avatar();
     std::map<std::string, std::string> can;
     std::map<std::string, std::string> cannot;
+    std::vector<const recipe *> practice;
     for( const recipe *r : u.get_group_available_recipes() ) {
         const std::string name = remove_color_tags( r->result_name() );
-        if( r->is_practice() || r->is_nested() || ( !filter.empty() && !lcmatch( name, filter ) ) ) {
+        if( r->is_nested() || ( !filter.empty() && !lcmatch( name, filter ) &&
+                                !( r->is_practice() && filter == "practice" ) ) ) {
+            continue;
+        }
+        if( r->is_practice() ) {
+            practice.push_back( r );
             continue;
         }
         if( u.can_start_craft( r, recipe_filter_flags::none ) ) {
@@ -2092,6 +2124,24 @@ void write_recipes( JsonOut &json, const std::string &filter )
     };
     write( "can_make", can );
     write( "cannot_make", cannot );
+    // Exercises that make nothing: what they train, how far they can take it, and what is missing.
+    json.member( "practice" );
+    json.start_object();
+    for( const recipe *r : practice ) {
+        json.member( remove_color_tags( r->result_name() ) );
+        json.start_object();
+        json.member( "skill", r->skill_used->name() );
+        json.member( "difficulty", r->get_difficulty( u ) );
+        json.member( "up_to", r->get_skill_cap() );
+        if( u.can_start_craft( r, recipe_filter_flags::none ) ) {
+            json.member( "time", to_string_approx( time_duration::from_moves(
+                    u.expected_time_to_craft( *r ) ) ) );
+        } else {
+            json.member( "missing", missing_for( *r ) );
+        }
+        json.end_object();
+    }
+    json.end_object();
 }
 
 // build TILE lists what fits on a tile next to you, build TILE NAME starts it

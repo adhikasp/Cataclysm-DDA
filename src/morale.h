@@ -6,6 +6,7 @@
 #include <functional>
 #include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "calendar.h"
@@ -60,6 +61,8 @@ class player_morale
 
         int get_total_positive_value() const;
         int get_total_negative_value() const;
+        /** What the morale screen lists: each reason and what it is worth now */
+        std::vector<std::pair<std::string, int>> get_reasons() const;
 
         /** Returns perceived pain. Only used in morale_test.cpp*/
         int get_perceived_pain() const;

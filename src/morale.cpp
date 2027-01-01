@@ -527,6 +527,17 @@ void player_morale::decay( const time_duration &ticks )
     invalidate();
 }
 
+std::vector<std::pair<std::string, int>> player_morale::get_reasons() const
+{
+    std::vector<std::pair<std::string, int>> reasons;
+    for( const morale_point &m : points ) {
+        if( m.get_net_bonus() != 0 ) {
+            reasons.emplace_back( m.get_name(), m.get_net_bonus() );
+        }
+    }
+    return reasons;
+}
+
 void player_morale::display( int focus_eq, int pain_penalty, int sleepiness_penalty,
                              Character &who )
 {
