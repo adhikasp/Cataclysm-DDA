@@ -293,6 +293,10 @@ class Autopilot:
         if "only works on the main map" in r.get("error", "") and r.get("category") in ("POPUP_WAIT", "UILIST"):
             self.dismiss()  # a notice that the command before left open would swallow all that follow
             r = self.ask(line)
+        for _ in range(12):  # a companion in a doorway stops every walk
+            if not line.startswith(("goto", "travel")) or "NPC in the way" not in str(r.get("messages")) or not self.swap_places():
+                break
+            r = self.ask(line)
         self.messages += [m for m in r.get("messages", []) if "safe mode" not in m]
         for n in r.get("noticed", []):  # food and ripe plants passed on a walk
             self.noticed[n["x"], n["y"], n["z"]] = n["name"]
@@ -576,11 +580,17 @@ class Autopilot:
     def welcome(self, s):
         """Take note of those who follow since the last look, whoever did the talking."""
         for c in s.get("creatures", []):
-            known = self.trips["people"].get(c["name"])
-            if known and c.get("follows") and not known["follower"]:
+            if not c.get("person"):
+                continue
+            known = self.trips["people"].setdefault(c["name"], {"follower": False, "stands": "", "at": s["pos"]})
+            known["seen"] = self.hours(s)
+            if c.get("follows") and not known["follower"]:
                 known["follower"] = True
                 self.say(f"{c['name']} comes along from now on")
                 self.joined(c["name"])
+            elif known["follower"] and not c.get("follows"):
+                known["follower"] = False
+                self.say(f"{c['name']} does not follow any more")
 
     def after_talk(self, s, name, so_far):
         known = self.trips["people"].setdefault(name, {"follower": False, "stands": "", "at": s["pos"]})
@@ -634,7 +644,134 @@ class Autopilot:
         return talks
 
     def joined(self, name):
-        """Somebody new follows the survivor."""
+        """Somebody new follows the survivor: nothing is ordered yet, they come along until the next trip is planned."""
+
+    def mates(self, s, within=24):
+        """Companions on this floor."""
+        return [c for c in s.get("creatures", []) if c.get("person") and c["follows"] and c["dist"] <= within and not c.get("dz")]
+
+    def along(self, s):
+        """The companions who come along, by name; one on guard stays where they are."""
+        return [c["name"] for c in self.mates(s, 60) if c.get("mood") == "Following"]
+
+    def regroup(self, names):
+        """A companion who comes along falls behind on a long walk: let them catch up, for two minutes at most."""
+        for _ in range(12 if names else 0):
+            s = self.state()
+            near = {c["name"]: c["dist"] for c in self.mates(s, 60)}
+            late = [n for n in names if near.get(n, 99) > 4]
+            if not late or self.hostiles(s, 30):
+                return
+            self.do("act pause 10")
+        if names:
+            self.say(f"{' and '.join(late)} fell behind and did not catch up")
+
+    def mouths(self):
+        """How many live on the stores: the survivor, and every companion seen in the last three days."""
+        now = self.hours(self.last) if self.last.get("date") else 0
+        return 1 + sum(p["follower"] and now - p.get("seen", now) < 72 for p in self.trips.get("people", {}).values())
+
+    def eaten(self):
+        """Portions a day, in words."""
+        n = self.mouths()
+        return "three to four" if n == 1 else f"{3 * n} to {4 * n} (by {n} people)"
+
+    def order(self, text, name):
+        """Call an order to a companion within hearing: "Tell NAME to guard" with one, or a list of names with several."""
+        r = self.ask("act chat")
+        for want in (text, re.escape(name)):
+            if r.get("category") != "UILIST":
+                break
+            n = next((i for i, e in enumerate(r["menu"]["entries"]) if re.search(want, e) and "(disabled)" not in e), None)
+            if n is None:
+                break
+            r = self.ask(f"pick {n}")
+        else:
+            n = 0
+        done = n is not None and r.get("category", "DEFAULTMODE") == "DEFAULTMODE"
+        self.close()
+        return done
+
+    def company(self, where):
+        """Before a trip: who comes along, and who stays and guards the house."""
+        s = self.state()
+        for c in self.mates(s):
+            guards = c["mood"] == "Ignoring"  # so the game words it
+            choice = self.judge("company", f"{self.about_us(s)}\n{c['name']}, a companion, holds {c['wields'] or 'nothing'}, health "
+                                f"{self.bars(c['health'])} of 5, {c['mood']}. {'They guard the house now.' if guards else ''} "
+                                f"The survivor is about to {where}.",
+                                "Should the companion come along on this trip? Two fight and carry better than one, but a companion makes noise, "
+                                "can be killed out there, and does not hide when told. At home they are safe behind locked doors, and eat.",
+                                {"along": "they come along", "guard": "they stay and guard the house"}, "guard")
+            if (choice == "guard") == guards:
+                continue
+            if self.order("Tell .* to guard" if choice == "guard" else "Tell .* to follow", c["name"]):
+                self.say(f"{c['name']} {'guards the house' if choice == 'guard' else 'comes along'}")
+            else:
+                self.say(f"{c['name']} did not take the order to {choice}")
+
+    def hand_on(self, c):
+        """Open the menu of what to do with somebody who stands beside the survivor. @return whether it is open."""
+        r = self.ask("act examine")
+        if "menu" not in r and r.get("category") not in ("YESNO", "DEFAULTMODE", None):  # which of the tiles around
+            r = self.ask(f"act {self.STEPS[c['dx'], c['dy']]}")
+        if r.get("menu", {}).get("title", "").startswith("What to do with " + c["name"]):
+            return True
+        self.close()
+        return False
+
+    def swap_places(self):
+        """Change places with the companion who stands in the way. @return whether it was done."""
+        before = self.ask("state")
+        for c in self.mates(before, 1):
+            if self.hand_on(c):
+                self.ask("pick Swap positions")
+                self.close()
+                if self.ask("state")["pos"] != before["pos"]:
+                    return True
+        return False
+
+    def nurse(self):
+        """Bandage companions who are hurt and near, when nothing hostile is about: they have little of their own."""
+        s = self.state()
+        self.welcome(s)
+        for c in self.mates(s, 12):
+            known, now = self.trips["people"][c["name"]], self.hours(s)
+            if self.bars(c["health"]) >= 4.5 or 0 <= now - known.get("nursed", -99) < 6 or self.hostiles(s, 15) or self.carried_bandages() < 3:
+                continue  # two stay for the survivor
+            known["nursed"], bound = now, set()
+            for _ in range(4):  # one wound each
+                s = self.state()
+                c = next((m for m in self.mates(s, 12) if m["name"] == c["name"]), None)
+                if not c or self.carried_bandages() < 3:
+                    break
+                at = [s["pos"][0] + c["dx"], s["pos"][1] + c["dy"]]
+                if c["dist"] > 1:
+                    beside = sorted(((at[0] + dx, at[1] + dy) for dx, dy in self.STEPS if dx or dy),
+                                    key=lambda q: max(abs(q[0] - s["pos"][0]), abs(q[1] - s["pos"][1])))
+                    if not any(self.do(f"goto @{x},{y}")["ok"] for x, y in beside[:4]):
+                        break
+                    continue
+                if not self.hand_on(c):
+                    break
+                r = self.ask("pick Use item on")
+                for _ in range(12):
+                    if "bandage" in str(r.get("highlighted")):
+                        r = self.ask("act CONFIRM")
+                        break
+                    r = self.ask("key DOWN")
+                hurt = [(float(m[2]) / float(m[3]), i, m[1]) for i, e in enumerate(r.get("menu", {}).get("entries", []))
+                        if "(disabled)" not in e and (m := re.search(r"([a-z ]+?) +\S+ +(\d+)/(\d+)", e)) and m[1] not in bound]
+                if not hurt:
+                    self.close()
+                    break
+                _bad, n, part = min(hurt)  # a bandaged part stays on the list, a second one on it is wasted
+                bound.add(part)
+                done = self.activity(f"pick {n}", until="INVENTORY")  # the list of items comes up again
+                self.close()
+                if not done:
+                    break
+                self.say(f"bandaged {c['name']}, {part.strip()}")
 
     # --- skills
 
@@ -1967,6 +2104,7 @@ class Autopilot:
             self.home()
             return
         size, goal, stuck, far, sides = 24, None, 0, False, set()
+        along = self.along(self.state())
         if re.fullmatch(r"-?\d+ -?\d+", target.strip()):
             goal = [p // size + int(d) for p, d in zip(self.state()["pos"], target.split())]
         for _ in range(150):
@@ -1995,6 +2133,7 @@ class Autopilot:
             if goal:
                 target = " ".join(str(g - p // size) for g, p in zip(goal, self.state()["pos"]))
                 if target == "0 0":
+                    self.regroup(along)
                     self.say("arrived")
                     return
             if target.startswith("@"):  # one tile, maybe rooms away: look again at each edge of sight
@@ -2039,6 +2178,7 @@ class Autopilot:
                     continue
                 raise Stop(r["error"])
             if "stopped" not in r and leg in (None, target):
+                self.regroup(along)
                 self.say(f"arrived: {r.get('note', target)}")
                 return
         raise Stop("too many interruptions on the way")
@@ -2163,8 +2303,8 @@ class Autopilot:
             self.ask("pick Wait a while")  # asked only with a watch
             self.activity("pick 30 minutes")
 
-    def activity(self, line, other="stop"):
-        """Do something long, going on through its questions unless an enemy is close.
+    def activity(self, line, other="stop", until="DEFAULTMODE"):
+        """Do something long, going on through its questions unless an enemy is close. It is done when @p until is shown.
         Any other question is left to the caller, or refused with other="no"."""
         self.in_need = self.too_full = False
         self.missing = ""
@@ -2172,7 +2312,7 @@ class Autopilot:
         for _ in range(60):
             self.messages += r.get("messages", [])
             where = r.get("category", "DEFAULTMODE")
-            if where == "DEFAULTMODE":
+            if where in ("DEFAULTMODE", until):
                 self.missing = " ".join((r.get("cannot_make") or {}).values())
                 return r["ok"]
             if where == "UILIST":
@@ -2967,7 +3107,7 @@ class Autopilot:
                    "furniture dragged into it. The house" if (hole := self.breach() or next(iter(self.gaps), None))
                    else "The locked house is safe and")
                 + f" holds {self.larder_told('of food')} "
-                f"(three to four are eaten a day) and {self.water_left():.0f} L of water. "
+                f"({self.eaten()} are eaten a day) and {self.water_left():.0f} L of water. "
                 f"The survivor is {s['hunger'] or 'fed'}, {s['thirst'] or 'not thirsty'}. "
                 f"Bandages in the pocket: {self.carried_bandages()}."
                 + (f" Body weight: {s['weight_feeling']}." if s.get("weight_feeling") else ""))
@@ -4392,7 +4532,7 @@ class Autopilot:
             "pick_on", f"Out for wild food, {picked} plants picked so far, {fights} fights on this trip. {s['time']}. "
             f"Head or torso at {self.worst_hp(s)} of 5, breath {self.bars(s['stamina'])} of 5, {s.get('pain') or 'no pain'}. " +
             (f"JUST SEEN from here, they have not come yet: {seen}. " if seen else "") +
-            f"At home {self.trips.get('portions', 0)} portions of food, three to four are eaten a day; body weight: "
+            f"At home {self.trips.get('portions', 0)} portions of food, {self.eaten()} are eaten a day; body weight: "
             f"{s.get('weight_feeling') or 'normal'}. {'It gets dark' if dark else 'Hours of daylight are left'}; crossing one more wood takes "
             f"a minute, picking a plant a few; home is {back} map tiles or some {back * .6 + 1:.0f} minutes away. "
             f"The next wood: {way or 'no way there is known'}.",
@@ -5322,6 +5462,7 @@ class Autopilot:
         if self.stalked(s) and not self.in_den(s) and not self.away(s):  # food and bandages can wait for a shut door
             self.to_den()
         self.treat()
+        self.nurse()
         s = self.state()
         now = self.hours(s)
         if not self.in_den(s) or not self.stalked(s) and \
@@ -5588,7 +5729,7 @@ class Autopilot:
         found = [(name, here[0] + dx, here[1] + dy) for name, dx, dy in self.do("overmap 15")["places"]]
         built = self.built = [(x, y) for name, x, y in found if first_match(PLACES, name, 3)]
         out = []
-        hungry = self.food_left() < 20
+        hungry = self.food_left() < 20 * self.mouths()
         base = self.base_tile() or s["pos"]
         lying = [n for at, names in self.seen.items() for n in names
                  if max(abs(a - b) for a, b in zip(map(int, at.split(",")), base)) <= 3]
@@ -6189,6 +6330,7 @@ class Autopilot:
             if choice in todo:
                 self.say(f"--- {self.clock_text(s)}: {options[choice][:150]}")
                 self.keep_save()
+                self.company(options[choice][:150])
                 todo[choice][1]()
                 self.trips["back"] = self.hours(self.state())
                 continue
@@ -6201,6 +6343,7 @@ class Autopilot:
                 raise Stop("nothing tonight that is worth a trip")
             self.say(f"--- {s['date'].split(', ')[-1]} {s['time']}: to the {name}, {dist} map tiles, risk {risk:.1f}")
             self.keep_save()
+            self.company(f"go to the {name}, {dist} map tiles away")
             if name == "place picked by hand":
                 self.picked_by_hand(x, y)
             else:

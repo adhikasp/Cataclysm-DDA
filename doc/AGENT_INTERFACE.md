@@ -192,6 +192,15 @@ reads a novel instead. Focus is the share of what could be learned that is, head
 (with a cap when tired), and is used up by learning, so many short sessions beat one long one. Filthy clothes alone
 cost more than 30 points of mood.
 
+### Companions
+
+Someone who has joined is asked along or left on guard before each trip, as the decision model sees fit (`company`).
+On a walk the autopilot swaps places with a companion who blocks a doorway, which would otherwise cancel every step
+of the walk, and waits up to two minutes at the end for those who fell behind. Back from danger it bandages their worst
+wounds from the survivor's own supply (`nurse`), one bandage per body part and never the last two. The stores are
+judged by the number of mouths. `state` shows a companion's mood: `Following` comes along, `Ignoring` is on guard.
+A hungry companion takes food within six tiles in sight by themselves (`npc::find_nearby_food`).
+
 ## What it shows, and what not
 
 The reports hold what a player could see at that moment: tiles, creatures and
