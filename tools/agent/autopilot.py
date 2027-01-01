@@ -2540,9 +2540,8 @@ class Autopilot:
             self.to_den()
             self.pass_time(120 * times)
         elif choice == "water":
-            self.water()
-            self.at_base()
-            self.cook()
+            self.water(True)
+            self.kitchen()
         elif choice == "treat":
             self.home()
             self.at_base()
@@ -3170,10 +3169,11 @@ class Autopilot:
     def over_wire(self, s, goal, target, rule="round"):
         """Step over the wire toward the map tile @p goal, if there is some and that is wanted. Whether he is across."""
         if (over := self.wire(s, goal)) and self.climbs is None:  # thought over once, for every fence on the way
-            self.climbs = self.handback("fence", f"barbed wire is in the way to {target}", {
+            self.climbs = self.trips.get("climbs") and self.worst_hp(s) >= 3 or self.handback("fence", f"barbed wire is in the way to {target}", {
                 "over": "step over it, here and wherever it is in the way: " + self.WIRE,
                 "round": "look for a way around, which can take long and may not be there"},
                 self.describe(s, self.hostiles(s, 20)), rule)[0] == "over"
+            self.trips["climbs"] = self.climbs or self.trips.get("climbs", False)  # and on later trips, while he is well
         return bool(over and self.climbs and self.step_over(*over))
 
     def wire(self, s, goal):
@@ -4646,14 +4646,16 @@ class Autopilot:
                 return
             self.water()
 
-    def water(self):
+    settled = False  # whether it was already decided that he goes for water now
+
+    def water(self, settled=False):
         """With all empty jugs and bottles to one of the known waters, and home again."""
-        self.chosen = True
+        self.chosen, self.settled = True, settled
         self.desperate = bool(re.search("dehydr|parched", self.state()["thirst"], re.I)) and self.water_left() < .25
         try:
             self.fetch_water()
         finally:
-            self.desperate = self.chosen = False
+            self.desperate = self.chosen = self.settled = False
 
     def fetch_water(self):
         if not self.away(self.state()):  # else he is on the way already, with the jugs
@@ -4690,7 +4692,7 @@ class Autopilot:
             near = next((k for k, (x, y) in names.items() if (x // 24, y // 24) == home), None)  # no trip, nothing to weigh up
             first = near or self.judge("water", self.house(state), "Where should the survivor fetch water now?" +
                                (" The last place gave none, and the survivor is still out there." if tried else ""),
-                               {k: "fetch water there: " + facts[at] for k, at in names.items()} | {"wait": wait},
+                               {k: "fetch water there: " + facts[at] for k, at in names.items()} | ({} if self.settled and not tried else {"wait": wait}),
                                "water_1" if self.desperate or stock < 1 and not tried else "wait", up=True) if names else "wait"
             if first not in names:
                 self.say("the water waits")
@@ -4895,7 +4897,7 @@ class Autopilot:
             if self.handback("dying", f"{', '.join(dying)}, and nothing at home against it",
                              ({"water": "fetch water now"} if dry else {}) | {"go": "carry on"},
                              self.describe(self.state(), []))[0] == "water":
-                self.water()
+                self.water(True)
 
     def thin(self, s):
         """Whether he should eat before he is hungry: too light, and there is enough for it."""
@@ -5398,8 +5400,8 @@ class Autopilot:
                 todo |= {f"forage_{i + 1}": a for i, a in enumerate(self.wild_places()[:3])}
                 todo |= {f"eggs_{i + 1}": a for i, a in enumerate(self.egg_rounds())}
                 todo |= {f"forage_{i + 1}": a for i, a in enumerate(self.wild_places()[:2])}
-            if self.stock is not None and self.stock < 5 and self.water_known():
-                todo["water"] = ("fetch water from where it was drawn before, and boil it", lambda: (self.water(), self.at_base(), self.cook()))
+            if self.water_left() < 5 and self.water_known():
+                todo["water"] = ("fetch water from where it was drawn before, and boil it", lambda: (self.water(True), self.kitchen()))
             short = ", ".join(f"{k} {self.diet[k]}%" for k in ("iron", "calcium", "vitamin c") if self.diet.get(k, 100) < 60)
             for o in found[:12]:
                 if len(places) < 7 and (facts := self.way_facts(o[2], o[3])):
