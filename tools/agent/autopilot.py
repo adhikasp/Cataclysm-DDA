@@ -4370,8 +4370,7 @@ class Autopilot:
         return ""
 
     def needs(self):
-        with self.lamp_at_home():
-            self.meet_needs()
+        self.meet_needs()  # without the lamp: every switch costs a charge, and in a basement it is dark at each meal
 
     def stalked(self, s):
         """Whether one of those that no door gives way to, but nobody outruns, was about in the last two hours."""
