@@ -166,8 +166,8 @@ def first_match(table, name, other):
 
 
 @functools.cache
-def edible_names():
-    """Every food of the game that feeds and is not foul, by its names, out of the game's own data."""
+def foods():
+    """Every food of the game as (names, its entry, what looks a key up there or in what it is copied from), out of the game's own data."""
     raw = {}
     for file in (Path(__file__).parents[2] / "data/json/items").rglob("*.json"):
         for i in json.loads(file.read_text()):
@@ -180,19 +180,53 @@ def edible_names():
                 break
             i = raw.get(i.get("copy-from"))
         return other if i is None else i.get(key, other)
-    names = set()
+    found = []
     for i in raw.values():
-        if "id" in i and get(i, "comestible_type", "") == "FOOD" and get(i, "calories", 0) >= 30 and get(i, "fun", 0) > -10:
+        if "id" in i and get(i, "comestible_type", "") == "FOOD":
             name = get(i, "name", "")
             name = name if isinstance(name, dict) else {"str": name}
-            names |= {name[k].lower() for k in ("str", "str_sp", "str_pl") if name.get(k)} | {name.get("str", "").lower() + "s"}
+            found.append(({name[k].lower() for k in ("str", "str_sp", "str_pl") if name.get(k)} | {name.get("str", "").lower() + "s"}, i, get))
+    return found
+
+
+@functools.cache
+def edible_names():
+    """Every food that feeds and is not foul, by its names."""
+    names = set()
+    for called, i, get in foods():
+        if get(i, "calories", 0) >= 30 and get(i, "fun", 0) > -10:
+            names |= called
     return {n for n in names if not re.search(r"tainted|human|mutant|acorn|\bnuts?\b|in shell|seed|\bdough|batter", n)} - {"s", ""}
+
+
+DAILY = {"vitC": ("vitamin c", 90e3), "iron": ("iron", 18e3), "calcium": ("calcium", 1e6)}  # the game's id, its eating menu's word, a day's need in μg
+
+
+@functools.cache
+def vitamin_table():
+    """What part of a day's need one portion holds, by name."""
+    table = {}
+    for called, i, get in foods():
+        holds = {}
+        for entry in get(i, "vitamins", None) or []:
+            m = re.match(r"([\d.]+) ?(mg|g)?", str(entry[1]))
+            if entry[0] in DAILY and m:
+                word, need = DAILY[entry[0]]
+                holds[word] = float(m[1]) / 96 if isinstance(entry[1], int) else float(m[1]) * {"mg": 1e3, "g": 1e6}.get(m[2], 1) / need
+        for name in called:
+            table.setdefault(name, holds)
+    return table
+
+
+def plain_name(name):
+    """The name of what a line of a list holds, without number, pack and state."""
+    name = re.sub(r"^\W*(\d+ x |[\d.]+ ?(lbs?|mL|L|kg|g) (of )?|\d+ )?", "", name.split(" > ")[-1])
+    return re.sub(r" ?[(\[⁺].*", "", name).strip().lower()
 
 
 def edible(name):
     """Whether that line of a list names food, in whatever it is packed."""
-    name = re.sub(r"^\W*(\d+ x |[\d.]+ ?(lbs?|mL|L|kg|g) (of )?|\d+ )?", "", name.split(" > ")[-1])
-    return re.sub(r" ?[(\[⁺].*", "", name).strip().lower() in edible_names()
+    return plain_name(name) in edible_names()
 
 
 def danger_of(name):
@@ -217,7 +251,7 @@ DRINK = ["clean water", "apple cider", "juice", "soda", "cola", "milk", "tea", "
 
 # What a place promises, by its name on the map; 0 is not worth the walk.
 PLACES = [(r"lab|microlab|military|bunker|nest|hive|crater|triffid|anthill|mine|sewer|subway|prison", 0),
-          (r"hardware|home improvement|outdoors|\bgun\b|hunting|sporting|army surplus", 12),
+          (r"hardware|home improvement|outdoors|\bgun\b|hunting|sporting|surplus", 12),
           (r"garage|police|pawn|fire station|farm|cabin|lumber|workshop|scrap", 9),
           (r"grocer|supermarket|butcher|food|megastore|warehouse|pharmacy|library|book", 8),
           (r"^house|home|mansion|duplex|apartment|gas station|doctor|clinic|electronic", 7),
@@ -1375,31 +1409,41 @@ class Autopilot:
         """The guns at hand with rounds in them: [(rounds, name)], the one in hand first, then the fullest."""
         text = "\n".join(self.ask("inv rounds").get("inventory", []))
         found = [(text[max(0, m.start() - 1):m.start(1)].strip().endswith("wielding"), int(m[2]), self.plain(m[1].strip()))
-                 for m in re.finditer(r"(?:^ *wielding|^|[>,:]) *([^>,:\[\]\n]+?) \[(\d+)/\d+ rounds\]", text, re.M)]
+                 for m in re.finditer(r"(?:^ *wielding|^|[>,:]) *([^>,:\[\]\n]+?) \[(\d+)/\d+ rounds\](?!: \d+ x (?:\w+ )?batter)", text, re.M)]  # a watch has "rounds" too
+        for m in re.finditer(r"^ *(wielding)? *([^>,:\[\]\n]*\b(cross)?bow)\b[^\[\n]*\[\d+ rounds\]", text, re.M):  # strung for each shot, from the quiver
+            found.append((bool(m[1]), sum(int(n) for n in re.findall(rf"(\d+) x [^,>\n]*{'bolt' if m[3] else 'arrow'}", text)), self.plain(m[2].strip())))
         return [(n, name) for _, n, name in sorted(found, reverse=True) if n and not re.search("magazine|speedloader|belt", name)]
+
+    QUIET = re.compile(r"bow\b", re.I)
 
     def armoury(self):
         """What belongs to the guns that can shoot: an empty one is dead weight until rounds for it are found."""
         text = "\n".join(self.ask("inv").get("inventory", []))
         return sorted({name for _n, name in self.guns()} |
                       {re.sub(r"^\d+ (?:x )?", "", m) for m in re.findall(r"(?:\d+ x )?[\w./ -]*(?:magazine|9x19mm|5\.56x45mm|\.223 Rem|\.4[045] )[^,>\[\]⁺]*", text)
-                       for m in [m.strip()] if "box" not in m})
+                       for m in [m.strip()] if "box" not in m} |
+                      (set(re.findall(r"\d+ x ([^,>:\[\]\n]*\b(?:arrow|bolt))\b", text)) if self.QUIET.search(text) else set()))  # they stay in the quiver
 
     AFAR = re.compile("boomer|bloated|gas|acid|spitter|corrosive|shocker|necro|hulk|brute|grabber|grappler|smoker|feral|soldier|turret", re.I)
 
     def worth_a_bullet(self, s, foes, odds, guns):
         """What speaks for and against a shot: rounds are few and a bang is heard by the whole street; some must never come close."""
         rounds, hp = sum(n for n, _ in guns), self.worst_hp(s)
-        said = [f"Shoot or strike? {rounds} rounds are loaded, for {len(foes)} of them; one of the dead takes two to five hits, and rounds are hard to find."]
+        quiet = bool(guns and self.QUIET.search(guns[0][1]))
+        said = [f"Shoot or strike? {rounds} arrows are in the quiver, for {len(foes)} of them; a shot is quiet, most arrows can be picked up again, "
+                "and every shot teaches; weak bows take many hits." if quiet else
+                f"Shoot or strike? {rounds} rounds are loaded, for {len(foes)} of them; one of the dead takes two to five hits, and rounds are hard to find."]
         never = sorted({c["name"] for c in foes if self.AFAR.search(c["name"])})
         if never:
             said.append(f"The {' and '.join(never)} does its worst up close or from afar: a good one to shoot before it gets there.")
-        elif odds <= .5 and hp >= 3 and self.bars(s["stamina"]) >= 2.5:
+        elif not quiet and odds <= .5 and hp >= 3 and self.bars(s["stamina"]) >= 2.5:
             said.append("They are weak against him: blows are enough, and the rounds are saved for what is strong.")
         elif odds > 1:
             said.append("They are stronger than he is with blows: this is what the rounds are kept for, unless he can simply get away.")
         at, now = [p // 24 for p in s["pos"][:2]], self.hours(s)
         near = [h for h in self.trips["hazards"] if max(abs(h[0] - at[0]), abs(h[1] - at[1])) <= 3 and now - h[3] < 24 * 10 and h[4] != "died here"]
+        if quiet:
+            return " " + " ".join(said)
         if near:
             said.append("Within earshot of a shot were seen lately: " + ", ".join(
                 f"{h[4]} {24 * max(abs(h[0] - at[0]), abs(h[1] - at[1]))} m off" for h in sorted(near, key=lambda h: -h[2])[:4]) + "; the bang may bring them.")
@@ -1593,7 +1637,8 @@ class Autopilot:
             for mode, (cost, chance, words) in sorted(aims.items(), key=lambda a: a[1]):
                 if chance >= 5:
                     offer(f"shoot_{mode.lower()}", f"fire the {guns[0][1]} at the {aimed_at or foes[0]['name']}, {cost / max(30, s['speed']):.1f} "
-                          f"seconds with the aiming, {chance}% to hit ({words}); {guns[0][0]} rounds left; the bang is heard far around",
+                          f"seconds with the aiming, {chance}% to hit ({words}); {guns[0][0]} rounds left; "
+                          + ("quiet, and the arrow can often be used again" if self.QUIET.search(guns[0][1]) else "the bang is heard far around"),
                           lambda mode=mode: self.shoot(mode))
             if guns and not in_hand and not near and not held and not crawls and foes[0]["dist"] >= 3 and \
                     (foes[0]["dist"] - 1) / max(.1, self.pace(foes[0])) >= 3:
@@ -3221,6 +3266,9 @@ class Autopilot:
         """One rest, errand or trip; False when there is nothing left to do."""
         s = self.state()
         clock = f"{s['date'].split(', ')[-1]} {s['time']}"
+        if any(c["dist"] <= 5 for c in self.hostiles(s)):  # started, or back from a mishap, with one of them right there
+            self.fight(6)
+            s = self.state()
         self.no_progress(s, clock)
         self.health_watch(s, clock)
         self.get_breath(s, clock)
@@ -4743,6 +4791,8 @@ class Autopilot:
                 self.cook()
         except Stop as e:
             self.say(f"kitchen: {e}")
+            if "no wood" in str(e):  # the same question at once again would end the same way
+                self.trips["cook_later"] = self.hours(self.state())
             self.close()
             self.arm()
 
@@ -6072,6 +6122,12 @@ class Autopilot:
     # one keeps awake, five slow to a crawl for hours
     STIMULANT = r"cola|energy drink|coffee|caffein|Roy Rogers|Foodplace|Sugar Chomps|karsk"
 
+    def wholesome(self, name):
+        """How much that food is worth for the vitamins today's meals still lack: bacon won every time over forty handfuls
+        of mulberries, and the vitamin C stood at nothing."""
+        holds = vitamin_table().get(plain_name(name), {})
+        return 25 * sum(min(1, 4 * part) for word, part in holds.items() if self.diet.get(word, 100) < 65)
+
     def consume(self, drink):
         """Eat or drink the best thing at hand; its name, or None."""
         s = self.state()  # before the menu opens
@@ -6099,7 +6155,7 @@ class Autopilot:
                     continue
                 best.append((quench / 5 + joy - 60 * strong - 30 * awake - 20 * raw, name))
             elif not drink and kcal >= (40 if soon else 50) and quench < 40 and not strong:
-                best.append((kcal / 25 + joy + 10 * soon + min(quench, 0) / 4, name))
+                best.append((kcal / 25 + joy + 10 * soon + min(quench, 0) / 4 + self.wholesome(name), name))
             elif not drink and kcal >= 15 and -10 < quench < 40 and joy > (-10 if light else -6) and not strong:  # bitter greens feed too
                 spoons.append((kcal / 25 + joy, name))
         if not drink and today > 3500:  # hunger comes back sooner than the body needs anything
@@ -6780,11 +6836,16 @@ class Autopilot:
         _level, _what, skill, (how, name, pieces) = few[int(choice.split("_")[1]) - 1]
         try:
             if how == "make":
-                if pieces and not re.search(re.escape(name), str(self.ask("recipes practice").get("can_make"))):
-                    self.at_base()
-                    if not self.carry_up(pieces):
-                        raise Stop(f"no light to work by for {name}")
-                self.make(name)
+                carried = pieces and not re.search(re.escape(name), str(self.ask("recipes practice").get("can_make")))
+                try:
+                    if carried:
+                        self.at_base()
+                        if not self.carry_up(pieces):
+                            raise Stop(f"no light to work by for {name}")
+                    self.make(name)
+                finally:
+                    if carried:
+                        self.carry_down(pieces)
             else:
                 self.activity(f"read {name}", other="no")
         except Stop as why:
