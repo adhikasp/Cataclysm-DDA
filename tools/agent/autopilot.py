@@ -116,6 +116,14 @@ BEARER = re.compile(r"corpse of .*(cop\b|soldier|swat|guard|survivor|hunter|scie
 BAG = re.compile(r"backpack|duffel|rucksack|hiking pack|gym bag|messenger bag|makeshift sling", re.I)
 
 
+# What is put on as soon as it is found when nothing covers that part yet: what is good, and what counts as cover.
+CLOTHES = {"feet": (r"\b(boots|sneakers|(running|leather|hiking|dress) shoes)\b", r"boots|shoes|sneakers|sandals"),
+           "hands": (r"\b(leather|work|tactical|light|driving|fingerless) gloves\b", r"gloves|mittens|gauntlets"),
+           "head": (r"helmet|hard hat", r"helmet|\bhat\b|\bcap\b|hood"),
+           "legs": (r"\b(jeans|(cargo|leather|army|work) pants)\b", r"jeans|pants|trousers|jumpsuit|coveralls"),
+           "body": (r"(leather|jean|army|motorcycle) jacket|leather vest|trenchcoat|duster|hoodie", r"jacket|coat|vest|duster|hoodie")}
+
+
 def first_match(table, name, other):
     name = name.lower()
     return next((v for k, v in table if re.search(k, name)), other)
@@ -227,7 +235,7 @@ class Autopilot:
         self.against = None  # whether the weapon in hand was chosen for armour
         self.changed = -99  # when it was last changed for another
         self.useless = 0  # blows in a row that did no harm
-        self.heavy = self.no_lamp = False  # whether a blow with the weapon in hand costs much breath
+        self.heavy = False  # whether a blow with the weapon in hand costs much breath
         self.soapless = -99  # the hour when soap could last not be made
         self.sheltered = -99  # the hour when he last went indoors from a fight
         self.torch = None  # not known yet: it may have been left on
@@ -252,6 +260,7 @@ class Autopilot:
             self.trips = json.loads(self.trips_file.read_text())
         except (OSError, ValueError):
             self.trips = {"visited": {}, "hazards": []}
+        self.no_lamp = self.trips.get("no_lamp", False)
         self.tipsy = self.trips.get("tipsy", -99)
         self.shrugged = self.trips.setdefault("shrugged", {})  # name: how often the usual weapon did it no harm
         self.built = []  # map tiles with a building on them, from the last look at the overmap
@@ -810,6 +819,28 @@ class Autopilot:
             self.do("drop " + ", ".join(names))
             self.say("put down: " + ", ".join(names))
         return names
+
+    def wear_bag(self):
+        """Before a trip: the best bag that lies here, unless one is worn already."""
+        if any(BAG.search(text.split(" > ")[0]) for text in self.ask("gear").get("worn", [])):
+            return
+        lying = {m[0].lower() for item in self.do("look 2")["items"] for name in item["names"]
+                 if (m := BAG.search(name.split(" > ")[0]))}
+        for bag in BAG.pattern.split("|"):  # in order, the home-made one last
+            if bag in lying and self.activity("wear " + bag):
+                return
+
+    def uncovered(self):
+        """The parts of the body that nothing protects yet."""
+        worn = " ".join(text.split(" > ")[0].split(": enc")[0] for text in self.ask("gear").get("worn", [])).lower()
+        return {part for part, (_good, cover) in CLOTHES.items() if not re.search(cover, worn)}
+
+    @staticmethod
+    def dresses(name, bare):
+        """The bare part that this thing would cover; what the dead wore is filthy and makes wounds fester."""
+        if "filthy" in name or "corpse" in name or " > " in name:
+            return None
+        return next((part for part in bare if re.search(CLOTHES[part][0], name, re.I)), None)
 
     def dead_weight(self, s):
         """Steel against bullets is of no use among the dead, and whoever is hurt cannot walk off under it: each
@@ -2332,7 +2363,7 @@ class Autopilot:
             s = self.state()
         self.day_report(s, clock)
         self.water_low(2)
-        if not self.dark(s, -1) and self.errand(s, clock):
+        if not self.dark(s, -1) and not (self.dusk() and self.clock(s) >= 17) and self.errand(s, clock):
             self.keep_save()
             return None
         if not self.breaker and not self.options():
@@ -2543,9 +2574,10 @@ class Autopilot:
         lit = " on" in str(r.get("messages")).lower() and "0 charges" not in str(r.get("messages"))
         if not lit if on else self.torch == "phone":
             lit = self.phone_light(on) and "phone"
-        if on and not lit and not self.no_lamp:
-            self.no_lamp = True
-            self.say("no working lamp")
+        if on:
+            if not lit and not self.no_lamp:
+                self.say("no working lamp")
+            self.no_lamp = self.trips["no_lamp"] = not lit
         self.torch = on and lit
 
     def phone_light(self, on):
@@ -2642,6 +2674,7 @@ class Autopilot:
         """Goals are weighed by worth over distance, from all that was noticed so far."""
         done, taken, doors, hidden, walked, bodies = set(), [], set(), set(), set(), set()
         start, inside, ring, shut, tried = None, False, None, set(), 0
+        bare = set() if text else self.uncovered()
         if self.base_file.exists():
             done.add(tuple(json.loads(self.base_file.read_text())[:2]))
         for _ in range(150):
@@ -2684,8 +2717,11 @@ class Autopilot:
                     goals.append((7, (x, y), []))
                 names = [re.sub(r"^\d+ x ", "", n) for n in names]
                 wanted = [n for n in names if (text.lower() in n.lower() if text else self.worth(n))]
+                if not text:
+                    clothes = [n for n in names if self.dresses(n, bare)]
+                    wanted += [n for n in clothes if n not in wanted]
                 if wanted:
-                    goals.append((sum(9 if text else self.worth(n) for n in wanted), (x, y), wanted))
+                    goals.append((sum(9 if text else self.worth(n) or 7 for n in wanted), (x, y), wanted))
             goals = [(value / (3 + max(abs(at[0] - cx), abs(at[1] - cy))), at, wanted)
                      for value, at, wanted in goals if at not in done
                      and max(abs(at[0] - start[0]), abs(at[1] - start[1])) <= radius]
@@ -2731,6 +2767,16 @@ class Autopilot:
                 done.discard(at)
             if wanted:
                 short = self.short
+                for name in [n for n in wanted if self.dresses(n, bare)]:
+                    wanted.remove(name)
+                    part = self.dresses(name, bare)
+                    if part and self.activity(f"wear {short(name)}"):
+                        bare.discard(part)
+                        taken.append(short(name))
+                        self.say(f"wearing the {short(name)}")
+                if not wanted:
+                    self.seen[key] = []
+                    continue
                 r = self.do(f"take @{at[0]},{at[1]} " + ", ".join(sorted({short(n) for n in wanted})))
                 got = [m.split("pick up: ")[1] for m in r.get("messages", []) if "pick up:" in m]
                 taken += got
@@ -3503,7 +3549,7 @@ class Autopilot:
         self.trips_file.write_text(json.dumps(self.trips))
         self.keep_save()
         try:
-            self.activity("wear gym bag")
+            self.wear_bag()
             self.chosen = True
             self.forage(f"{x - here[0]} {y - here[1]}")
         except Died:
@@ -3849,7 +3895,7 @@ class Autopilot:
         self.keep_save()
         self.chosen = True  # picked with all that is known of the way: old marks beside it no longer forbid it
         try:
-            self.activity("wear gym bag")
+            self.wear_bag()
             if dx or dy:
                 self.go(f"{dx} {dy}")
             self.gather(lots)
@@ -4623,7 +4669,13 @@ class Autopilot:
         By day there is light enough to see what comes and to get home; by night most of them see little."""
         if self.trips.get("hours") == "day":
             return 5 - margin <= self.clock(s) <= 17
+        if self.dusk():
+            return 18.5 <= self.clock(s) <= 20
         return self.dark(s, margin)
+
+    def dusk(self):
+        """Without a lamp nothing is found in a dark house: then the last light is for the search, the dark for the way home."""
+        return self.trips.get("hours", "dusk" if self.trips.get("no_lamp") else "") == "dusk"
 
     def fit_for_trip(self, hp=4, pain=True):
         """Sleep and heal at home until it is the time for trips."""
@@ -4642,7 +4694,7 @@ class Autopilot:
             if not self.dark(s) and self.worst_hp(s) >= 2:  # what lies about the house gets up again
                 self.pulp(15)
             again = self.hours(s) - self.trips.get("back", -99) < 6  # the second trip of a night starts whole
-            night = self.out_hours(s, 1) or self.trips.get("hours") != "day" and self.clock(s) >= 17  # or soon: whoever goes to bed now misses it
+            night = self.out_hours(s, 1) or self.trips.get("hours") != "day" and self.clock(s) >= 17 and not (self.dusk() and self.clock(s) > 20)  # or soon: whoever goes to bed now misses it
             if re.search("dead|exhaust|sleep" if night else "tired|exhaust|sleep", s["tiredness"], re.I):
                 self.sleep()  # by day if it can wait that long, or the days turn round
             elif "portal storm" in str(s.get("weather")).lower() or not (self.out_hours(s) and self.out_hours(s, 1)) or self.worst_hp(s) < (4.2 if again else hp) or \
@@ -4708,7 +4760,7 @@ class Autopilot:
             found = self.options()
             found = [o for o in found if not self.avoided(o[2], o[3])]
             s = self.state()
-            if not self.dark(s, -1) and self.hours(s) - self.trips.get("errand", -99) < 3:  # asked and answered: he rests by day
+            if not self.dark(s, -1) and not self.out_hours(s) and self.hours(s) - self.trips.get("errand", -99) < 3:  # asked and answered: he rests by day
                 raise Stop("nothing now that is worth a trip")
             hx, hy = (p // 24 for p in self.base_tile()[:2])
             places, todo = {}, {f"fetch_{i + 1}": a for i, a in enumerate(self.food_spots()[:3])}
@@ -4723,6 +4775,7 @@ class Autopilot:
                 ("" if self.trips.get("hours") == "day" else ", and lure enemies to the door one by one by day")
             first = next((k for k, (o, _f) in places.items() if o[5] <= 2.6), "stay")
             choice = self.judge("trip", self.house(s) + " Wanted: food, bandages, antiseptic, skill books, a saw, ammunition. "
+                                + ("There is no working lamp: in a dark house nothing is found. " if self.no_lamp else "") +
                                 "The more buildings close together, the more zombies.",
                                 "Where should the survivor go this time, to bring something home and come back alive?",
                                 options, first, up=True)
@@ -4752,7 +4805,10 @@ class Autopilot:
             self.loot(f"{x - hx} {y - hy}")
         finally:
             self.chosen = False
-        if not any("cut short" in line for line in self.log_lines[before:]):
+        new = self.log_lines[before:]
+        if self.no_lamp and self.dark(self.state()) and "took: nothing" in new:
+            self.say("nothing was seen there without a light: it stays on the list")
+        elif not any("cut short" in line for line in new):
             self.trips["visited"][f"{x},{y}"] = name
         else:  # a place that cannot be reached is not tried for ever
             tries = self.trips.setdefault("tries", {})
@@ -4773,7 +4829,7 @@ class Autopilot:
         if bad := self.unfit(s):
             raise Stop(f"not going out, {bad}: " + self.describe(s, []))
         try:
-            self.activity("wear gym bag")
+            self.wear_bag()
             self.flashlight(False)
             self.goggles(self.dark(s, -0.5))
             if target:  # or here
@@ -4855,7 +4911,7 @@ class Autopilot:
             elif name == "judge":  # DX DY from home, avoid|risky|fine, and why: told to the model with the other facts
                 home = [p // 24 for p in self.base_tile()[:2]]
                 self.trips.setdefault("said", {})[f"{home[0] + int(args[0])},{home[1] + int(args[1])}"] = [args[2], " ".join(args[3:])]
-            elif name == "hours":  # day|night: when to go out
+            elif name == "hours":  # day|night|dusk: when to go out
                 self.trips["hours"] = args[0]
             elif name == "forage":
                 self.forage(" ".join(args[:2]), float(args[2]) if len(args) > 2 else 3)
