@@ -94,6 +94,7 @@
 #include "wound.h"
 
 static const flag_id json_flag_CANNOT_MOVE( "CANNOT_MOVE" );
+static const flag_id json_flag_SKINTIGHT( "SKINTIGHT" );
 static const character_modifier_id
 character_modifier_move_mode_move_cost_mod( "move_mode_move_cost_mod" );
 
@@ -2099,6 +2100,99 @@ std::string missing_for( const recipe &r, int batch = 1 )
     return trim( text );
 }
 
+// What a recipe would use up of the things at hand, as a text and as the plain names of them.
+void write_uses( JsonOut &json, const recipe &r )
+{
+    avatar &u = get_avatar();
+    const requirement_data &req = r.simple_requirements();
+    req.can_make_with_inventory( &u, u.crafting_inventory(), r.get_component_filter() );
+    std::string uses;
+    std::vector<std::string> names;
+    for( const std::vector<item_comp> &any_of : req.get_components() ) {
+        for( const item_comp &comp : any_of ) {
+            if( comp.available == available_status::a_true ) {
+                uses += ( uses.empty() ? "" : ", " ) + remove_color_tags( comp.to_string() );
+                names.push_back( item::nname( comp.type, 1 ) );
+                break;
+            }
+        }
+    }
+    json.member( "uses", uses );
+    json.member( "pieces", names );
+}
+
+// What a survivor could make that fights clearly better than all at hand, or covers a bare part of the body:
+// with the figures of it, how long it takes, or what is still missing.
+void write_better_gear( JsonOut &json )
+{
+    avatar &u = get_avatar();
+    const auto strength = []( const item & it ) {
+        double best = 0;
+        for( const std::pair<const std::string, double> &d : it.dps( true, false ) ) {
+            best = std::max( best, d.second );
+        }
+        return best;
+    };
+    double mine = 0;
+    const auto compare = [&]( const item & it ) {
+        mine = std::max( mine, strength( it ) );
+    };
+    u.visit_items( [&compare]( const item_location & it ) {
+        compare( *it );
+        return VisitResponse::NEXT;
+    } );
+    for( const tripoint_bub_ms &p : get_map().points_in_radius( u.pos_bub(), PICKUP_RANGE ) ) {
+        if( u.sees( get_map(), p ) || square_dist( p, u.pos_bub() ) <= 1 ) {
+            for( const item_location &loc : items_at( p ) ) {
+                compare( *loc );
+            }
+        }
+    }
+    json.member( "gear" );
+    json.start_object();
+    std::set<std::string> told;
+    for( const recipe *r : u.get_group_available_recipes() ) {
+        if( r->is_nested() || r->is_practice() || !r->result() || r->obsolete ) {
+            continue;
+        }
+        const item made( r->result() );
+        std::string what;
+        if( !made.is_gun() && !made.is_ammo() && strength( made ) > 1.2 * mine && strength( made ) >= 3 ) {
+            what = string_format( "a weapon, damage per second %.1f (the best at hand has %.1f)%s", strength( made ),
+                                  mine, made.reach_range( u ).second > 1 ? ", reaches 2 m" : "" );
+        } else if( made.is_armor() && made.get_avg_encumber( u ) < 15 && u.can_wear( made ).success() ) { // no blankets
+            const bool shoes = !u.is_wearing_shoes( side::BOTH ) && made.covers( body_part_foot_l ) &&
+                               !made.has_flag( json_flag_SKINTIGHT );
+            const auto bares = [&]( const bodypart_id & bp ) {
+                return made.covers( bp ) && !u.wearing_something_on( bp );
+            };
+            if( shoes || bares( body_part_leg_l ) || bares( body_part_torso ) ) {
+                what = string_format( "%s, warmth %d, encumbrance %d", shoes ? "shoes for bare feet, without which each step takes 16% longer, in flight too" :
+                                      "covers bare skin",
+                                      made.get_warmth(), made.get_avg_encumber( u ) );
+            }
+        }
+        const std::string name = remove_color_tags( r->result_name() );
+        if( what.empty() || !told.insert( name ).second ) {
+            continue;
+        }
+        json.member( name );
+        json.start_object();
+        if( r->skill_used && u.get_skill_level( r->skill_used ) < r->get_skill_cap() ) {
+            what += "; making it teaches " + r->skill_used->name();
+        }
+        json.member( "what", what );
+        if( u.can_start_craft( r, recipe_filter_flags::none ) ) {
+            json.member( "time", to_string_approx( time_duration::from_moves( u.expected_time_to_craft( *r ) ) ) );
+            write_uses( json, *r );
+        } else {
+            json.member( "missing", missing_for( *r ) );
+        }
+        json.end_object();
+    }
+    json.end_object();
+}
+
 void write_recipes( JsonOut &json, const std::string &filter )
 {
     avatar &u = get_avatar();
@@ -2156,12 +2250,16 @@ void write_recipes( JsonOut &json, const std::string &filter )
         if( u.can_start_craft( r, recipe_filter_flags::none ) ) {
             json.member( "time", to_string_approx( time_duration::from_moves(
                     u.expected_time_to_craft( *r ) ) ) );
+            write_uses( json, *r );
         } else {
             json.member( "missing", missing_for( *r ) );
         }
         json.end_object();
     }
     json.end_object();
+    if( filter == "gear" ) {
+        write_better_gear( json );
+    }
     if( filter != "practice" ) {
         return;
     }
@@ -2169,17 +2267,6 @@ void write_recipes( JsonOut &json, const std::string &filter )
     json.member( "lessons" );
     json.start_object();
     for( const recipe *r : lessons ) {
-        const requirement_data &req = r->simple_requirements();
-        req.can_make_with_inventory( &u, u.crafting_inventory(), r->get_component_filter() );
-        std::string uses;
-        for( const std::vector<item_comp> &any_of : req.get_components() ) {
-            for( const item_comp &comp : any_of ) {
-                if( comp.available == available_status::a_true ) {
-                    uses += ( uses.empty() ? "" : ", " ) + remove_color_tags( comp.to_string() );
-                    break;
-                }
-            }
-        }
         json.member( remove_color_tags( r->result_name() ) );
         json.start_object();
         json.member( "skill", r->skill_used->name() );
@@ -2187,7 +2274,7 @@ void write_recipes( JsonOut &json, const std::string &filter )
         json.member( "up_to", r->get_skill_cap() + 1 );
         json.member( "time", to_string_approx( time_duration::from_moves(
                 u.expected_time_to_craft( *r ) ) ) );
-        json.member( "uses", uses );
+        write_uses( json, *r );
         json.end_object();
     }
     json.end_object();

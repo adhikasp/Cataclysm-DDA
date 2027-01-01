@@ -2732,13 +2732,13 @@ class Autopilot:
             if not done or re.search("can't|cannot|dark|no longer|already|needed to", " ".join(news), re.I):
                 break
 
-    HEAVY = r"sledge ?hammer|Halligan bar|fire axe|wood axe|crowbar|baseball bat|sturdy stick"
+    HEAVY = r"sledge ?hammer|Halligan bar|fire axe|wood axe|crowbar|baseball bat|sturdy stick|(?<!in progress )(?:large )?wooden club"
 
     def smash(self, tile):
         """Break what stands on @x,y to pieces with the heaviest thing he carries: planks, nails and firewood."""
         before = self.plain(self.state()["wielding"])
         mine = "; ".join(w for w in self.ask("gear").get("weapons", []) if "(carried)" in w or "(wielded)" in w)
-        heavy = re.search(self.HEAVY, mine)
+        heavy = re.search(self.HEAVY, mine) or self.fetch_heavy()
         if not heavy or re.search(self.HEAVY, before):
             return self.smash_on(tile)
         self.wield(heavy[0])
@@ -2747,6 +2747,23 @@ class Autopilot:
         finally:
             if before != "nothing":
                 self.recover(before)
+
+    def fetch_heavy(self):
+        """Go to where something heavy lies in the house: it is too long for a bag, so it is taken in hand there."""
+        px, py, pz = self.state()["pos"]
+        near = []
+        for at, names in self.seen.items():
+            x, y, z = (int(n) for n in at.split(","))
+            found = re.search(self.HEAVY, "; ".join(names))
+            if found and z == pz and max(abs(x - px), abs(y - py)) <= 15:
+                near.append((max(abs(x - px), abs(y - py)), f"@{x},{y}", found))
+        for _far, at, found in sorted(near, key=lambda n: n[:2]):
+            self.undisturbed(f"goto {at} 1")
+            lies = self.do(f"look 1 {found[0]}")
+            if lies["items"]:
+                return found
+            self.note_items(self.do("look 2"))  # somebody took it
+        return None
 
     def smash_on(self, tile):
         x, y = (int(n) for n in tile.lstrip("@").split(","))
@@ -3115,7 +3132,7 @@ class Autopilot:
             self.home()
             self.at_base()
             if choice == "cook":
-                self.cook()
+                self.cook(told=True)
             self.eat_up()
         elif choice in dict(spots):
             dict(spots)[choice][1]()
@@ -3222,6 +3239,8 @@ class Autopilot:
             s = self.state()
         self.outfit()
         self.care(s)
+        if self.equip(self.state()):
+            return None
         if self.no_lamp and not self.away(s) and "flashlight (off)" in str(self.ask("inv flashlight").get("inventory", [])):
             self.flashlight(True)  # one that was brought home since may shine
             self.flashlight(False)
@@ -4062,7 +4081,16 @@ class Autopilot:
         return n
 
     def to_cook(self):
-        return [(self.at_hand(raw), raw, dish, own) for raw, dish, own in self.DISHES if self.at_hand(raw)]
+        return [(self.at_hand(raw), raw, dish, own) for raw, dish, own in self.DISHES if self.at_hand(raw) and not self.too_few(raw, dish)]
+
+    def too_few(self, raw, dish):
+        """Whether it cannot be cooked: not enough for one helping, as 15 sparrow eggs where a boiled egg takes 17, or no pan."""
+        name = re.sub(r"^\d+ ", "", dish)
+        why = str((self.ask(f"recipes {name}").get("cannot_make") or {}).get(name, ""))
+        if re.search("food cooking of [2-9]", why):  # no pan for it: a spear holds no berries
+            return True
+        why = why.partition("components are missing:")[2]
+        return bool(why and re.search(raw, why))
 
     def wood_on(self, tile):
         look = self.ask("look 1")
@@ -4268,7 +4296,7 @@ class Autopilot:
                 return True
         return False
 
-    def cook(self):
+    def cook(self, told=False):
         """Light the hearth beside the store, cook what is raw there, and boil water with what is left of the fire."""
         self.home()
         with self.lamp_at_home(), self.coat_off(self.THICK):
@@ -4279,20 +4307,20 @@ class Autopilot:
             self.trips["hearthless"] = not look
             if look:
                 return self.cook_on(f"@{x + look[0]['dx']},{y + look[0]['dy']}")
-        if not self.cook_apart():
+        if not self.cook_apart(told):
             self.purify()
 
     POTS = r"(?:\d+ x )?((?:[a-z]+ )*(?:tin can|pot|saucepan|kettle|frying pan))$"  # only an empty one boils
 
-    def cook_apart(self):
+    def cook_apart(self, told=False):
         """The fire may burn elsewhere at home, as outside the door of a cellar: what is to be cooked goes there and comes back.
         False if there is no such fire, nothing to cook, or this is not the time for it."""
         at, s, now = self.trips.get("hearth"), self.state(), self.hours(self.state())
         food = self.to_cook()
-        if not at or not food and self.glasses(False) < 4 or 0 <= now - self.trips.get("cook_later", -99) < 3:
+        if not at or not food and self.glasses(False) < 4 or not told and 0 <= now - self.trips.get("cook_later", -99) < 3:
             return False
         what = ", ".join(f"{n} {re.sub(r'[(].*?[)]', '', dish)}" for n, _raw, dish, _own in food) or "raw water to boil"
-        if self.hostiles(s, 20) or self.judge(
+        if self.hostiles(s, 20) or not told and self.judge(
                 "cook", f"{s['time']}, {s.get('weather')}. {self.describe(s, [])} The fire place is {max(abs(at[0] - s['pos'][0]), abs(at[1] - s['pos'][1]))} steps from the "
                 f"store{', up the stairs' if at[2] > s['pos'][2] else ''}; if it is outdoors, its light and smoke can be seen from far in the dark, "
                 f"and rain puts it out. Ready to eat at home: {self.larder_told()}. Could be cooked: {what}.",
@@ -6516,24 +6544,105 @@ class Autopilot:
         self.close()
         return teach, fun
 
-    def lessons(self, s):
-        """All that would teach something here and now, as {what it is: (skill, what to do)}, the weakest skills first."""
+    def carry_up(self, pieces):
+        """Take what lies in the store along to where there is light to work by. @return whether he stands there with it."""
+        names = ", ".join(dict.fromkeys(pieces))
+        home = self.store_tile()
+        if names and self.state()["pos"] == home:
+            self.ask("haul " + names)
+        try:
+            return self.bright_spot()
+        finally:
+            self.ask("haul")
+
+    def carry_down(self, pieces):
+        """What is left of it goes back into the store."""
+        names = ", ".join(dict.fromkeys(pieces))
+        if names and not self.hostiles(self.state(), 20):
+            self.ask("haul " + names)
+        self.at_base()
+        self.ask("haul")
+
+    def equip(self, s):
+        """Once a day by daylight: make a clearly better weapon than all at hand, or clothes for what is bare. What is
+        missing for it is remembered for the next trip."""
+        now = self.hours(s)
+        if self.away(s) or self.dark(s) or self.hostiles(s, 20) or self.bars(s["stamina"]) < 3 or now - self.trips.get("equipped", -99) < 20:
+            return False
+        self.trips["equipped"] = now
+        self.at_base()
+        known = self.ask("recipes gear").get("gear", {})
+
+        def worth(e):
+            m = re.search(r"per second ([\d.]+)", e["what"])
+            return float(m[1]) if m else 99 if "shoes" in e["what"] else 0
+
+        def hours(e):
+            m = re.search(r"(\d+) (hour|day)", e["time"])
+            return int(m[1]) * (24 if m[2] == "day" else 1) if m else 0
+
+        ranked = sorted(known, key=lambda n: -worth(known[n]))
+        near = sorted((n for n in ranked if "missing" in known[n]), key=lambda n: len(known[n]["missing"]))  # the least is missing
+        kinds = [[n for n in near if kind in known[n]["what"]][:2] for kind in ("weapon", "shoes", "bare skin")]
+        self.trips["wanted"] = [f"{n} ({known[n]['what']}): {known[n]['missing'][:160]}" for two in itertools.zip_longest(*kinds) for n in two if n][:5]
+        can = [n for n in ranked if "time" in known[n] and self.clock(s) + hours(known[n]) < 20.5][:6]
+        if not can:
+            return False
+        options = {f"make_{i + 1}": f"make {n}: {known[n]['what']}; takes {known[n]['time']}, uses up {known[n]['uses'] or 'nothing'}"
+                   for i, n in enumerate(can)}
+        options["nothing"] = "make none of it today; think of it again tomorrow"
+        choice = self.judge("equip", f"{self.describe(s, [])} The survivor is {s['hunger'] or 'fed'}, {s['thirst'] or 'not thirsty'}, "
+                            f"{s['tiredness'] or 'awake'}. At home behind locked doors, {20.5 - self.clock(s):.0f} hours of daylight left.",
+                            "Should the survivor make something better to fight with or to wear now? It serves for weeks; "
+                            "what is used up should not be needed for something better.", options, next(iter(options)))
+        if choice == "nothing":
+            return False
+        name = can[int(choice.split("_")[1]) - 1]
+        pieces = known[name]["pieces"]
+        if not self.carry_up(pieces):
+            self.say(f"no place with light to make {name}")
+            self.carry_down(pieces)
+            return False
+        try:
+            made = self.make(name)
+        except Stop as why:
+            self.say(str(why))
+            made = False
+        if made:
+            if "weapon" in known[name]["what"]:
+                self.arm()
+            else:
+                self.ask(f"wear {name}")
+                self.close()
+            self.say(f"made for the survivor: {name}, {known[name]['what']}")
+        self.carry_down(pieces)
+        return True
+
+    def lessons(self, s, store):
+        """All that would teach something here and now, as {what it is: (skill, what to do)}, the weakest skills first.
+        @p store is what could be made of what lies in the store: the light to work by may be far from it."""
         skills = s.get("skills", {})
         r = self.ask("recipes practice")
+        for part in ("practice", "lessons"):
+            here = r.setdefault(part, {})
+            for name, e in store.get(part, {}).items():
+                if "time" in e and "time" not in here.get(name, {}):
+                    here[name] = e
         found = []
         for name, e in r.get("practice", {}).items():
             level = skills.get(e["skill"], 0)
             if "time" in e and e["difficulty"] <= level < e["up_to"]:
-                found.append((level, f"exercise {name}: {e['skill']}, now {level}, leads up to {e['up_to']}, takes {e['time']}", e["skill"], ("make", name)))
+                found.append((level, f"exercise {name}: {e['skill']}, now {level}, leads up to {e['up_to']}, takes {e['time']}"
+                              + (f", uses up {e['uses']}" if e.get("uses") else ""), e["skill"], ("make", name, e.get("pieces", []))))
         for name, e in r.get("lessons", {}).items():
             level = skills.get(e["skill"], 0)
             hours = re.search(r"(\d+) hour", e["time"])
             if not hours or int(hours[1]) <= 2:
                 found.append((level, f"craft {name}: {e['skill']}, now {level}, leads up to {e['up_to']}, takes {e['time']}, uses up {e['uses']}", e["skill"],
-                              ("make", name)))
+                              ("make", name, e.get("pieces", []))))
         for name, (skill, up_to, chapter) in self.shelf()[0].items():
             if (level := skills.get(skill, 0)) < up_to:
-                found.append((level, f"read {name}: {skill}, now {level}, leads up to {up_to}, a chapter takes {chapter}", skill, ("read", name)))
+                found.append((level, f"read {name}: {skill}, now {level}, leads up to {up_to}, a chapter takes {chapter}", skill, ("read", name, [])))
         few, seen = [], {}
         for one in sorted(found, key=lambda a: a[0]):  # three ways to get better at a thing are enough to choose from
             seen[one[2]] = seen.get(one[2], 0) + 1
@@ -6549,11 +6658,13 @@ class Autopilot:
             return False
         if s.get("focus", 0) < self.FOCUSED:
             return s.get("morale", 0) < 10 and self.novel(s)
+        self.at_base()
+        store = self.ask("recipes practice")
         if not self.bright_spot():  # first of all: what can be made depends on what lies near
             self.trips["no_training"] = self.hours(s) + 2
             self.say("no training: no place with light to work by")
             return False
-        few = self.lessons(s)
+        few = self.lessons(s, store)
         if not few:
             self.trips["no_training"] = self.hours(s) + 24
             return False
@@ -6568,9 +6679,13 @@ class Autopilot:
         if choice == "rest":
             self.trips["no_training"] = self.hours(s) + 2
             return False
-        _level, _what, skill, (how, name) = few[int(choice.split("_")[1]) - 1]
+        _level, _what, skill, (how, name, pieces) = few[int(choice.split("_")[1]) - 1]
         try:
             if how == "make":
+                if pieces and not re.search(re.escape(name), str(self.ask("recipes practice").get("can_make"))):
+                    self.at_base()
+                    if not self.carry_up(pieces):
+                        raise Stop(f"no light to work by for {name}")
                 self.make(name)
             else:
                 self.activity(f"read {name}", other="no")
@@ -6659,7 +6774,9 @@ class Autopilot:
             choice = self.judge("trip", self.house(s) + " Wanted: food, bandages, antiseptic, skill books, a saw, ammunition"
                                 + (", bottles and jugs for water. " if self.stock is not None and self.stock < 3 else ". ")
                                 + (f"The food at home lacks vitamins (of the need: {short}); what grows wild has them. " if short else "")
-                                + ("There is no working lamp: in a dark house nothing is found. " if self.no_lamp else "") +
+                                + ("There is no working lamp: in a dark house nothing is found. " if self.no_lamp else "")
+                                + ("Could be made at home if the missing were found: " + "; ".join(self.trips["wanted"][:3]) + ". "
+                                   if self.trips.get("wanted") else "") +
                                 "The more buildings close together, the more zombies.",
                                 "Where should the survivor go this time, to bring something home and come back alive?",
                                 options, first, up=True)
