@@ -2096,8 +2096,16 @@ void write_recipes( JsonOut &json, const std::string &filter )
     std::map<std::string, std::string> can;
     std::map<std::string, std::string> cannot;
     std::vector<const recipe *> practice;
+    std::vector<const recipe *> lessons;
     for( const recipe *r : u.get_group_available_recipes() ) {
         const std::string name = remove_color_tags( r->result_name() );
+        if( filter == "practice" && !r->is_nested() && !r->is_practice() && r->skill_used ) {
+            const int level = static_cast<int>( u.get_skill_level( r->skill_used ) );
+            if( level <= r->get_skill_cap() && level <= r->difficulty &&
+                u.can_start_craft( r, recipe_filter_flags::none ) ) {
+                lessons.push_back( r );
+            }
+        }
         if( r->is_nested() || ( !filter.empty() && !lcmatch( name, filter ) &&
                                 !( r->is_practice() && filter == "practice" ) ) ) {
             continue;
@@ -2142,6 +2150,35 @@ void write_recipes( JsonOut &json, const std::string &filter )
         } else {
             json.member( "missing", missing_for( *r ) );
         }
+        json.end_object();
+    }
+    json.end_object();
+    if( filter != "practice" ) {
+        return;
+    }
+    // Things worth having that are not too easy to learn from, and what each would use up.
+    json.member( "lessons" );
+    json.start_object();
+    for( const recipe *r : lessons ) {
+        const requirement_data &req = r->simple_requirements();
+        req.can_make_with_inventory( &u, u.crafting_inventory(), r->get_component_filter() );
+        std::string uses;
+        for( const std::vector<item_comp> &any_of : req.get_components() ) {
+            for( const item_comp &comp : any_of ) {
+                if( comp.available == available_status::a_true ) {
+                    uses += ( uses.empty() ? "" : ", " ) + remove_color_tags( comp.to_string() );
+                    break;
+                }
+            }
+        }
+        json.member( remove_color_tags( r->result_name() ) );
+        json.start_object();
+        json.member( "skill", r->skill_used->name() );
+        json.member( "difficulty", r->difficulty );
+        json.member( "up_to", r->get_skill_cap() + 1 );
+        json.member( "time", to_string_approx( time_duration::from_moves(
+                u.expected_time_to_craft( *r ) ) ) );
+        json.member( "uses", uses );
         json.end_object();
     }
     json.end_object();

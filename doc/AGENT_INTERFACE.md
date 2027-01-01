@@ -35,7 +35,7 @@ or is cut short. `--json` prints the raw replies.
 
 | Command | What it does |
 |---|---|
-| `state` | Date, hours since the start (`since_start`, in seconds), health, wounds, needs, visible creatures (people with `person`, `mood`, `wields`, `follows`), map around you, new messages |
+| `state` | Date, hours since the start (`since_start`, in seconds), health, wounds, needs, focus and where it is heading, mood and what weighs on it, skills, visible creatures (people with `person`, `mood`, `wields`, `follows`), map around you, new messages |
 | `look [RADIUS] [TEXT]` | Visible items, furniture, doors, stairs and vehicles with offsets, or only those with TEXT in their name. Fire, smoke and the like come first, as DANGER |
 | `inv` | What you carry, bag by bag |
 | `gear` | What is worn, with its encumbrance and weight, and every weapon in reach with the damage per second the game shows for it |
@@ -54,7 +54,7 @@ or is cut short. `--json` prints the raw replies.
 | `haul [NAMES]` | Drag things along the ground that fit no bag, such as planks |
 | `drop [@X,Y] NAMES`, `drop [@X,Y] all [but NAMES]` | On your tile or one next to you. A number in front is an amount: `drop 2 nail`. Worn things and what is in hand too |
 | `eat`, `use`, `wear`, `takeoff`, `wield`, `read`, `reload`, `apart` + [@X,Y] NAME | With an item on you or in reach, or only what lies on that tile. The best fit counts: `water` is not soapy water, `pistol` not the holster with one in it |
-| `recipes [TEXT]` | What can be made here and now, and what is missing for the rest |
+| `recipes [TEXT]` | What can be made here and now, and what is missing for the rest. `recipes practice` lists the exercises (`practice`) and the real crafts that still teach something (`lessons`), with the skill, how far each leads, the time, and what it uses up |
 | `make [N] NAME` | Craft it |
 | `build TILE [NAME]` | Build it on that tile next to you, or go on with what is half built; without NAME, what is possible |
 | `treat [PART]` | Look after a wound: the game's list of what can be done for it |
@@ -181,6 +181,16 @@ every trip that could go wrong.
 
 Fire: a light is only struck from beside the hearth, and flames seen in the base
 outside it are put out with the extinguisher (or handed over, see above).
+
+### Care and learning
+
+The campaign looks after the survivor before anything goes wrong: every six hours at home by day it washes
+filthy clothes (`wash`, with a washing kit, soap and water to spare) and has a treat when the mood is low (`care`).
+In a quiet hour at home by day with a focus of 50 or more it learns something (`train`): the decision model picks
+among the exercises, the crafts and the books at hand that still teach something. Below that, with a low mood, it
+reads a novel instead. Focus is the share of what could be learned that is, heads for 100 + mood - pain
+(with a cap when tired), and is used up by learning, so many short sessions beat one long one. Filthy clothes alone
+cost more than 30 points of mood.
 
 ## What it shows, and what not
 

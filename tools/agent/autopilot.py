@@ -2180,7 +2180,7 @@ class Autopilot:
                 # out of breath, half built already, or a step of a craft
                 for choice in ("Continue after a break", "Resume", "Wait for it to finish",
                                "Put it down and start working", "Pour into a container",
-                               "makeshift bandage", "liquid soap", "soap bar",  # which one to use up
+                               "Read once", "makeshift bandage", "liquid soap", "soap bar",  # which one to use up
                                "Pour on the ground"):
                     if choice == "Pour into a container" and no_vessel:
                         continue
@@ -5984,40 +5984,100 @@ class Autopilot:
 
     FOCUSED = 50  # what is learned is this share of what could be, and learning itself wears it down
 
-    def train(self):
-        """An hour of exercise at home while nothing else is to be done and the mind is fresh. @return whether an hour went by with it."""
-        s = self.state()
-        if s.get("focus", 0) < self.FOCUSED or self.away(s) or self.dark(s) or self.hostiles(s, 20) or self.bars(s["stamina"]) < 3 or \
-                self.hours(s) < self.trips.get("no_training", -99):
-            return False
+    def shelf(self):
+        """The books at hand, by the game's own reading list. @return what each can teach as {name: (skill, up to, time)}, and those read for fun."""
+        r = self.ask("act read")
+        teach, fun, part = {}, [], ""
+        for line in (r.get("text") or []) if r.get("category") == "INVENTORY" else []:
+            line = re.sub(r"^[|\s]*(\w(?=[ ▶]))?[ ▶]*", "", line).strip()
+            if re.match(r"Manuals|Books", line):
+                part = line.split()[0]
+            elif m := re.match(r"(.+?) \(\d+\)\s+(.+?) to (\d+) \(\d+\)\s+(.*?)[|\s]*$", line):
+                teach[m[1]] = m[2], int(m[3]), m[4]
+            elif part == "Books" and (m := re.match(r"(.+?) \(\d+\)", line)):
+                fun.append(m[1])
+        self.close()
+        return teach, fun
+
+    def lessons(self, s):
+        """All that would teach something here and now, as {what it is: (skill, what to do)}, the weakest skills first."""
         skills = s.get("skills", {})
-        can = {k: p for k, p in self.ask("recipes practice").get("practice", {}).items()
-               if "time" in p and p["difficulty"] <= skills.get(p["skill"], 0) < p["up_to"]}
-        options = {f"train_{i + 1}": f"{name}: {p['skill']}, now {skills.get(p['skill'], 0)}, this exercise leads up to {p['up_to']}, takes {p['time']}"
-                   + (f"; {use}" if (use := first_match(UNLOCKS, p["skill"], "")) else "")
-                   for i, (name, p) in enumerate(sorted(can.items(), key=lambda a: skills.get(a[1]["skill"], 0))[:8])}
-        if not options:
+        r = self.ask("recipes practice")
+        found = []
+        for name, e in r.get("practice", {}).items():
+            level = skills.get(e["skill"], 0)
+            if "time" in e and e["difficulty"] <= level < e["up_to"]:
+                found.append((level, f"exercise {name}: {e['skill']}, now {level}, leads up to {e['up_to']}, takes {e['time']}", e["skill"], ("make", name)))
+        for name, e in r.get("lessons", {}).items():
+            level = skills.get(e["skill"], 0)
+            hours = re.search(r"(\d+) hour", e["time"])
+            if not hours or int(hours[1]) <= 2:
+                found.append((level, f"craft {name}: {e['skill']}, now {level}, leads up to {e['up_to']}, takes {e['time']}, uses up {e['uses']}", e["skill"],
+                              ("make", name)))
+        for name, (skill, up_to, chapter) in self.shelf()[0].items():
+            if (level := skills.get(skill, 0)) < up_to:
+                found.append((level, f"read {name}: {skill}, now {level}, leads up to {up_to}, a chapter takes {chapter}", skill, ("read", name)))
+        few, seen = [], {}
+        for one in sorted(found, key=lambda a: a[0]):  # three ways to get better at a thing are enough to choose from
+            seen[one[2]] = seen.get(one[2], 0) + 1
+            if seen[one[2]] <= 3:
+                few.append(one)
+        return few[:16]
+
+    def train(self):
+        """Learn something at home while nothing else is to be done and the mind is fresh, or cheer up over a novel while
+        it is not. @return whether time went by with it."""
+        s = self.state()
+        if self.away(s) or self.dark(s) or self.hostiles(s, 20) or self.bars(s["stamina"]) < 3 or self.hours(s) < self.trips.get("no_training", -99):
+            return False
+        if s.get("focus", 0) < self.FOCUSED:
+            return s.get("morale", 0) < 10 and self.novel(s)
+        few = self.lessons(s)
+        if not few:
             self.trips["no_training"] = self.hours(s) + 24
             return False
+        options = {f"learn_{i + 1}": what + (f"; {use}" if (use := first_match(UNLOCKS, skill, "")) else "")
+                   for i, (_level, what, skill, _do) in enumerate(few)}
         options["rest"] = "only rest: the body needs it more"
         choice = self.judge("train", f"{self.describe(s, [])} The survivor is {s['hunger'] or 'fed'}, {s['thirst'] or 'not thirsty'}, "
                             f"{s['tiredness'] or 'awake'}. Focus {s['focus']} of 100: the more, the more is learned. "
-                            f"Skills: {', '.join(f'{k} {v}' for k, v in skills.items())}. At home behind locked doors, nobody near, an hour to spare.",
-                            "Which skill should the survivor exercise in this quiet hour? What unlocks or saves most comes first.",
+                            f"Skills: {', '.join(f'{k} {v}' for k, v in s.get('skills', {}).items())}. At home behind locked doors, nobody near, an hour to spare.",
+                            "What should the survivor learn in this quiet hour? What unlocks or saves most comes first; do not use up what is needed.",
                             options, next(iter(options)))
         if choice == "rest" or not self.bright_spot():
             self.trips["no_training"] = self.hours(s) + 2
             return False
-        name = list(sorted(can, key=lambda k: skills.get(can[k]["skill"], 0)))[int(choice.split("_")[1]) - 1]
+        _level, _what, skill, (how, name) = few[int(choice.split("_")[1]) - 1]
         try:
-            self.make(name)
+            if how == "make":
+                self.make(name)
+            else:
+                self.activity(f"read {name}", other="no")
         except Stop as why:
             self.say(str(why))
             self.trips["no_training"] = self.hours(s) + 12
             return False
-        then, skill = self.state(), can[name]["skill"]
-        self.say(f"trained {skill}: {skills.get(skill, 0)} to {then.get('skills', {}).get(skill, 0)}, focus {s['focus']} to {then.get('focus')}")
-        return self.hours(then) > self.hours(s)
+        then = self.state()
+        self.say(f"learned by {name}: {skill} {s.get('skills', {}).get(skill, 0)} to {then.get('skills', {}).get(skill, 0)}, "
+                 f"focus {s['focus']} to {then.get('focus')}")
+        if self.hours(then) > self.hours(s):
+            return True
+        self.trips["no_training"] = self.hours(s) + 2
+        return False
+
+    def novel(self, s):
+        """Read for fun: a low mood keeps the mind from being fresh. @return whether time went by with it."""
+        if self.hours(s) < self.trips.get("no_novel", -99):
+            return False
+        fun = self.shelf()[1]
+        if fun and self.bright_spot():
+            self.activity(f"read {fun[0]}", other="no")
+            then = self.state()
+            self.say(f"read {fun[0]}: mood {s.get('morale')} to {then.get('morale')}")
+            if then.get("morale", 0) > s.get("morale", 0):
+                return True
+        self.trips["no_novel"] = self.hours(s) + 12
+        return False
 
     def pass_time(self, minutes):
         end = self.hours(self.state()) + minutes / 60
