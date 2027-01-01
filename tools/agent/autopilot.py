@@ -39,6 +39,7 @@
   recover NAME            fetch a weapon lying around and take it in hand
   den                     make this tile the place to rest and sleep, best a room without windows
 """
+import functools
 import heapq
 import itertools
 import json
@@ -82,9 +83,10 @@ HABITS = [("pupating", "armoured and its flesh closes faster than a light weapon
 # What is worth carrying home, and how much. First match counts; 0 means leave it.
 GUN = (r"\bglock|holster|pistol|rifle|shotgun|revolver|carbine|\bsmg\b|submachine|\d rounds\]|\bacp\b|\d ?mm\b.*(jhp|fmj)|"
        r"\.(22|223|308|357|38|40|44|45|50)\b|crossbow|grenade")
+RUBBISH = r"corpse|rotten|dirty|filthy|broken|used |empty|flyer|newspaper|wrapper|pamphlet"
 WORTH = [(GUN, 9),
          (r"ballistic|kevlar|stun gun|taser|tear gas|pepper spray|gas mask|body armou?r|night vision", 9),
-         (r"corpse|rotten|dirty|filthy|broken|used |empty|flyer|newspaper|wrapper|pamphlet", 0),
+         (RUBBISH, 0),
          (r"seasoning|cinnamon|pepper\b|\bsalt\b|curry|mustard|mayonnaise|ketchup|tea leaves|tea bag|sunscreen|antacid|"
           r"heartburn|birth control|faucet|cough syrup", 0),
          (r"backpack|duffel|rucksack|hiking pack|gym bag|messenger bag", 9),
@@ -117,6 +119,36 @@ BAG = re.compile(r"backpack|duffel|rucksack|hiking pack|gym bag|messenger bag", 
 def first_match(table, name, other):
     name = name.lower()
     return next((v for k, v in table if re.search(k, name)), other)
+
+
+@functools.cache
+def edible_names():
+    """Every food of the game that feeds and is not foul, by its names, out of the game's own data."""
+    raw = {}
+    for file in (Path(__file__).parents[2] / "data/json/items").rglob("*.json"):
+        for i in json.loads(file.read_text()):
+            if key := i.get("id", i.get("abstract")):
+                raw.setdefault(key if isinstance(key, str) else key[0], i)
+
+    def get(i, key, other):
+        for _ in range(9):
+            if i is None or key in i:
+                break
+            i = raw.get(i.get("copy-from"))
+        return other if i is None else i.get(key, other)
+    names = set()
+    for i in raw.values():
+        if "id" in i and get(i, "comestible_type", "") == "FOOD" and get(i, "calories", 0) >= 40 and get(i, "fun", 0) > -10:
+            name = get(i, "name", "")
+            name = name if isinstance(name, dict) else {"str": name}
+            names |= {name[k].lower() for k in ("str", "str_sp", "str_pl") if name.get(k)} | {name.get("str", "").lower() + "s"}
+    return {n for n in names if not re.search(r"tainted|human|mutant|acorn|\bnuts?\b|in shell|seed|\bdough|batter", n)} - {"s", ""}
+
+
+def edible(name):
+    """Whether that line of a list names food, in whatever it is packed."""
+    name = re.sub(r"^\W*(\d+ x |[\d.]+ ?(lbs?|mL|L|kg|g) (of )?|\d+ )?", "", name.split(" > ")[-1])
+    return re.sub(r" ?[(\[⁺].*", "", name).strip().lower() in edible_names()
 
 
 def danger_of(name):
@@ -2325,6 +2357,7 @@ class Autopilot:
         now = self.hours(s)
         if now - self.trips.get("errand", -99) < 3:  # thought over already
             return False
+        self.clear_larders()
         todo = {f"fetch_{i + 1}": a for i, a in enumerate(self.food_spots()[:4])}
         todo |= {f"forage_{i + 1}": a for i, a in enumerate(self.wild_places()[:4])}
         todo |= {f"eggs_{i + 1}": a for i, a in enumerate(self.egg_rounds())}
@@ -2430,7 +2463,11 @@ class Autopilot:
             self.say(f"pulped the corpses on {len(failed)} tiles")
 
     def worth(self, name):
-        return first_match(WORTH, name, 0)
+        """What a thing is worth carrying; a wrapper or a dirty box is judged by what is in it."""
+        if " > " in name and "corpse" not in name and re.search(RUBBISH, name.split(" > ")[0], re.I):
+            name = name.split(" > ", 1)[1]
+        value = first_match(WORTH, name, None)
+        return (6 if edible(name) else 0) if value is None else value
 
     def note_items(self, look):
         cx, cy, cz = look["center"]
@@ -3162,6 +3199,7 @@ class Autopilot:
 
     def kitchen(self):
         """Butcher and cook when it pays: fresh meat at once, what keeps only when food or clean water runs short."""
+        self.clear_larders()
         self.home()
         self.at_base()
         self.note_items(self.do("look 3"))
@@ -3403,18 +3441,60 @@ class Autopilot:
 
     EATABLE = re.compile("|".join(map(re.escape, FOOD)) + r"|tortilla|potato|flour|\bclam|rice\b|pasta|macaroni|spaghetti", re.I)
 
+    def food_among(self, names):
+        gum = any("chewing gum" in n for n in names)  # its flavours are listed like fruit
+        return [n for n in names if (self.EATABLE.search(re.sub(r"^.*> ", "", n)) or edible(n)) and not (gum and "(cold)" in n) and
+                not re.search(r"rotten|dirty|poor fit|knife|filthy|board|pills|empty|\bgum\b|\+\+|\||Bruised|masher|grater|"
+                              r"Wheel|cookbook|lotus flower|food organ", n)]
+
+    def clear_larders(self):
+        """Food in the fridge and the other rooms at home is carried to the store: only there it is counted and eaten."""
+        base, now = self.base_tile(), self.hours(self.state())
+        been, lots = self.trips.setdefault("larders", {}), []
+        for at, names in self.seen.items():
+            x, y, z = map(int, at.split(","))
+            if z == base[2] and 1 < max(abs(x - base[0]), abs(y - base[1])) <= 14 and now - been.get(at, -999) > 48 and \
+                    (good := self.food_among(names)):
+                lots.append((x, y, good))
+                been[at] = now
+        if not lots:
+            return
+        self.say("bringing food to the store: " + "; ".join(n for _, _, g in lots for n in g)[:160])
+        try:
+            self.gather(lots)
+        except Died:
+            raise
+        except Stop as why:
+            self.say(f"cut short: {why}")
+        self.stash()
+
     def food_seen(self):
         """What can be eaten where it was seen and left, as (x, y, names), by map tile."""
         base, now = self.base_tile(), self.hours(self.state())
         been, spots = self.trips.setdefault("fetched", {}), {}
         for at, names in self.seen.items():
             x, y, z = map(int, at.split(","))
-            good = [n for n in names if self.EATABLE.search(re.sub(r"^.*> ", "", n)) and
-                    not re.search(r"rotten|poor fit|knife|filthy|board|pills|empty|\+\+|\|", n)]
+            good = self.food_among(names)
             far = max(abs(x - base[0]), abs(y - base[1]))
-            if good and z == base[2] and 24 < far < 200 and now - been.get(f"{x // 24},{y // 24}", -999) > 72:
+            if good and z == base[2] and 24 < far < 340 and now - been.get(f"{x // 24},{y // 24}", -999) > 72:
                 spots.setdefault((x // 24, y // 24), []).append((x, y, good))
         return spots
+
+    def food_beside(self):
+        """Out there already: take the food seen and left within three map tiles too, where nothing bad is known."""
+        here, now = [p // 24 for p in self.state()["pos"][:2]], self.hours(self.state())
+        for (x, y), lots in sorted(self.food_seen().items(), key=lambda a: max(abs(a[0][0] - here[0]), abs(a[0][1] - here[1]))):
+            if max(abs(x - here[0]), abs(y - here[1])) > 3 or self.avoided(x, y):
+                continue
+            route = self.do(f"route {x - here[0]} {y - here[1]}").get("route", [])
+            if (not route and [x, y] != here) or self.met(here, route, now) >= .5 or self.unfit(self.state()):
+                continue
+            self.say(f"on the way: food seen at ({x - here[0]:+d},{y - here[1]:+d})")
+            self.trips["fetched"][f"{x},{y}"] = now
+            if [x, y] != here:
+                self.go(f"{x - here[0]} {y - here[1]}")
+            self.gather(lots)
+            return
 
     def food_spots(self):
         """Where food was seen and left, as (facts, what to call), nearest first."""
@@ -4123,7 +4203,7 @@ class Autopilot:
             count = {m[2].strip(): int(m[1]) for n in lying if (m := re.match(r"(\d+) x ([^(]+)", n))}
             total = 0
             for name, kcal, quench, joy, _soon in found:
-                if kcal < 15 or joy < 0 or re.search(self.ALCOHOL, name, re.I):
+                if kcal < 15 or joy < -2 or re.search(self.ALCOHOL, name, re.I):
                     continue
                 plain = re.sub(r"^[\d.]+(lbs)? ?|[(].*", "", name).strip()
                 if plain in count:
@@ -4456,6 +4536,7 @@ class Autopilot:
                 self.go(target)
             self.search(24, haul=True)
             self.pulp(12)
+            self.food_beside()
         except Died:
             raise
         except Stop as why:
@@ -4534,6 +4615,12 @@ class Autopilot:
                 self.trips["hours"] = args[0]
             elif name == "forage":
                 self.forage(" ".join(args[:2]), float(args[2]) if len(args) > 2 else 3)
+            elif name == "fetch" and len(args) == 2:  # one place, in map tiles from home
+                x, y = (p // 24 + int(a) for p, a in zip(self.base_tile(), args))
+                if lots := self.food_seen().get((x, y)):
+                    self.fetch_from(x, y, lots)
+                else:
+                    self.say("no food was seen there, or it was fetched lately")
             elif name == "fetch":
                 self.fetch_food()
             elif name == "hunt":
