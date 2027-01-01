@@ -89,7 +89,8 @@ def hold_fire(f, t):
 @move
 def draw_gun(f, t):
     ready = [g for g in t.guns if f.guns.plain(g[1]) not in f.guns.plain(t.s["wielding"])] if t.in_hand or t.jammed else t.guns
-    if ready and (not t.in_hand or t.jammed) and not t.near and not t.held and not t.crawls and t.foes[0]["dist"] >= 2 and seconds_off(f, t) >= 2:
+    # once put away it stays away: else gun and bar change places for as long as the enemy keeps off
+    if ready and "take_weapon" not in f.moves and (not t.in_hand or t.jammed) and not t.near and not t.held and not t.crawls and t.foes[0]["dist"] >= 2 and seconds_off(f, t) >= 2:
         rounds, gun = ready[0]
         yield "draw_gun", f"take the {gun} in hand, {rounds} rounds in it, to shoot while they come" \
             f"{'' if t.s['wielding'] == 'nothing' else '; what is in hand now is put away or laid down here'}", lambda: f.gear.wield(gun)

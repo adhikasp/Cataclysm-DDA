@@ -2,7 +2,7 @@
 import unittest
 
 from pilot.fight import Fight, Turn
-from pilot.moves import MOVES, take_weapon
+from pilot.moves import MOVES, draw_gun, take_weapon
 
 from .fake import ZOMBIE, Game, pilot
 from .test_mind import Model
@@ -187,6 +187,9 @@ class AFight(unittest.TestCase):
         fight, t = self.with_rifle(80, {"dist": 9, "dx": 9}, said=[jam])
         self.assertEqual("draw_gun", self.rule(fight, t))  # the pistol, not the rifle again
         self.assertIn("Glock", t.options["draw_gun"])
+        self.assertTrue(list(draw_gun(fight, t)))
+        fight.moves.append("take_weapon")
+        self.assertFalse(list(draw_gun(fight, t)))  # put away once: no swapping back and forth
         _fight, t = self.with_rifle(80, {"dist": 9, "dx": 9}, said=[jam, "You shoot your M4 carbine.  Blam!"])
         self.assertFalse(t.jammed)
 
