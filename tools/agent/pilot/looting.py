@@ -13,6 +13,8 @@ class Looting(Part):
 
     EATABLE = re.compile("|".join(map(re.escape, FOOD)) + r"|tortilla|potato|flour|\bclam|rice\b|pasta|macaroni|spaghetti", re.I)
 
+    HEAVY = 80  # percent of what he can carry: from here on every single thing is weighed
+
     def start(self):
         self.flashed = None
 
@@ -78,6 +80,21 @@ class Looting(Part):
             if long and not self.foes.hostiles(self.game.state(), 20):
                 self.gear.in_hand_instead(long[0])
         return r
+
+    def up_to_the_limit(self, x, y, names):
+        """With much on his back already: one thing after the other, the best first, and what is too much is put down again."""
+        said, last = [], {}
+        for name in sorted(names, key=lambda n: (self.precious(n), self.worth(n)), reverse=True):
+            last = self.pick_up(x, y, [self.foes.short(name)])
+            got = [m for m in last.get("messages", []) if "pick up:" in m]
+            if got and self.gear.load() > 100:
+                thing = got[-1].split("pick up: ")[1]
+                self.game.do(f"drop {thing if thing[:1].isdigit() else '1 ' + thing}")
+                self.notes.note_items(self.game.do("look 1"))
+                said += [m for m in last["messages"] if m not in got] + [f"{name} is not picked up: too heavy"]
+                break
+            said += last.get("messages", [])
+        return {**last, "messages": said}
 
     def break_open(self, x, y):
         """Smash the case that stands on the tile next to us; the noise is paid once, by day or night, for what lies in it."""
@@ -262,11 +279,11 @@ class Looting(Part):
                 if not wanted:
                     self.notes.seen[key] = []
                     continue
-                if int(re.sub(r"\D", "", str(self.game.state().get("carry", ""))) or 0) >= 95:  # near his limit only the best is worth the breath
+                if self.gear.load() >= 95:  # near his limit only the best is worth the breath
                     wanted = [n for n in wanted if self.precious(n)]
                     if not wanted:
                         continue
-                r = self.pick_up(*at, [short(n) for n in wanted])
+                r = self.up_to_the_limit(*at, wanted) if self.gear.load() >= self.HEAVY else self.pick_up(*at, [short(n) for n in wanted])
                 got = [m.split("pick up: ")[1] for m in r.get("messages", []) if "pick up:" in m]
                 taken += got
                 if f"{at[0] // 24},{at[1] // 24}" in self.notes.trips.get("owned", {}):

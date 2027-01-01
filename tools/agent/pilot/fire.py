@@ -317,7 +317,7 @@ class Fire(Part):
         with self.errands.meant():
             try:
                 left = {at: lot for at, lot in group.items() if set(lot) - {"plank"}}
-                while left and not self.gear.full_bags and int(re.sub(r"\D", "", str(self.game.state().get("carry", ""))) or 0) < 115:
+                while left and not self.gear.full_bags and self.gear.load() < 115:
                     x, y = self.game.state()["pos"][:2]
                     at = min(left, key=lambda a: max(abs(a[0] - x), abs(a[1] - y)))
                     self.walking.go(f"@{at[0]},{at[1]}")

@@ -275,9 +275,13 @@ class Gear(Part):
         else:
             self.game.say(f"LEFT BEHIND: the {name} fits in no bag, and the {before} in hand fits in none either")
 
+    def load(self, s=None):
+        """How much he carries, in percent of what he can."""
+        return int(re.sub(r"\D", "", str((s or self.game.state()).get("carry", ""))) or 0)
+
     def overload(self):
         """Over his limit every step costs breath, and a fight met without breath is lost: what stays is not for a rule to say."""
-        load = int(re.sub(r"\D", "", str(self.game.state().get("carry", ""))) or 0)
+        load = self.load()
         if load > 100:
             self.mind.handback("load", f"he carries {load}% of what he can: every step costs breath, and a fight on the way finds him without any",
                           {"go": "on with it as it is, or after dropping something by hand"}, "", "go")

@@ -56,6 +56,10 @@ class WhatComesFirst(unittest.TestCase):
     def test_home_before_healing(self):
         self.assertEqual("Homeward", self.first(pos=[200, 100, 0], hp={"head": "||", "torso": "|"}))
 
+    def test_loot_is_put_away_before_the_next_trip(self):
+        self.assertEqual("Laden", self.first(carry="91%"))
+        self.assertEqual("Homeward", self.first(carry="91%", pos=[200, 100, 0]))
+
     def test_hurt(self):
         self.assertEqual("Hurt", self.first(hp={"head": "|||||", "torso": "||"}))
         self.assertEqual("Hurt", self.first(pain="Severe pain"))

@@ -79,7 +79,7 @@ class Days(Part):
 
 def day():
     """What a day is made of, the most urgent first."""
-    return [Breath(), Parched(), Undressed(), Leftovers(), Homeward(), Hurt(), Hungry(),
+    return [Breath(), Parched(), Undressed(), Leftovers(), Homeward(), Laden(), Hurt(), Hungry(),
             Chore("progress", lambda me, now: me.body.no_progress(now.s, now.clock)),
             Chore("health", lambda me, now: me.body.health_watch(now.s, now.clock)),
             Chore("dead weight", lambda me, now: me.gear.dead_weight(now.s)),
@@ -99,7 +99,7 @@ def day():
 
 def ready():
     """What comes before a single trip that was asked for."""
-    return [Breath(), Undressed(), Leftovers(), Homeward(), Hurt(), Hungry(), Chore("water", lambda me, now: me.water.water_low(), 2),
+    return [Breath(), Undressed(), Leftovers(), Homeward(), Laden(), Hurt(), Hungry(), Chore("water", lambda me, now: me.water.water_low(), 2),
             Chore("cooking", lambda me, now: me.kitchen.serve(), 2), Unready()]
 
 
@@ -167,6 +167,18 @@ class Homeward(State):
     def act(self, now):
         self.body.treat()
         self.house.home()
+
+
+class Laden(State):
+    """Home with what was found out there, whichever way that trip ended: it is put away before anything is begun."""
+    MUCH = 75  # percent of what he can carry
+
+    def wanted(self, now):
+        load = self.gear.load(now.s)
+        return f"carrying {load}%" if load >= self.MUCH and not now.away and not self.foes.hostiles(now.s, 15) else None
+
+    def act(self, now):
+        self.gear.stash()
 
 
 class Hurt(State):
