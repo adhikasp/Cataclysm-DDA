@@ -4148,6 +4148,14 @@ class Autopilot:
         """A spring he drew from, or a toilet or a tub that he saw holding some."""
         return bool(self.trips.get("water")) or any(re.match(r"(?:\d+ x )?water \[[\d.]+ L\]", n) for names in self.seen.values() for n in names)
 
+    EMPTY = re.compile(r"^(?!.*very small)\W*(?:\d+ x )?(?:[\w. ]+ )?(?:gallon jug|plastic bottle|glass jar|canteen)$")
+
+    def empties(self):
+        """The bottles and jugs at the store and on him that hold nothing: the game names no content behind those."""
+        names = [n for i in self.ask("look 1").get("items", []) for n in i["names"]]
+        names += [n for line in self.ask("inv").get("inventory", []) for n in re.split(r", |: ", line)]
+        return [n for n in names if self.EMPTY.search(n.strip())]
+
     def water_low(self, least=3):
         """Fetch water while there is still some left: healing takes days, and all of them drink."""
         s = self.state()
@@ -4155,7 +4163,7 @@ class Autopilot:
             return  # it was thought over not long ago
         if self.water_known() and (much := self.water_left()) < least:
             self.say(f"only {much:.1f} L of water left")
-            if not self.away(self.state()) and not self.ask("look 1 empty").get("items") and "empty" not in str(self.ask("inv empty").get("inventory", [])):
+            if not self.away(self.state()) and not self.empties():
                 self.say("but every bottle is full: more of them are wanted")
                 self.trips["water_waits"] = self.hours(s)
                 return
@@ -4904,7 +4912,8 @@ class Autopilot:
                 (", and lure enemies to the door one by one by day" if self.trips.get("hours") != "day" and self.post_file.exists()
                  and self.carried_bandages() else "")
             first = next((k for k, (o, _f) in places.items() if o[5] <= 2.6), "stay")
-            choice = self.judge("trip", self.house(s) + " Wanted: food, bandages, antiseptic, skill books, a saw, ammunition. "
+            choice = self.judge("trip", self.house(s) + " Wanted: food, bandages, antiseptic, skill books, a saw, ammunition"
+                                + (", bottles and jugs for water. " if self.stock is not None and self.stock < 3 else ". ")
                                 + ("There is no working lamp: in a dark house nothing is found. " if self.no_lamp else "") +
                                 "The more buildings close together, the more zombies.",
                                 "Where should the survivor go this time, to bring something home and come back alive?",
