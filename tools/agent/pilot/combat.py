@@ -29,6 +29,7 @@ class Combat(Part):
         self.held_at = (0, 0, 0)  # where the count of being held up began
         self.shied = []  # (name, metres) of those he turned back from on this way, and that did not come after him
         self.weighed = 0  # the odds at which it was last decided to go on
+        self.weighed_at = 0  # and how far off the nearest was
         self.killed = 0
         self.lost = None  # the weapon last reported as knocked away
         self.sheltered = -99  # the hour when he last went indoors from a fight
@@ -165,10 +166,11 @@ class Combat(Part):
         if odds <= .6:
             self.weighed = 0
             return
-        if odds <= 1.25 * self.weighed:  # thought over already, and it has not got worse
+        near = min(foes, key=lambda c: c["dist"])
+        # thought over already, and not worse: of a far crowd one more comes into view at every step
+        if odds <= (1.25 if near["dist"] < .75 * self.weighed_at else 1.6) * self.weighed:
             return
         x, y, _z = s["pos"]
-        near = min(foes, key=lambda c: c["dist"])
         at = [(x + near["dx"]) // 24, (y + near["dy"]) // 24]
         home = self.notes.base_tile() or s["pos"]
         far = max(abs(home[i] - s["pos"][i]) for i in (0, 1))
@@ -183,7 +185,7 @@ class Combat(Part):
                             f"Food at home: {self.kitchen.food_left()} portions.",
                             "Enemies near the way. What should the survivor do to come home alive and not with empty hands?",
                             options, "turn_back" if odds > self.body.TOO_MANY else "walk_on", grave=odds > 2 * self.body.TOO_MANY)
-        self.weighed = odds
+        self.weighed, self.weighed_at = odds, near["dist"]
         if choice in ("walk_on", "go_around"):  # decided: not asked again as an encounter at the next step
             self.facing = {"names": {c["name"] for c in foes}, "odds": odds, "hp": self.body.worst_hp(s), "at": self.sky.hours(s), "stance": "pass_by"}
         if choice == "walk_on":

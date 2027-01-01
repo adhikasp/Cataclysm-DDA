@@ -1,0 +1,34 @@
+"""Enemies near the way: thought over once, and again only when it gets worse."""
+import unittest
+
+from .fake import Game, pilot
+
+
+class NearTheWay(unittest.TestCase):
+    def setUp(self):
+        self.p, self.asked = pilot(Game()), []
+        self.p.mind.judge = lambda kind, *_a, **_k: self.asked.append(kind) or "walk_on"
+
+    def meet(self, odds, dist):
+        self.p.foes.odds = lambda *_a, **_k: odds
+        self.p.combat.turn_back_from(self.p.game.state(), [{"name": "zombie", "dist": dist, "dx": dist, "dy": 0, "health": "|||||"}])
+        return len(self.asked)
+
+    def test_one_more_far_off_is_no_new_question(self):
+        self.assertEqual(1, self.meet(2.9, 54))
+        self.assertEqual(1, self.meet(3.8, 53))
+
+    def test_nearer_and_stronger_is(self):
+        self.meet(2.9, 54)
+        self.assertEqual(2, self.meet(3.8, 30))
+
+    def test_far_stronger_is(self):
+        self.meet(2.9, 54)
+        self.assertEqual(2, self.meet(5, 54))
+
+    def test_few_are_no_question(self):
+        self.assertEqual(0, self.meet(.5, 10))
+
+
+if __name__ == "__main__":
+    unittest.main()

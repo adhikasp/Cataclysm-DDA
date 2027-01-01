@@ -43,7 +43,7 @@ class Notes(Part):
         self.game.tally_file.write_text(json.dumps(self.game.tally))
 
     def load_notes(self):
-        self.seen = json.loads(self.seen_file.read_text())
+        self.seen = json.loads(self.seen_file.read_text().replace("\xa0", " "))  # written before the game sent plain spaces
         self.trips = json.loads(self.trips_file.read_text())
         self.foes.shrugged = self.trips.setdefault("shrugged", {})
         self.gear.torch = None

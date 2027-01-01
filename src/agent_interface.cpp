@@ -120,6 +120,12 @@ quiet_turns quiet;
 namespace
 {
 
+// The text without colours, and with ordinary spaces: names come with hard ones that nobody types.
+std::string plain( const std::string &text )
+{
+    return string_replace( remove_color_tags( text ), "\u00A0", " " );
+}
+
 // ---------------------------------------------------------------- transport
 
 int listen_fd = -1;
@@ -182,7 +188,7 @@ std::optional<std::string> read_line( int wait_ms )
     if( eol == std::string::npos ) {
         return std::nullopt;
     }
-    std::string line = inbox.substr( 0, eol );
+    std::string line = string_replace( inbox.substr( 0, eol ), "\u00A0", " " );
     inbox.erase( 0, eol + 1 );
     return line;
 }
@@ -536,14 +542,14 @@ void write_creatures( JsonOut &json )
         const Creature &c = *s.critter;
         json.start_object();
         json.member( "glyph", std::string( 1, s.glyph ) );
-        json.member( "name", remove_color_tags( c.get_name() ) );
+        json.member( "name", plain( c.get_name() ) );
         json.member( "attitude", Creature::attitude_raw_string( c.attitude_to( u ) ) );
         json.member( "dist", rl_dist( u.pos_bub(), c.pos_bub() ) );
         write_offset( json, c.pos_bub() - u.pos_bub() );
         // A player sees a health bar and a comparison, not numbers.
         json.member( "health", get_hp_bar( c.hp_percentage(), 100, c.is_monster() ).first );
         if( const monster *const mon = c.as_monster() ) {
-            json.member( "speed", remove_color_tags( monster::speed_description( mon->speed_rating(),
+            json.member( "speed", plain( monster::speed_description( mon->speed_rating(),
                          mon->has_flag( mon_flag_IMMOBILE ) || mon->has_flag( json_flag_CANNOT_MOVE ),
                          mon->type->speed_desc ) ) );
             // The words stop at "much faster": whoever limps along at a quarter of the pace has to know.
@@ -558,7 +564,7 @@ void write_creatures( JsonOut &json )
             json.member( "follows", person->is_player_ally() );
             json.member( "mood", npc_attitude_name( person->get_attitude() ) );
             const item_location held = person->get_wielded_item();
-            json.member( "wields", held ? remove_color_tags( held->tname() ) : "" );
+            json.member( "wields", held ? plain( held->tname() ) : "" );
         }
         json.end_object();
     }
@@ -632,7 +638,7 @@ void write_messages( JsonOut &json, size_t count )
     json.member( "messages" );
     json.start_array();
     for( const std::pair<std::string, std::string> &m : Messages::recent_messages( count ) ) {
-        json.write( m.first + " " + remove_color_tags( m.second ) );
+        json.write( m.first + " " + plain( m.second ) );
     }
     json.end_array();
 }
@@ -662,7 +668,7 @@ void write_new_messages( JsonOut &json )
     json.member( "messages" );
     json.start_array();
     for( size_t i = known; i < now.size(); ++i ) {
-        json.write( remove_color_tags( now[i].second ) );
+        json.write( plain( now[i].second ) );
     }
     json.end_array();
     old = now;
@@ -672,7 +678,7 @@ void write_status( JsonOut &json )
 {
     avatar &u = get_avatar();
     const auto text = []( const std::pair<std::string, nc_color> &p ) {
-        return remove_color_tags( p.first );
+        return plain( p.first );
     };
     json.member( "date", display::date_string() );
     json.member( "time", display::time_string( u ) );
@@ -709,7 +715,7 @@ void write_status( JsonOut &json )
     json.start_object();
     std::map<std::string, int> reasons;
     for( const std::pair<std::string, int> &reason : u.get_morale_reasons() ) {
-        reasons[remove_color_tags( reason.first )] += reason.second;
+        reasons[plain( reason.first )] += reason.second;
     }
     for( const std::pair<const std::string, int> &reason : reasons ) {
         json.member( reason.first, reason.second );
@@ -751,11 +757,11 @@ void write_status( JsonOut &json )
     json.member( "carry", text( display::carry_weight_text_color( u ) ) );
     json.member( "move_mode", u.current_movement_mode()->name() );
     const item_location weapon = u.get_wielded_item();
-    json.member( "wielding", weapon ? remove_color_tags( weapon->tname() ) : "nothing" );
+    json.member( "wielding", weapon ? plain( weapon->tname() ) : "nothing" );
     json.member( "effects" );
     json.start_array();
     for( const std::reference_wrapper<const effect> &e : u.get_effects() ) {
-        const std::string name = remove_color_tags( e.get().disp_name() );
+        const std::string name = plain( e.get().disp_name() );
         if( !name.empty() ) {
             json.write( name );
         }
@@ -806,7 +812,7 @@ std::vector<item_location> items_at( const tripoint_bub_ms &p )
 // "nail" for a handful of nails says too little: how many, or how much of a liquid.
 std::string name_with_volume( const item &it )
 {
-    const std::string name = remove_color_tags( it.tname() );
+    const std::string name = plain( it.tname() );
     return it.made_of( phase_id::LIQUID ) && it.count_by_charges() ?
            string_format( "%s [%.2f L]", name, units::to_milliliter<double>( it.volume() ) / 1000 ) : name;
 }
@@ -1186,14 +1192,14 @@ void write_input( JsonOut &json )
     if( menu ) {
         json.member( "menu" );
         json.start_object();
-        json.member( "title", remove_color_tags( menu->title.empty() ? menu->text : menu->title ) );
+        json.member( "title", plain( menu->title.empty() ? menu->text : menu->title ) );
         json.member( "entries" );
         json.start_array();
         for( size_t i = 0; i < menu->entries.size(); ++i ) {
             const uilist_entry &e = menu->entries[i];
             json.write( string_format( "%s%d: %s%s%s", static_cast<int>( i ) == menu->selected ? "> " : "",
-                                       static_cast<int>( i ), remove_color_tags( e.txt ),
-                                       e.ctxt.empty() ? "" : "  | " + remove_color_tags( e.ctxt ),
+                                       static_cast<int>( i ), plain( e.txt ),
+                                       e.ctxt.empty() ? "" : "  | " + plain( e.ctxt ),
                                        e.enabled ? "" : "  (disabled)" ) );
         }
         json.end_array();
@@ -1202,14 +1208,14 @@ void write_input( JsonOut &json )
     if( talk ) {
         json.member( "talk" );
         json.start_object();
-        json.member( "with", remove_color_tags( talk->with ) );
-        json.member( "looks", remove_color_tags( talk->looks ) );
-        json.member( "opinion", remove_color_tags( talk->opinion ) );
-        json.member( "said", remove_color_tags( talk->said ) );
+        json.member( "with", plain( talk->with ) );
+        json.member( "looks", plain( talk->looks ) );
+        json.member( "opinion", plain( talk->opinion ) );
+        json.member( "said", plain( talk->said ) );
         json.member( "answers" );
         json.start_array();
         for( const talk_scope::answer &a : talk->answers ) {
-            json.write( remove_color_tags( a.text ) + ( a.enabled ? "" : "  (disabled)" ) );
+            json.write( plain( a.text ) + ( a.enabled ? "" : "  (disabled)" ) );
         }
         json.end_array();
         json.end_object();
@@ -1325,12 +1331,12 @@ std::string reason_to_stop( running_command &cmd )
     for( const auto &[c, dist] : visible_hostiles() ) {
         const auto known = cmd.hostiles.find( c );
         if( known == cmd.hostiles.end() ) {
-            return "a new hostile came into view: " + remove_color_tags( c->get_name() );
+            return "a new hostile came into view: " + plain( c->get_name() );
         }
         // One seen from afar is not forgotten: again at two thirds of the distance.
         if( ( cmd.moving || cmd.target || cmd.target_omt ) && dist <= 24 && dist * 3 <= known->second * 2 ) {
             return string_format( "a hostile is now %d m away: %s", dist,
-                                  remove_color_tags( c->get_name() ) );
+                                  plain( c->get_name() ) );
         }
     }
     const tripoint_abs_ms pos = get_avatar().pos_abs();
@@ -1398,7 +1404,7 @@ wait_result begin_job( running_command cmd, const std::function<void()> &job )
 
 std::string plain_name( const item &it )
 {
-    std::string name = remove_color_tags( it.tname() );
+    std::string name = plain( it.tname() );
     const item *const mag = it.is_magazine() ? &it : it.magazine_current();
     if( it.is_gun() || it.is_magazine() ) {
         const itype *const ammo = mag ? mag->ammo_data() : it.ammo_data();
@@ -1558,7 +1564,7 @@ void write_gear( JsonOut &json )
             text += string_format( "%s %.1f, ", d.first, d.second );
         }
         if( nearest ) {
-            text += string_format( "against the %s here %.1f, ", remove_color_tags( nearest->get_name() ),
+            text += string_format( "against the %s here %.1f, ", plain( nearest->get_name() ),
                                    harm_done( it, *nearest ) );
         }
         const std::string name = plain_name( it );
@@ -1919,10 +1925,12 @@ wait_result use_named( const std::string &how, const std::string &wanted,
             continue;
         }
         const std::string own = loc->type_name();
+        // "M4 carbine+1" is no type, but still the gun and not the pack it is in
+        const std::string head = name.substr( 0, name.find( " > " ) );
         const bool spent = how == "eat" ? loc->rotten() :
                            how == "use" && loc->ammo_required() > 0 && !loc->ammo_sufficient( &u );
         const int rank = spent + 2 * ( ( lcmatch( own, wanted ) && lcmatch( wanted, own ) ) ? 0 :
-                                       lcmatch( own, wanted ) ? 1 : 2 );
+                                       lcmatch( own, wanted ) || lcmatch( head, wanted ) ? 1 : 2 );
         if( rank >= best_rank ) {
             continue;
         }
@@ -2107,17 +2115,17 @@ void write_vehicle( JsonOut &json, vehicle &veh )
             continue;
         }
         if( part.is_broken() ) {
-            broken.push_back( remove_color_tags( part.name( false ) ) );
+            broken.push_back( plain( part.name( false ) ) );
             continue;
         }
         if( part.is_engine() ) {
-            std::string text = remove_color_tags( part.name( false ) );
+            std::string text = plain( part.name( false ) );
             for( const fault_id &f : part.faults() ) {
                 text += ", " + f->name();
             }
             engines.push_back( text );
         } else if( part.is_tank() || part.is_battery() ) {
-            fuel.push_back( remove_color_tags( part.name() ) + ( part.is_battery() ?
+            fuel.push_back( plain( part.name() ) + ( part.is_battery() ?
                             string_format( " %d", part.ammo_remaining() ) : std::string() ) +
                             ( part.is_leaking() ? ", leaking" : "" ) );
         } else if( part.is_wheel() ) {
@@ -2152,7 +2160,7 @@ std::string missing_for( const recipe &r, int batch = 1 )
     const requirement_data &req = r.simple_requirements();
     // fills in what is there and what is not
     req.can_make_with_inventory( &u, u.crafting_inventory(), r.get_component_filter(), batch );
-    std::string text = remove_color_tags( req.list_missing() );
+    std::string text = plain( req.list_missing() );
     std::replace( text.begin(), text.end(), '\n', ' ' );
     return trim( text );
 }
@@ -2168,7 +2176,7 @@ void write_uses( JsonOut &json, const recipe &r )
     for( const std::vector<item_comp> &any_of : req.get_components() ) {
         for( const item_comp &comp : any_of ) {
             if( comp.available == available_status::a_true ) {
-                uses += ( uses.empty() ? "" : ", " ) + remove_color_tags( comp.to_string() );
+                uses += ( uses.empty() ? "" : ", " ) + plain( comp.to_string() );
                 names.push_back( item::nname( comp.type, 1 ) );
                 break;
             }
@@ -2260,7 +2268,7 @@ void write_better_gear( JsonOut &json )
                                       made.get_warmth(), made.get_avg_encumber( u ) );
             }
         }
-        const std::string name = remove_color_tags( r->result_name() );
+        const std::string name = plain( r->result_name() );
         if( what.empty() || !told.insert( name ).second ) {
             continue;
         }
@@ -2289,7 +2297,7 @@ void write_recipes( JsonOut &json, const std::string &filter )
     std::vector<const recipe *> practice;
     std::vector<const recipe *> lessons;
     for( const recipe *r : u.get_group_available_recipes() ) {
-        const std::string name = remove_color_tags( r->result_name() );
+        const std::string name = plain( r->result_name() );
         if( filter == "practice" && !r->is_nested() && !r->is_practice() && r->skill_used ) {
             const int level = static_cast<int>( u.get_skill_level( r->skill_used ) );
             if( level <= r->get_skill_cap() && level <= r->difficulty &&
@@ -2330,7 +2338,7 @@ void write_recipes( JsonOut &json, const std::string &filter )
     json.member( "practice" );
     json.start_object();
     for( const recipe *r : practice ) {
-        json.member( remove_color_tags( r->result_name() ) );
+        json.member( plain( r->result_name() ) );
         json.start_object();
         json.member( "skill", r->skill_used->name() );
         json.member( "difficulty", r->get_difficulty( u ) );
@@ -2355,7 +2363,7 @@ void write_recipes( JsonOut &json, const std::string &filter )
     json.member( "lessons" );
     json.start_object();
     for( const recipe *r : lessons ) {
-        json.member( remove_color_tags( r->result_name() ) );
+        json.member( plain( r->result_name() ) );
         json.start_object();
         json.member( "skill", r->skill_used->name() );
         json.member( "difficulty", r->difficulty );
@@ -2405,7 +2413,7 @@ wait_result build( const std::string &line, const std::vector<std::string> &word
             }
         } else if( !wanted.empty() ) {
             con.requirements->can_make_with_inventory( &u, inv, is_crafting_component );
-            std::string text = remove_color_tags( con.requirements->list_missing() );
+            std::string text = plain( con.requirements->list_missing() );
             for( const std::pair<const skill_id, int> &skill : con.required_skills ) {
                 if( u.get_knowledge_level( skill.first ) < skill.second ) {
                     text += string_format( " %s skill %d", skill.first->name(), skill.second );
@@ -2464,7 +2472,7 @@ wait_result make( const std::string &line, const std::vector<std::string> &words
     const recipe *best = nullptr;
     int best_rank = 0;
     for( const recipe *r : u.get_group_available_recipes() ) {
-        const std::string name = remove_color_tags( r->result_name() );
+        const std::string name = plain( r->result_name() );
         if( r->is_nested() || !lcmatch( name, wanted ) ) {
             continue;
         }
@@ -2480,13 +2488,13 @@ wait_result make( const std::string &line, const std::vector<std::string> &words
         return wait_result::idle;
     }
     if( !u.can_start_craft( best, recipe_filter_flags::none, batch ) ) {
-        reply_error( string_format( "%s: %s", remove_color_tags( best->result_name() ),
+        reply_error( string_format( "%s: %s", plain( best->result_name() ),
                                     missing_for( *best, batch ) ) );
         return wait_result::idle;
     }
     running_command cmd;
     cmd.name = "make";
-    cmd.note = string_format( "%d x %s", batch, remove_color_tags( best->result_name() ) );
+    cmd.note = string_format( "%d x %s", batch, plain( best->result_name() ) );
     const recipe_id id = best->ident();
     return begin_job( std::move( cmd ), [id, batch]() {
         get_avatar().make_craft( id, batch );
@@ -2522,7 +2530,7 @@ void write_info( const std::string &wanted )
         return;
     }
     reply( [found]( JsonOut & json ) {
-        json.member( "info", remove_color_tags( found->info( true ) ) );
+        json.member( "info", plain( found->info( true ) ) );
     } );
 }
 
@@ -2697,7 +2705,7 @@ wait_result start_command( const std::string &line )
             wanted = number( 1, 0 );
         } else {
             for( size_t i = 0; i < answers.size() && wanted < 0; ++i ) {
-                if( answers[i].enabled && lcmatch( remove_color_tags( answers[i].text ), line.substr( 5 ) ) ) {
+                if( answers[i].enabled && lcmatch( plain( answers[i].text ), line.substr( 5 ) ) ) {
                     wanted = static_cast<int>( i );
                 }
             }
@@ -2723,7 +2731,7 @@ wait_result start_command( const std::string &line )
         } else {
             for( size_t i = 0; i < menu->entries.size() && wanted < 0; ++i ) {
                 if( menu->entries[i].enabled &&
-                    lcmatch( remove_color_tags( menu->entries[i].txt ), line.substr( 5 ) ) ) {
+                    lcmatch( plain( menu->entries[i].txt ), line.substr( 5 ) ) ) {
                     wanted = static_cast<int>( i );
                 }
             }

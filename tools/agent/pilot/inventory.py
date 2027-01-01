@@ -50,7 +50,7 @@ class Inventory(Part):
     @staticmethod
     def full(name):
         """The name as the commands take it: without the marks in front, and a comma would end it."""
-        return re.sub(r"^\W{1,3}\xa0", "", name).split(",")[0]
+        return re.sub(r"^[|\\/.+]{1,3}\s", "", name).split(",")[0]
 
     def at_home(self, pattern):
         """How many of it were last seen lying at home."""
