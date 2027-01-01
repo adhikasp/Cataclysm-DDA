@@ -70,6 +70,10 @@ except (OSError, ValueError):
 HABITS = [("pupating", "armoured and its flesh closes faster than a light weapon cuts it: no fight to win, but it crawls "
            "slower than a healthy walker: walk away early or put a door between you, never let it get a hold"),
           ("feral", "throws stones from afar, so distance does not help, close in or get out of its sight"),
+          ("thorny", "slow on its feet, but shoots a dart at whoever it sees from up to some ten metres: the poison halves the "
+           "speed, and then everything catches up: get out of its sight, or at it while nothing else is near"),
+          ("nomex|firefighter", "its coat takes most of every blow: a long fight, and it is as fast as a walker"),
+          ("hunter", "fast, cannot be outrun, leaps from afar"),
           ("spitter", "spits acid from afar"), ("boomer", "bursts into bile when killed next to you"),
           ("shocker", "shoots lightning"), ("runner", "fast, cannot be outrun"),
           ("dog", "fast, cannot be outrun"), ("grabber", "grabs and holds"),
@@ -1179,6 +1183,7 @@ class Autopilot:
     STANCES = {"fight": "stand and fight them here, until they are dead or it turns bad",
                "leave": "no fight: get away from them, or put a door or distance between",
                "pass_by": "take no notice of them and go on with the errand, keeping an eye on them"}
+    SHOOTS = "thorny|spitter|shocker|feral|turret|soldier"
     LEAVING = {"walk_away", "run_away", "go_home", "indoors", "shut_door"}
     cornered = False
     facing = None  # the encounter that was last decided: who, how strong, and what to do about it
@@ -1207,6 +1212,8 @@ class Autopilot:
             told["leave"] = "; the errand waits or is given up"
             if all(self.pace(c) <= .8 for c in foes):
                 told["pass_by"] = "; all of them are slower than the survivor and fall behind"
+            if any(re.search(self.SHOOTS, c["name"], re.I) for c in foes):
+                told["pass_by"] = "; no way to be left alone: one of them hits from afar whoever it sees"
         stance = self.judge(
             "encounter", self.describe(s, foes) + f"\nBy strength, health and breath together the enemies are {odds:.1f} times "
             "as strong as the survivor." + self.shied_from(foes) + (f" The errand: {self.aim}." if "pass_by" in ways else "") +
@@ -1214,12 +1221,33 @@ class Autopilot:
             "\nJust happened: " + (" ".join(self.messages[-3:]) or "nothing"),
             "An encounter: what should the survivor do about these enemies? Fight what can be beaten without much harm, leave "
             "before what is too strong, and do not spend breath on what is no threat to the errand.",
-            {w: self.STANCES[w] + told.get(w, "") for w in ways}, rule)
+            {w: self.STANCES[w] + told.get(w, "") for w in ways}, rule, grave=odds > 1.4 and rule == "leave")
         s, self.cornered = self.state(), False  # decided anew: what was decided before no longer counts
         self.facing = {"names": names | {c["name"] for c in self.hostiles(s)}, "odds": odds, "hp": self.worst_hp(s), "at": self.hours(s), "stance": stance}
         self.say(f"encounter: {', '.join(sorted(names))}, {foes[0]['dist']} m, {odds:.1f} times as strong as us: {stance} "
                  f"(model {self.decider.said} {self.decider.sure:.0%})")
+        if odds > 1:
+            self.beware(s, foes)
         return stance, True
+
+    def beware(self, s, foes):
+        """Where a gang stood that is too strong: the ways after this one lead around it. Also after a save is put back,
+        for the gang stands there again."""
+        foes = [c for c in foes if c["dist"] <= 30 and danger_of(c["name"]) >= .3]
+        home = self.base_tile()
+        if not foes:
+            return
+        first = max(foes, key=lambda c: danger_of(c["name"]))
+        at = [(p + first[d]) // 24 for p, d in zip(s["pos"], ("dx", "dy"))]
+        if home and max(abs(at[i] - home[i] // 24) for i in (0, 1)) < 2:  # no way leads around the own door
+            return
+        power, now = round(sum(danger_of(c["name"]) * self.bars(c["health"]) / 5 for c in foes), 1), round(self.hours(s), 2)
+        same = [h for h in self.trips["hazards"] if h[:2] == at and h[4] == first["name"] and abs(now - h[3]) < 24]
+        if same and same[0][2] >= power:
+            return
+        self.trips["hazards"] = [h for h in self.trips["hazards"] if h not in same] + [[*at, power, now, first["name"]]]
+        self.trips_file.write_text(json.dumps(self.trips))
+        self.mark()
 
     def worst_limb(self, s):
         return min((self.bars(v) for k, v in s["hp"].items() if k not in ("torso", "head")), default=5)
