@@ -3554,6 +3554,7 @@ class Autopilot:
             self.at_base()
             x, y, _z = self.state()["pos"]
             look = [f for word in self.HEARTH for f in self.ask(f"look 1 {word}").get("features", [])]
+            self.trips["hearthless"] = not look
             if not look:
                 return self.purify()
             tile = f"@{x + look[0]['dx']},{y + look[0]['dy']}"
@@ -3726,7 +3727,7 @@ class Autopilot:
         """Without a hearth: tablets or bleach make the raw water at the store clean, a litre at a time."""
         if self.glasses(False) < 4:
             raise Stop("nothing beside the store that holds a fire")
-        before = self.glasses(True)
+        before, first = self.glasses(True), self.glasses(False)
         while (raw := self.glasses(False)) >= 4:
             self.boiling = True
             try:
@@ -3742,7 +3743,7 @@ class Autopilot:
             if self.glasses(False) >= raw:
                 break
         self.arm()
-        self.say(f"purified water: {self.glasses(True) - before:g} glasses")
+        self.say(f"purified water: {first - self.glasses(False):g} glasses")  # counted raw: he drinks of the clean while he works
 
     def butcher(self):
         """Cut up the fresh game that lies beside the store, or was brought along."""
@@ -3803,7 +3804,7 @@ class Autopilot:
             todo = [d for d in self.to_cook() if d[2] not in ("flatbread", "boiled noodles") or wet >= 2]
             lying = str(self.ask("look 1 in progress").get("items"))
             if any(f"in progress {d[1]}" in lying for d in self.DISHES) or any(own and (n >= 11 or dish != "flatbread") for n, _raw, dish, own in todo) or todo and self.food_left() < 4 or \
-                    self.glasses(True) < 2 and self.glasses(False) >= 8:
+                    self.glasses(True) < 2 and self.glasses(False) >= 8 or self.trips.get("hearthless") and self.glasses(False) >= 4:
                 self.cook()
         except Stop as e:
             self.say(f"kitchen: {e}")
