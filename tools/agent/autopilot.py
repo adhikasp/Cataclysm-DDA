@@ -289,7 +289,11 @@ class Autopilot:
         for _ in range(5):  # an enemy came in sight meanwhile, and maybe one more
             if r.get("category") == "CANCEL_ACTIVITY_OR_IGNORE_QUERY":
                 r = {"stopped": "interrupted", **self.ask("act YES")}
-        if "struggle to continue" in r.get("menu", {}).get("title", ""):  # out of breath
+        for _ in range(4):  # out of breath, and with a heavy load again a little further on
+            if r.get("category") == "UILIST" and not r.get("menu"):  # the answer came before the menu was up
+                r = {**r, **self.ask("state")}
+            if "struggle to continue" not in str((r.get("menu") or {}).get("title", "")):
+                break
             r = {"stopped": "out of breath", **self.ask("pick Continue after a break")}
         if "Diving will destroy" in str(r.get("menu", "")):  # the way led into deep water
             self.ask("act QUIT")
@@ -622,6 +626,8 @@ class Autopilot:
             doors.append([int(x), int(y)])
             self.trips_file.write_text(json.dumps(self.trips))
 
+    gaps = set()  # frames without a door that nothing could be dragged into
+
     def lock_up(self):
         """Shut the doors to the outside, from within. What lies in the doorway is dragged off it first."""
         for x, y in self.trips.get("doors", []):
@@ -641,6 +647,9 @@ class Autopilot:
             if not why and abs(x - px) <= rx and abs(y - py) <= ry and s["map"][y - py + ry][x - px + rx] not in "+F" and \
                     not any("closed" in n for n in there):  # blood and slime on the map hide the door under them
                 why = "no door left in the frame" + self.block(x, y)
+                (self.gaps.add if "nothing to block" in why else self.gaps.discard)((x, y))
+            else:
+                self.gaps.discard((x, y))
             self.say(f"door to the outside @{x},{y}: {why or 'shut'}")
         if far := self.breach():
             if far != self.trips.get("breach"):
@@ -666,7 +675,7 @@ class Autopilot:
                 return [px + f["dx"], py + f["dy"]]
         return None
 
-    HEAVY = r"speaker cabinet|glass front cabinet|refrigerator|dresser|wardrobe|bookcase|locker|washing machine|clothes dryer|display rack"
+    HEAVY = r"speaker cabinet|glass front cabinet|refrigerator|dresser|wardrobe|bookcase|locker|washing machine|clothes dryer|\bdryer|display rack|utility shelf"
 
     def block(self, x, y):
         """Drag the nearest thing that nobody climbs over into that gap; answers how it went."""
@@ -854,11 +863,14 @@ class Autopilot:
         """Take up the best weapon in reach, by the figures that the game shows for it. The strongest blows win
         while there is breath: a full one is enough for two or three of them with a heavy bar. @p tired wants the
         light weapon."""
-        best, against = [], "Vs. Armored" if hard else "Vs. Agile"
+        best = []
         for text in self.ask("gear").get("weapons", []):
-            m = re.match(rf"(.*) \((wielded|carried|nearby)\): .*{against} ([\d.]+), .*?([\d.]+)% of stamina", text)
+            m = re.match(r"(.*) \((wielded|carried|nearby)\): .*Vs. Agile ([\d.]+), Vs. Armored ([\d.]+), .*?([\d.]+)% of stamina", text)
             if m and not re.search("stun gun|" + self.BROKEN, m[1]):  # breath runs out long before the enemies do
-                best.append((float(m[3]) / ((2 if tired else 30) + float(m[4])), m[1], m[2], float(m[4])))
+                agile, armoured, cost = (float(n) for n in m.groups()[2:])
+                # a kitchen blade cuts bare skin well and does nothing at all to a shell or a uniform
+                good = armoured if hard else .8 * agile + .4 * armoured
+                best.append((good / ((2 if tired else 30) + cost), m[1], m[2], cost))
         # a change costs time and leaves the old one lying about: only for something clearly better
         mine = max((b[0] for b in best if b[2] == "wielded"), default=0)
         house = self.base_tile() and not self.away(self.ask("state"))  # there the better one may lie beside the stove
@@ -1199,13 +1211,15 @@ class Autopilot:
             if self.aim and foes[0]["dist"] > 6 and not held and not crawls and not self.sore_abroad(s):
                 offer("carry_on", f"take no further notice of them and go on {self.aim}", lambda: True)
             stance, fresh = self.encounter(s, foes, options, odds) if options else (None, False)
+            # what crawls is passed by on the way out: for it, the errand is not broken off at the front door
+            plods = bool(self.aim) and not re.search(r"\b(home|house)\b", self.aim) and all(self.pace(c) < .5 for c in foes)
             if fresh:  # the answer may have taken a while, and moves by hand
                 continue
             every = dict(options)
             getting_out = self.LEAVING & set(options)
             for k in list(options):
-                if stance == "leave" and getting_out and re.match("hit|zap|wait|approach|narrow|carry_on" + (
-                        "" if near_by else "|take_weapon"), k) or \
+                if stance == "leave" and getting_out and re.match("hit|zap|wait|approach|narrow" + (
+                        "" if plods else "|carry_on") + ("" if near_by else "|take_weapon"), k) or \
                         stance == "fight" and k == "carry_on" or stance == "pass_by" and k != "carry_on":
                     del options[k]
             if not options and self.breaker:
@@ -1215,7 +1229,8 @@ class Autopilot:
                 continue
             if not options:  # nothing left to try but what failed before
                 raise Stop(f"no move left: {self.describe(s, foes)}")
-            away = next((k for k in ("go_home", "walk_away", "run_away") if k in options), None)
+            away = next((k for k in (("carry_on", "walk_away") if plods else ()) + ("go_home", "walk_away", "run_away")
+                         if k in options), None)
             hits = [k for k in options if k.startswith("hit")]
             weakest = min(hits, default=None, key=lambda k: self.bars(near[int(k[4:]) - 1]["health"]))
             gassed = next((k for k in options if k.startswith("spray")), None)
@@ -2105,6 +2120,8 @@ class Autopilot:
 
         litter = {(px + i["dx"], py + i["dy"]) for i in self.do("look 20")["items"]
                   if not any("corpse" in n for n in i["names"])}
+        litter |= {(px + x, py + y) for x in range(-rx, rx + 1) for y in range(-ry, ry + 1)
+                   if s["map"][y + ry][x + rx] == "!"}  # round a corner, only the map remembers them
         litter -= {(px + f["dx"], py + f["dy"]) for f in self.do("look 20")["features"] if not re.search(r"\bdoor", f["name"])}
 
         litter -= set(full)
@@ -2112,7 +2129,8 @@ class Autopilot:
         def beside(f, us):
             return f != us and max(abs(f[0] - us[0]), abs(f[1] - us[1])) <= 1
 
-        reach = {(px + x, py + y) for x, y in self.spread(s, [(0, 0)])}
+        reach = {(px + x, py + y) for x, y in self.spread(s, [(0, 0)])
+                 if s["map"][y + ry][x + rx] != "^"}  # slime, fire: goto keeps off those
 
         def places(f):  # to hold it from
             return [us for us in ((f[0] + x, f[1] + y) for x, y in self.STEPS)
@@ -2737,9 +2755,15 @@ class Autopilot:
 
     def house(self, s):
         """What matters for whether to go out at all."""
+        if self.breach():  # perhaps only a door he came in by
+            self.lock_up()
         return (f"{self.describe(s, [])} {s['date'].split(', ')[-1]} {s['time']}, "
                 f"{'dark: most enemies see only 3 tiles far' if self.dark(s) else 'daylight: enemies see 40 tiles far in the open'}"
-                f", {s.get('weather')}. The locked house is safe and holds {self.food_left()} portions of food "
+                f", {s.get('weather')}. "
+                + (f"THE HOUSE STANDS OPEN at @{hole[0]},{hole[1]}: enemies walk in there, and that is to be closed first, with heavy "
+                   "furniture dragged into it. The house" if (hole := self.breach() or next(iter(self.gaps), None))
+                   else "The locked house is safe and")
+                + f" holds {self.food_left()} portions of food "
                 f"(three to four are eaten a day) and {self.water_left():.0f} L of water. "
                 f"The survivor is {s['hunger'] or 'fed'}, {s['thirst'] or 'not thirsty'}. "
                 f"Bandages in the pocket: {self.carried_bandages()}."
@@ -3962,8 +3986,9 @@ class Autopilot:
                 self.say("ate on the way: " + (", ".join(had) or "nothing at hand"))
                 self.full_bags = self.full_bags and not had
                 continue
-            if self.full_bags and where:
-                self.say("the bags are full: home with it")
+            load = int(re.sub(r"\D", "", str(s.get("carry", ""))) or 0)
+            if where and (self.full_bags or load >= 115):  # with more he is out of breath at every step, and nobody is outrun
+                self.say("the bags are full: home with it" if self.full_bags else f"a load of {load}% of what can be carried well: home with it")
                 break
             if where and hunts < 2 and any(re.search(self.FOWL, c["name"]) and c["dist"] <= 25 and not c.get("dz") for c in s.get("creatures", [])):
                 hunts += 1
@@ -4243,14 +4268,14 @@ class Autopilot:
         return out
 
     def egg_rounds(self):
-        """Where hens walked about in the last five days and nobody looked for eggs in the last twelve hours, as
+        """Where hens walked about in the last two days and nobody looked for eggs in the last twelve hours, as
         (facts, what to call): they lay every day, so this food grows back."""
         s = self.state()
         now, home, out = self.hours(s), [p // 24 for p in self.base_tile()[:2]], []
         if not 5 <= self.clock(s) <= 18:  # a round takes two hours, and nobody sees a bird, or what hunts him, in the dark
             return out
         been = self.trips.setdefault("egg_rounds", {})
-        hens = [tuple(map(int, at.split(","))) for at, when in self.trips.get("hens", {}).items() if 0 <= now - when < 120]
+        hens = [tuple(map(int, at.split(","))) for at, when in self.trips.get("hens", {}).items() if 0 <= now - when < 48]
         far = lambda a, b: max(abs(a[0] - b[0]), abs(a[1] - b[1]))
         left = sorted((h for h in hens if far(h, home) <= 7 and not self.avoided(*h) and
                        not any(now - when < 12 and far(h, tuple(map(int, at.split(",")))) <= 1 for at, when in been.items())),
@@ -4260,7 +4285,8 @@ class Autopilot:
             group = [h for h in left if far(h, first) <= 2]
             left = [h for h in left if h not in group]
             if facts := self.way_facts(*first):
-                out.append((f"hunt birds with thrown rocks by day (one feeds for half a day) and gather eggs where {len(group)} patches of ground had hens on them, {facts}",
+                out.append((f"hunt birds with thrown rocks by day (one feeds for half a day) and gather eggs where {len(group)} patches of ground had hens on them, "
+                            f"last {min(now - self.trips['hens'][f'{x},{y}'] for x, y in group):.0f} hours ago, {facts}",
                             lambda group=group: self.gather_eggs(group)))
         return out
 
@@ -4417,13 +4443,22 @@ class Autopilot:
 
     def gather_eggs(self, group):
         """Walk over those map tiles, pick up every egg in sight that is not rotten, and hunt the birds themselves."""
-        been, got = self.trips.setdefault("egg_rounds", {}), 0
+        got = 0
         self.keep_save()
         self.bring_rocks()
         self.chosen = True
         try:
-            for x, y in group[:5]:
+            queue, began = list(group[:5]), self.hours(self.state())
+            for _ in range(8):
                 here = [p // 24 for p in self.state()["pos"][:2]]
+                hens, been = (self.trips.setdefault(k, {}) for k in ("hens", "egg_rounds"))  # a question on the way reads them anew
+                far = lambda at: max(abs(at[0] - here[0]), abs(at[1] - here[1]))
+                fresh = [at for k, when in hens.items() if when >= began and been.get(k, 0) < began
+                         for at in [tuple(map(int, k.split(",")))] if far(at) <= 2 and not self.avoided(*at)]
+                if not fresh + queue:
+                    break
+                x, y = min(fresh or queue, key=far)  # birds wander: go where one was seen on this very walk
+                queue = [at for at in queue if at != (x, y)]
                 been[f"{x},{y}"] = self.hours(self.state())
                 try:
                     if [x, y] != here:
@@ -4447,6 +4482,8 @@ class Autopilot:
                     self.gather([(ex, ey, [name])])
                     got += 1
                 self.hunt_birds()
+                if self.trips["hens"].get(f"{x},{y}", began) < began:
+                    del self.trips["hens"][f"{x},{y}"]  # none there any more
         except Died:
             raise
         except Stop as why:
