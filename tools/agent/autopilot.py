@@ -1691,7 +1691,7 @@ class Autopilot:
         size, goal, stuck, far, sides = 24, None, 0, False, set()
         if re.fullmatch(r"-?\d+ -?\d+", target.strip()):
             goal = [p // size + int(d) for p, d in zip(self.state()["pos"], target.split())]
-        for _ in range(60):
+        for _ in range(150):
             s = self.state()
             foes = self.hostiles(s, 20)
             if foes and not self.walked_past(foes):
@@ -1732,25 +1732,103 @@ class Autopilot:
                     raise Stop(f"cannot get to {target}: {r.get('error') or r.get('stopped') or 'no step nearer'}")
                 continue
             before = self.state()["pos"]
-            r = self.travel(target, s)
+            leg = self.past_fences(goal) if goal else None
+            r = self.travel(leg or target, s)
             now = self.state()
             if r["ok"] and stuck < 3 and (now["pos"] == before or "in the way" in " ".join(r.get("messages", []))) and \
                     not self.hostiles(now, 6):
                 self.clear_way(now)
             stuck = stuck + 1 if self.state()["pos"] == before else 0
+            if goal and stuck > 1 and "cannot reach" in " ".join(r.get("messages", [])) and self.fenced(leg or target):
+                stuck = 0
+                continue
             if stuck > 2:
                 if goal and self.round_to(goal, sides):  # a fence or wall on this side: in from the next map tile
                     stuck = 0
                     continue
-                raise Stop(f"no step nearer to {target}: {r.get('stopped') or r.get('error')}")
+                why = f"no step nearer to {target}: {r.get('stopped') or r.get('error')}"
+                if goal and self.handback("way", why, {"go": "try again, after a step by hand", "home": "give it up, home"},
+                                          self.describe(now, self.hostiles(now, 20)), "home")[0] == "go":
+                    stuck = 0
+                    continue
+                raise Stop(why)
             if not r["ok"]:
                 if "you are there" in r["error"]:
                     return
                 raise Stop(r["error"])
-            if "stopped" not in r:
+            if "stopped" not in r and leg in (None, target):
                 self.say(f"arrived: {r.get('note', target)}")
                 return
         raise Stop("too many interruptions on the way")
+
+    def fenced(self, target):
+        """Note that the next map tile toward @p target cannot be walked into from this one; False if that is known."""
+        s = self.state()
+        x, y = (p // 24 for p in s["pos"][:2])
+        way = self.do("route " + target).get("route") or []
+        if len(way) < 2:
+            return False
+        edge, now = sorted([[x, y], [x + way[1][0], y + way[1][1]]]), self.hours(s)
+        known = self.trips.setdefault("fences", {"edges": [], "areas": {}})
+        if any(e[:2] == edge and now - e[2] < 1 for e in known["edges"]):
+            return False
+        known["edges"] = [e for e in known["edges"] if e[:2] != edge and now - e[2] < 240] + [[*edge, round(now)]]
+        places = self.do("overmap 15")["places"]
+        name = next((n for n, dx, dy in places if [dx, dy] == way[1]), None)
+        if name and sum(n == name for n, _dx, _dy in places) > 3:  # the fence goes all around it
+            known["areas"][name] = round(now)
+        self.trips_file.write_text(json.dumps(self.trips))
+        self.say(f"fenced off from the map tile {way[1][0]} {way[1][1]}" + (f", {name}" if name else "") + ": looking for a way round")
+        return True
+
+    def past_fences(self, goal):
+        """The next map tile, as "DX DY", of a way to @p goal around the fences met before; None if the game's own way is fine."""
+        s, known = self.state(), self.trips.get("fences")
+        if not known or s["pos"][2]:
+            return None
+        now, here = self.hours(s), tuple(p // 24 for p in s["pos"][:2])
+        shut = {(tuple(a), tuple(b)) for a, b, when in known["edges"] if now - when < 240}
+        seen = self.do("overmap 15")
+        names = {(here[0] + dx, here[1] + dy): name for name, dx, dy in seen["places"]}
+        fenced = {at for at, name in names.items() if now - known["areas"].get(name, -999) < 240}
+        route = self.do(f"route {goal[0] - here[0]} {goal[1] - here[1]}").get("route") or []
+        route = [(here[0] + dx, here[1] + dy) for dx, dy in route]
+        if route and not any(tuple(sorted(leg)) in shut or (leg[0] in fenced) != (leg[1] in fenced)
+                             for leg in zip(route, route[1:])):
+            return None
+        rows, power, bad = seen["overmap"], {}, {}
+        for h in self.trips["hazards"]:
+            power[h[0], h[1]] = power.get((h[0], h[1]), 0) + self.left(h, now)
+        for (x, y), much in power.items():  # as far around as mark() does, which the game's own way keeps clear of too
+            near = range(-2, 3) if much >= 12 else range(-1, 2)
+            for i in near:
+                for j in near:
+                    bad[x + i, y + j] = bad.get((x + i, y + j), 0) + much
+        wild = "field|forest|swamp|road|trail|pond|river|stream|lake|bank|cemetery"
+        built = [at for at, name in names.items() if not re.search(wild, name)]
+
+        def town(at):  # streets full of houses are full of zombies, seen before or not
+            return sum(max(abs(at[0] - x), abs(at[1] - y)) < 3 for x, y in built) > 3
+        far, queue = {here: 0}, [(0, here, [])]
+        while queue:
+            cost, at, way = heapq.heappop(queue)
+            if at == tuple(goal):
+                if cost > 3 * (abs(goal[0] - here[0]) + abs(goal[1] - here[1])) + 90:
+                    return None
+                return f"{way[0][0] - here[0]} {way[0][1] - here[1]}" if way else None
+            if cost > far[at]:
+                continue
+            for i, j in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                to = at[0] + i, at[1] + j
+                x, y = to[0] - here[0] + 15, to[1] - here[1] + 15
+                if not (0 <= y < len(rows) and 0 <= x < len(rows[y])) or rows[y][x] == " " or tuple(sorted((at, to))) in shut:
+                    continue
+                more = cost + 1 + (30 if bad.get(to, 0) >= 5 else 0) + 6 * town(to) + \
+                    15 * (to in fenced and to != tuple(goal))
+                if more < far.get(to, 1e9):
+                    far[to] = more
+                    heapq.heappush(queue, (more, to, way + [to]))
+        return None
 
     def car(self, tile):
         """Walk up to a vehicle and say what it lacks to drive."""
