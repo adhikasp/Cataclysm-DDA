@@ -303,6 +303,12 @@ class Autopilot:
         if r.get("category") in ("UILIST", "DIRECTION") and not line.startswith("act"):  # a menu that was left open
             self.ask("act QUIT")
             r = self.ask(line)
+        asked = " ".join(re.findall(r"\w+", self.question(r)))  # the lines are broken anywhere
+        if owner := re.search("considered stealing from (.+?) continue", asked):  # leave it, now and later
+            owner, pos = owner[1], self.ask("state")["pos"]
+            self.trips.setdefault("owned", {})[f"{pos[0] // 24},{pos[1] // 24}"] = owner
+            self.say(f"what lies here belongs to {owner}: leaving it alone")
+            r = {**self.ask("act NEVER"), "stopped": f"it belongs to {owner}"}
         # a question or a window in the way is for the caller to answer
         if r.get("category", "DEFAULTMODE") != "DEFAULTMODE":
             self.check_alive()
@@ -3057,6 +3063,8 @@ class Autopilot:
                 r = self.do(f"take @{at[0]},{at[1]} " + ", ".join(sorted({short(n) for n in wanted})))
                 got = [m.split("pick up: ")[1] for m in r.get("messages", []) if "pick up:" in m]
                 taken += got
+                if f"{at[0] // 24},{at[1] // 24}" in self.trips.get("owned", {}):
+                    break
                 for bag in filter(BAG.search, wanted):
                     if self.do(f"wear {short(bag)}")["ok"]:
                         self.say(f"wearing the {short(bag)}")
@@ -4952,7 +4960,8 @@ class Autopilot:
                 worth *= 1.6
             if bare and re.search("pharmac|doctor|clinic|hospital|veterinar|medical", name):
                 worth *= 3
-            if not worth or f"{x},{y}" in self.trips["visited"] or f"{x},{y}" in later or [x, y] == home:
+            if not worth or f"{x},{y}" in self.trips["visited"] or f"{x},{y}" in later or [x, y] == home \
+                    or any(f"{x + i},{y + j}" in self.trips.get("owned", {}) for i in (-1, 0, 1) for j in (-1, 0, 1)):
                 continue
             dist = max(abs(x - home[0]), abs(y - home[1]))
             # the way there passes by what was met before
