@@ -570,11 +570,16 @@ void write_map( JsonOut &json, const point &radius )
                     c = ter_glyph( here.ter( p ).obj() );
                 }
             } else {
-                const ter_str_id known( u.get_memorized_tile( here.get_abs( p ) ).get_ter_id() );
+                const memorized_tile &seen = u.get_memorized_tile( here.get_abs( p ) );
+                const ter_str_id known( seen.get_ter_id() );
+                const furn_str_id stood( seen.get_dec_id() );
                 if( known.is_valid() && !known.is_null() && !known.is_empty() ) {
                     // Remembered but out of sight.
                     c = ter_glyph( known.obj() );
                     c = c == '.' || c == ',' ? '`' : c;
+                    if( c == '`' && stood.is_valid() && !stood.is_null() && stood->movecost < 0 ) {
+                        c = 'F';
+                    }
                 }
             }
             row += c;

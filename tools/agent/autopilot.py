@@ -389,7 +389,7 @@ class Autopilot:
         """How far the nearest of them still is once we have walked to that offset."""
         return min(max(abs(x - c["dx"]), abs(y - c["dy"])) - max(abs(x), abs(y)) * self.pace(c) / speed for c in foes)
 
-    BLOCKED = "#\"+ T"  # walls, windows, shut doors, never seen, trees
+    BLOCKED = "#\"+ TFV$"  # walls, windows, shut doors, never seen, trees, furniture and vehicles nobody walks over
 
     def spread(self, s, starts, wall=None):
         """Steps from the nearest of @p starts to every tile on the map around us that can be walked to."""
@@ -444,6 +444,9 @@ class Autopilot:
     def to_den(self):
         """Go to the den if it is near, or else home, and shut the doors."""
         s = self.state()
+        if self.in_den(s) and self.stalked(s):  # the round of the other doors would lead to what waits out there
+            self.secure(2)
+            return
         den = json.loads(self.den_file.read_text()) if self.den_file.exists() else self.base_tile()
         if den and den[2] == s["pos"][2] and 0 < max(abs(den[0] - s["pos"][0]), abs(den[1] - s["pos"][1])) <= 60:
             self.steps_to(s, den, 200)
@@ -451,6 +454,8 @@ class Autopilot:
         self.secure(3 if self.den_file.exists() else 12)
         if den and self.do("state")["pos"] != den:
             self.steps_to(self.state(), den, 20)
+            if self.in_den(self.state()):  # its own door, behind him
+                self.secure(3)
 
     def door(self, at):
         """Remember that tile as a door of the house to the outside, to be found shut whenever he is in."""
@@ -468,12 +473,52 @@ class Autopilot:
             rx, ry = s["map_radius"]
             if max(abs(x - px), abs(y - py)) > min(rx, ry) or self.hostiles(s, 10):
                 continue
-            if s["map"][y - py + ry][x - px + rx] == "+":
+            if s["map"][y - py + ry][x - px + rx] in "+F":  # shut, or something heavy stands in it
                 continue
             why = self.shut(x, y, "open")
             if why == "still open" and self.clear_tile(x, y, (px, py)):
                 why = self.shut(x, y, "open")
+            s = self.state()  # an empty frame has nothing open in it, and lets everything in
+            px, py = s["pos"][:2]
+            if not why and abs(x - px) <= rx and abs(y - py) <= ry and s["map"][y - py + ry][x - px + rx] not in "+F":
+                why = "no door left in the frame" + self.block(x, y)
             self.say(f"door to the outside @{x},{y}: {why or 'shut'}")
+        if far := self.breach():
+            if far != self.trips.get("breach"):
+                self.say(f"the house stands open: one can walk from here to @{far[0]},{far[1]} without a door")
+            self.trips["breach"] = far
+        else:
+            self.trips.pop("breach", None)
+
+    def breach(self):
+        """Where one gets outside from the base through a hole in the walls, all doors being shut; or None."""
+        s, home = self.state(), self.base_tile()
+        px, py = s["pos"][:2]
+        rx, ry = s["map_radius"]
+        if not home or home[2] != s["pos"][2] or max(abs(home[0] - px), abs(home[1] - py)) > 6:
+            return None
+        for x, y in self.spread(s, [(0, 0)]):
+            if max(abs(x), abs(y)) >= min(18, rx, ry) and s["map"][y + ry][x + rx] != " ":
+                return [px + x, py + y]
+        return None
+
+    HEAVY = r"speaker cabinet|filing cabinet|glass front cabinet|refrigerator|dresser|wardrobe|bookcase|locker|washing machine|clothes dryer|display rack"
+
+    def block(self, x, y):
+        """Drag the nearest thing that nobody climbs over into that gap; answers how it went."""
+        s = self.state()
+        px, py = s["pos"][:2]
+        some = [f for f in self.do("look 12")["features"] if re.search(self.HEAVY, f["name"], re.I)
+                and [px + f["dx"], py + f["dy"]] not in self.trips.get("doors", [])]  # that one fills a gap already
+        if some:  # nothing is dragged onto a heap
+            self.clear_tile(x, y, (px, py))
+        for f in sorted(some, key=lambda f: ("cabinet" not in f["name"], abs(px + f["dx"] - x) + abs(py + f["dy"] - y)))[:4]:
+            try:
+                self.push(f"@{px + f['dx']},{py + f['dy']}", f"@{x},{y}")
+                return f", blocked with the {f['name']}"
+            except Stop as e:
+                self.say(f"could not block it with the {f['name']}: {str(e)[:160]}")
+        return " and nothing to block it with"
 
     def clear_tile(self, x, y, toward):
         """Drag everything on that tile three steps inward: a door does not shut on a heap."""
@@ -534,7 +579,15 @@ class Autopilot:
         """The nearest door with room behind it, as (steps, door, the tile behind), or None."""
         rx, ry = s["map_radius"]
         steps, best = self.spread(s, [(0, 0)]), None
-        for f in self.ask("look 9 door").get("features", []):
+        px, py = s["pos"][:2]
+        doors = self.ask("look 9 door").get("features", [])
+        if (den := self.den_tile()) and den[2] == s["pos"][2]:  # a room of its own, without windows
+            at = den[0] - px, den[1] - py
+            frame = [f for f in doors if max(abs(f["dx"] - at[0]), abs(f["dy"] - at[1])) <= 2]
+            if 0 < steps.get(at, 99) <= 12 and len(frame) == 1 and \
+                    all(max(abs(c["dx"] - at[0]), abs(c["dy"] - at[1])) > 1 for c in s["creatures"]):
+                return steps[at], (px + frame[0]["dx"], py + frame[0]["dy"], frame[0]["name"]), tuple(den[:2])
+        for f in doors:
             x, y = f["dx"], f["dy"]
             if not re.search("door", f["name"], re.I) or re.search("lock|garage|glass|broken|frame", f["name"], re.I):
                 continue
@@ -543,7 +596,6 @@ class Autopilot:
                 n = steps.get(front, 99)
                 if n <= 7 and (not best or n + 2 < best[0]) and max(map(abs, behind)) <= min(rx, ry) and \
                         s["map"][behind[1] + ry][behind[0] + rx] in ".`',!$ ":
-                    px, py = s["pos"][:2]
                     best = n + 2, (px + x, py + y, f["name"]), (px + behind[0], py + behind[1])
         return best
 
@@ -1028,6 +1080,9 @@ class Autopilot:
                         self.say(f"treated {part}: {best}")
                     continue
                 self.ask("act QUIT")
+                if not bleeds and self.in_den(s) and self.stalked(s):  # what is missing stands outside of the door
+                    failed.add(part)
+                    continue
                 unclean = re.search(r"Clean .*?(?:\(x(\d+)\))?  ?\(disabled\)", str(r.get("menu", {}).get("entries")))
                 hour = self.hours(s)
                 if unclean and not bleeds and (part, "soap") not in failed and not 0 <= hour - self.soapless < 6 and \
@@ -1217,7 +1272,7 @@ class Autopilot:
                 self.do("act pause 30")
                 continue
             self.needs()
-            if not shut:
+            if not shut or self.den_tile() and not self.in_den(self.state()):  # food and drink stand outside of it
                 shut = True
                 self.to_den()
             self.ask("act wait")
@@ -1423,6 +1478,13 @@ class Autopilot:
             for _ in range(20):
                 if not self.activity(f"take @{tile[0]},{tile[1]} all"):
                     break
+            at = self.state()["pos"]
+            if any((at[0] + i["dx"], at[1] + i["dy"]) == tile for i in self.do("look 2")["items"]):  # no room in the bags
+                way = {f for f, _us in path}
+                aside = min((t for t in reach - way - litter), default=None,
+                            key=lambda t: abs(t[0] - tile[0]) + abs(t[1] - tile[1]))
+                if aside:
+                    self.clear_tile(*tile, aside)
         for (f, us), after in zip(path, path[1:] + [None]):
             if after and after[0] != f:
                 if not holding:
@@ -2682,8 +2744,11 @@ class Autopilot:
         failed, full = set(), set()
         self.visited = set()
         self.treat()
-        now = self.hours(self.state())
-        self.at_base()
+        s = self.state()
+        now = self.hours(s)
+        if not self.in_den(s) or not self.stalked(s) and \
+                re.search("thirst|dehydr|parched|hungry|famish|starv", s["thirst"] + s["hunger"], re.I):
+            self.at_base()
         home, pos = self.base_tile(), self.state()["pos"]
         near = home and home[2] == pos[2] and max(abs(home[0] - pos[0]), abs(home[1] - pos[1])) <= 1
         if near and not 0 <= now - self.trips.get("vitamins", -99) < 20:  # out of tins alone comes scurvy
@@ -2707,6 +2772,9 @@ class Autopilot:
                 break
             why, options = wants[0]
             if options is not self.PILLS:
+                if self.in_den(s) and (had := self.consume(options is DRINK)):  # kept in here for a siege
+                    self.say("had " + had)
+                    continue
                 if self.in_den(s) and self.stalked(s) and not re.search("famish|starv|dehydr|parched", why, re.I):
                     if "stalked" not in self.lacking:
                         self.lacking.add("stalked")
