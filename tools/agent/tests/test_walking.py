@@ -35,3 +35,21 @@ class Gait(unittest.TestCase):
         self.g.s["move_mode"] = "run"
         self.p.game.do("goto @110,100")
         self.assertEqual(("walk", 0), (self.g.s["move_mode"], getattr(self.g, "ran", 0)))
+
+
+class Detour(unittest.TestCase):
+    def test_a_detour_is_kept_to_until_it_is_shut(self):
+        g = Game()
+        p = pilot(g)
+        p.walking.sky.hours = lambda _s: 9
+        x, y = (n // 24 for n in g.s["pos"][:2])
+        p.notes.trips["fences"] = {"edges": [], "areas": {}}
+        kept = p.walking.detour = [(x - 1, y), (x, y), (x, y + 1), (x + 3, y)]
+        self.assertEqual("0 1", p.walking.past_fences((x + 3, y)))
+        self.assertEqual("0 1", p.walking.past_fences([x + 3, y]))
+        p.notes.trips["fences"]["edges"] = [[[x, y], [x, y + 1], 9]]
+        try:
+            p.walking.past_fences((x + 3, y))
+        except (KeyError, TypeError, AttributeError):
+            pass  # the small game has no map to look for another way on
+        self.assertNotEqual(kept, p.walking.detour)

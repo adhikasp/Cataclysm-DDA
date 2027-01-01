@@ -21,6 +21,7 @@ class Walking(Part):
         self.climbs = None  # whether he steps over wire, once that was asked
         self.hurried = False  # whether he runs for now, see hurry()
         self.refused = ""  # why the last walk was not possible
+        self.detour = []  # the map tiles of the way around fences he is on, from where it was chosen to its goal
         self.dragged = None  # (names, where they belong) of what follows him along the floor
 
     def clear_tile(self, x, y, toward):
@@ -199,7 +200,7 @@ class Walking(Part):
         known["edges"] = [e for e in known["edges"] if e[:2] != edge and now - e[2] < 240] + [[*edge, round(now)]]
         places = self.game.do("overmap 15")["places"]
         name = next((n for n, dx, dy in places if [dx, dy] == way[1]), None)
-        if name and sum(n == name for n, _dx, _dy in places) > 3:  # the fence goes all around it
+        if name and name != "house" and sum(n == name for n, _dx, _dy in places) > 3:  # the fence goes all around it
             known["areas"][name] = round(now)
         self.notes.trips_file.write_text(json.dumps(self.notes.trips))
         self.game.say(f"fenced off from the map tile {way[1][0]} {way[1][1]}" + (f", {name}" if name else "") + ": looking for a way round")
@@ -212,9 +213,15 @@ class Walking(Part):
             return None
         now, here = self.sky.hours(s), tuple(p // 24 for p in s["pos"][:2])
         shut = {(tuple(a), tuple(b)) for a, b, when in known["edges"] if now - when < 240}
+        kept, goal = self.detour, tuple(goal)
+        if kept[-1:] == [goal] and here in kept[:-1]:  # keep to it: asked anew on each map tile, the two ways can point at each other
+            to = kept[kept.index(here) + 1]
+            if tuple(sorted((here, to))) not in shut:
+                return f"{to[0] - here[0]} {to[1] - here[1]}"
+        self.detour = []
         seen = self.game.do("overmap 15")
         names = {(here[0] + dx, here[1] + dy): name for name, dx, dy in seen["places"]}
-        fenced = {at for at, name in names.items() if now - known["areas"].get(name, -999) < 240}
+        fenced = {at for at, name in names.items() if name != "house" and now - known["areas"].get(name, -999) < 240}
         route = self.game.do(f"route {goal[0] - here[0]} {goal[1] - here[1]}").get("route") or []
         route = [(here[0] + dx, here[1] + dy) for dx, dy in route]
         if route and not any(tuple(sorted(leg)) in shut or (leg[0] in fenced) != (leg[1] in fenced)
@@ -239,6 +246,7 @@ class Walking(Part):
             if at == tuple(goal):
                 if cost > 3 * (abs(goal[0] - here[0]) + abs(goal[1] - here[1])) + 90:
                     return None
+                self.detour = [here, *way]
                 return f"{way[0][0] - here[0]} {way[0][1] - here[1]}" if way else None
             if cost > far[at]:
                 continue
