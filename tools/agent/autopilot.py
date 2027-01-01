@@ -485,9 +485,14 @@ class Autopilot:
     def to_den(self):
         """Go to the den if it is near, or else home, and shut the doors."""
         s = self.state()
-        if self.in_den(s) and self.stalked(s):  # the round of the other doors would lead to what waits out there
-            self.secure(2)
-            return
+        if self.stalked(s):  # the round of the other doors would lead to what waits out there
+            den = self.den_tile()
+            if not self.in_den(s) and den and den[2] == s["pos"][2] and max(abs(den[i] - s["pos"][i]) for i in (0, 1)) <= 30:
+                self.steps_to(s, den, 60)
+                s = self.state()
+            if self.in_den(s):
+                self.secure(2)
+                return
         den = json.loads(self.den_file.read_text()) if self.den_file.exists() else self.base_tile()
         if den and den[2] == s["pos"][2] and 0 < max(abs(den[0] - s["pos"][0]), abs(den[1] - s["pos"][1])) <= 60:
             self.steps_to(s, den, 200)
@@ -656,14 +661,16 @@ class Autopilot:
         return None
 
     def go_in(self, door, behind):
-        """Through that door, and shut it at once. Not tried again soon: what came in with us has to be fought."""
-        self.sheltered = self.hours(self.state())
+        """Through that door, and shut it at once. Not tried again soon if it fails: what came in with us has to be fought."""
+        before, self.sheltered = self.sheltered, self.hours(self.state())
         if not self.steps_to(self.state(), behind, 12):
             return False
         s = self.state()
         if s["pos"][:2] == list(behind) and not any((s["pos"][0] + c["dx"], s["pos"][1] + c["dy"]) == door[:2]
                                                     for c in self.hostiles(s, 2)):
-            return not self.shut(*door)
+            if not self.shut(*door):
+                self.sheltered = before
+                return True
         return False
 
     def pressed(self, foes):
@@ -754,7 +761,7 @@ class Autopilot:
             return
         for text in self.ask("gear").get("worn", []):
             m = re.match(r"\W*(.*?)(?: \(pair\))?(?: \([^)]*\))*(?: > .*)?: encumbrance (\d+), ([\d.]+) kg", text)
-            if not m or float(m[3]) < 3.5 or m[1] in weighed or re.search(self.BULKY + "|belt|holster", m[1]):
+            if not m or float(m[3]) < 3.5 or m[1] in weighed or re.search(self.BULKY + "|belt|holster|coat|jacket", m[1]):
                 continue
             weighed[m[1]] = self.judge(
                 "gear", f"{self.describe(s, [])} Speed {s.get('speed')} (100 is healthy). Worn: {text}. Steel plates and "
@@ -1062,6 +1069,7 @@ class Autopilot:
                "leave": "no fight: get away from them, or put a door or distance between",
                "pass_by": "take no notice of them and go on with the errand, keeping an eye on them"}
     LEAVING = {"walk_away", "run_away", "go_home", "indoors", "shut_door"}
+    cornered = False
     facing = None  # the encounter that was last decided: who, how strong, and what to do about it
 
     def encounter(self, s, foes, options, odds):
@@ -1078,6 +1086,8 @@ class Autopilot:
             m["at"] = now
             return m["stance"], False
         if len(ways) < 2:
+            if m and m["stance"] == "leave" and ways == ["fight"] and 0 <= now - m["at"] < .25:
+                self.cornered = True  # to leave was decided, and no way is left to do it
             return (ways or [None])[0], False
         rule = "leave" if odds > 1 and "leave" in ways else "pass_by" if "pass_by" in ways and foes[0]["dist"] > 8 else \
             "fight" if "fight" in ways else ways[0]
@@ -1104,6 +1114,9 @@ class Autopilot:
         hp, d = self.worst_hp(s), self.decider
         if hp <= asked_hp - 1 and since > 1:
             return f"it goes badly: head or torso went from {asked_hp} to {hp} bars, odds {odds:.1f}"
+        if self.cornered and since > 2:
+            self.cornered = False
+            return f"to leave was decided, but no way to do that is open: it has come to a fight, odds {odds:.1f}"
         limb = self.worst_limb(s)
         if near and since > 1 and limb <= 1.5 and limb < self.asked_limb:
             self.asked_limb = limb
@@ -1245,12 +1258,16 @@ class Autopilot:
             return
         self.treating = True
         failed = set()
+        cleaned = False
         try:
-            self.disinfect()
-            for _ in range(15):
+            for _ in range(20):
                 s = self.state()
                 todo = sorted((w for w in s["wounds"] if w["can_treat"] and w["part"] not in failed),
-                              key=lambda w: not w.get("bleeding"))
+                              key=lambda w: (not w.get("bleeding"), w["part"] not in ("torso", "head")))
+                if not cleaned and not (todo and todo[0].get("bleeding")):  # blood first, a bite can wait for that
+                    cleaned = True
+                    self.disinfect()
+                    continue
                 if todo and not todo[0].get("bleeding") and self.glasses(True) < 8 and s["thirst"].strip():
                     self.say("the clean water left is for drinking, not for scratches")  # a wound takes one to three glasses
                     return
@@ -3333,9 +3350,13 @@ class Autopilot:
 
     def draw(self):
         done, odd, drained = {}, False, False
+        stood = self.state()["pos"]
         for _ in range(60):
             if self.hostiles(self.state(), 8):
                 self.fight(10)
+                if self.state()["pos"] != stood:  # that is not a dry source
+                    self.say("driven off from the water")
+                    break
             r = self.ask("act examine")
             if "Examine terrain" in str(r.get("windows")):  # which tile: his own
                 r = self.ask("act pause")
@@ -3367,7 +3388,7 @@ class Autopilot:
             name = re.sub(r"(?<=[a-z])s$", "", into[1])
             done[name] = done.get(name, 0) + 1
         if done:
-            at = self.state()["pos"]
+            at = stood
             spots = self.trips.setdefault("water", [])
             if drained:  # a toilet or a tub: nothing flows in again
                 spots[:] = [s for s in spots if s != at]
@@ -3535,6 +3556,9 @@ class Autopilot:
     def meet_needs(self):
         failed, full = set(), set()
         self.visited = set()
+        s = self.state()
+        if self.stalked(s) and not self.in_den(s) and not self.away(s):  # food and bandages can wait for a shut door
+            self.to_den()
         self.treat()
         s = self.state()
         now = self.hours(s)
