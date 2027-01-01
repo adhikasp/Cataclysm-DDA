@@ -254,6 +254,7 @@ class Autopilot:
         self.state_dir = state_dir
         self.trips_file = state_dir / "trips.json"
         self.live_file = state_dir / "live.log"
+        self.again, self.pick_orders = 1, None
         self.breaker = False  # whether someone is there to be asked, see handback()
         self.dousing, self.fire_asked = False, -99
         self.question_file, self.answer_file = state_dir / "breaker.json", state_dir / "breaker-answer.json"
@@ -349,7 +350,7 @@ class Autopilot:
                 not (grave and choice != rule):
             return choice
         said = f"the model leans to {d.said}, {d.sure:.0%} sure" if d.said else "the model gave no answer"
-        picked, _n = self.handback(kind, f"{ask} ({said})", options, text, rule)
+        picked, self.again = self.handback(kind, f"{ask} ({said})", options, text, rule)
         return picked
 
     def keep_notes(self):
@@ -3477,6 +3478,7 @@ class Autopilot:
     def forage(self, where="", hours=3):
         """Pick what grows wild round here, or @p where in map tiles from here; cattails and lotus feed best."""
         start = self.state()
+        self.pick_orders = None
         if where:
             dx, dy = (int(n) for n in where.split())
             self.go(f"{dx} {dy}")
@@ -3531,16 +3533,26 @@ class Autopilot:
     def picks_on(self, picked, fights, on):
         """Whether to go on looking for wild food at that map tile or to take home what he has: for the decider."""
         s = self.state()
-        return self.judge(
+        dark, way = self.dark(s, -2), self.way_facts(*on)
+        # "on x3" holds for three woods, as long as nothing but the wood is another one
+        as_before = [fights, self.worst_hp(s), bool(dark), bool(way) and "nothing dangerous is known" in way]
+        if self.pick_orders and self.pick_orders[1] == as_before and self.pick_orders[0] > 0:
+            self.pick_orders[0] -= 1
+            return True
+        self.again = 1
+        back = max(abs(p // 24 - b // 24) for p, b in zip(s["pos"][:2], self.base_tile() or s["pos"]))
+        go_on = self.judge(
             "pick_on", f"Out for wild food, {picked} plants picked so far, {fights} fights on this trip. {s['time']}. "
             f"Head or torso at {self.worst_hp(s)} of 5, breath {self.bars(s['stamina'])} of 5, {s.get('pain') or 'no pain'}. "
             f"At home {self.trips.get('portions', 0)} portions of food, three to four are eaten a day; body weight: "
-            f"{s.get('weight_feeling') or 'normal'}. {'It gets dark' if self.dark(s, -2) else 'Hours of daylight are left'}; crossing one more wood takes "
-            f"some five minutes, coming out here again half an hour. "
-            f"The next wood: {self.way_facts(*on) or 'no way there is known'}.",
+            f"{s.get('weight_feeling') or 'normal'}. {'It gets dark' if dark else 'Hours of daylight are left'}; crossing one more wood takes "
+            f"a minute, picking a plant a few; home is {back} map tiles or some {back * .6 + 1:.0f} minutes away. "
+            f"The next wood: {way or 'no way there is known'}.",
             "Go on looking for wild food in the next wood, or go home with what there is? One wood in two or three has something; "
             "every further wood is further from help.",
             {"on": "walk on to the next wood", "home": "go home now"}, "home" if fights or not picked else "on") == "on"
+        self.pick_orders = [self.again - 1, as_before] if go_on else None
+        return go_on
 
     def next_wood(self, walked, most=12):
         """The forest tile next to here that he has not been on, for walking on through a wood; None at its end."""
@@ -4170,14 +4182,16 @@ class Autopilot:
                 if tried:
                     break
                 raise Stop("no water known, look at toilets, tubs and streams with `search`")
-            facts = {(x, y): f"{min(10, much):.0f} L or more at map tile {x // 24 - home[0]:+d},{y // 24 - home[1]:+d}, {way}" for (_s, x, y) in left[:6]
+            facts = {(x, y): (f"{min(10, much):.0f} L or more in this very house, a minute's work without going outside" if (x // 24, y // 24) == home else
+                              f"{min(10, much):.0f} L or more at map tile {x // 24 - home[0]:+d},{y // 24 - home[1]:+d}, {way}") for (_s, x, y) in left[:6]
                      for much, a, b, _z in spots if (a, b) == (x, y) and (way := self.way_facts(x // 24, y // 24))}
             names = {f"water_{i + 1}": at for i, at in enumerate(facts)}
             state = self.state()
             wait = (f"go home, and wait with it: {stock:.1f} L are left there and about 2 L are drunk a day" if tried else
                     f"wait with it, {stock:.1f} L of clean water are left, {self.glasses(False) / 4:.1f} L of raw water "
                     "wait to be boiled, and about 2 L are drunk a day")
-            first = self.judge("water", self.house(state), "Where should the survivor fetch water now?" +
+            near = next((k for k, (x, y) in names.items() if (x // 24, y // 24) == home), None)  # no trip, nothing to weigh up
+            first = near or self.judge("water", self.house(state), "Where should the survivor fetch water now?" +
                                (" The last place gave none, and the survivor is still out there." if tried else ""),
                                {k: "fetch water there: " + facts[at] for k, at in names.items()} | {"wait": wait},
                                "water_1" if self.desperate or stock < 1 and not tried else "wait", up=True) if names else "wait"
