@@ -16,7 +16,6 @@ class Walking(Part):
     LINKS = "chain link fence"
 
     def start(self):
-        self.passed = ()  # (name, metres) of those it was decided to walk on past
         self.climbs = None  # whether he steps over wire, once that was asked
         self.refused = ""  # why the last walk was not possible
 
@@ -78,18 +77,16 @@ class Walking(Part):
         home = self.notes.base_tile()
         return bool(home) and max(abs(home[0] - s["pos"][0]), abs(home[1] - s["pos"][1])) > 20
 
-    def walked_past(self, foes):
-        """Are these only the ones it was just decided to take no notice of, none of them much nearer since?"""
-        left = list(self.passed)
-        for c in foes:
-            known = [k for k in left if k[0] == c["name"] and c["dist"] > max(6, k[1] * 2 / 3)]
-            if not known:
-                return False
-            left.remove(min(known, key=lambda k: abs(k[1] - c["dist"])))
-        return True
-
     @skill("go PLACE...")
     def go(self, target):
+        """See `way`; whoever decides about enemies on the way has to know that he is on one."""
+        before, self.combat.aim = self.combat.aim, f"to {target}"
+        try:
+            self.way(target)
+        finally:
+            self.combat.aim = before
+
+    def way(self, target):
         """Travel to a place on the overmap by NAME, by DX DY in map tiles, or to a tile @X,Y, dealing with what comes up."""
         # "DX DY" counts from where the walk begins, so an interrupted one does not start over from there
         if target.strip() == "home":  # and not some place on the map with "home" in its name
@@ -102,18 +99,16 @@ class Walking(Part):
         for _ in range(150):
             s = self.game.state()
             foes = self.foes.hostiles(s, 20)
-            if foes and not self.walked_past(foes):
+            if foes and not self.guard.known(foes):
                 if min(c["dist"] for c in foes) > 6:  # there is still time to leave
                     self.combat.turn_back_from(s, self.foes.hostiles(s))
                 x, y = goal or (0, 0)
                 self.combat.delayed(s, f"to the map tile {x - s['pos'][0] // size} {y - s['pos'][1] // size} from here" if goal else
                              f"to {target}", goal and tuple(goal))
-                self.passed = ()
                 how = self.combat.fight()
                 self.body.soothe()
                 s = self.game.state()
-                if how == "alone":
-                    self.passed = [(c["name"], c["dist"]) for c in self.foes.hostiles(s)]
+                self.guard.leave_alone(self.foes.hostiles(s) if how == "alone" else ())
                 if bad := self.body.unfit(s) or self.body.sore_abroad(s):
                     raise Stop(f"turning back, {bad}: {self.foes.describe(s, [])}")
                 self.body.rest(20, 4, False)  # the noise brings more of them, and they should find us with breath

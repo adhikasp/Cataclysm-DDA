@@ -116,8 +116,6 @@ class Crafts(Part):
             r = self.game.ask(f"act {self.combat.STEPS[x - px, y - py]}")
             if r.get("category") == "YESNO":  # "Keep smashing until destroyed?"
                 self.days.activity("act YES")
-            if self.foes.hostiles(self.game.state(), 8):
-                self.combat.fight(8)
         left = [n for i in self.game.do("look 2")["items"] if (px + i["dx"], py + i["dy"]) == (x, y) for n in i["names"]
                 if re.search("plank|nail|wood|metal|wire|pipe|glass|sheet", n)]  # what it broke into
         self.game.say(f"{'still standing:' if standing()[1] == what else 'smashed'} {what}, there: {', '.join(left)}")

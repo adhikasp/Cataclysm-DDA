@@ -16,8 +16,6 @@ class Learning(Part):
         """Read a book until there is nothing left to learn from it, or the light or the day is gone."""
         for _ in range(12):
             first = len(self.game.messages)
-            if self.foes.hostiles(self.game.state(), 8):
-                self.combat.fight(8)
             done = self.days.activity(f"read {book}", other="no")
             news = [m for m in self.game.messages[first:] if re.search("learn|skill|can't|cannot|dark|too |no longer|finish|needed to", m, re.I)]
             self.game.say(f"{self.game.state()['time']}: {' '.join(news[-3:]) or 'read on'}")

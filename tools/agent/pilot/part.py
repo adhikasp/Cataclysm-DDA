@@ -16,6 +16,7 @@ if TYPE_CHECKING:
     from .gear import Gear
     from .guns import Guns
     from .house import House
+    from .guard import Guard
     from .hunting import Hunting
     from .kitchen import Kitchen
     from .learning import Learning
@@ -42,6 +43,11 @@ class Halt(BaseException):
     """Whoever was asked wants it all to end here: no skill may take it for one of its own troubles and go on."""
 
 
+class Interrupted(BaseException):
+    """What he was at cannot go on after a danger on the way. No skill catches it: it goes up to the machine, which then
+    decides from the top, or ends a skill that was started by hand."""
+
+
 class Part:
     """One subject of the survivor's life. Its own state is set in `start`, and all other parts are attributes of it."""
 
@@ -57,6 +63,7 @@ class Part:
     gear: Gear
     guns: Guns
     house: House
+    guard: Guard
     hunting: Hunting
     kitchen: Kitchen
     learning: Learning
@@ -72,3 +79,6 @@ class Part:
 
     def start(self):
         """The state this part begins with, once all the others are there."""
+
+    def unwound(self):
+        """The work was cut short from outside: forget what was half done."""

@@ -344,9 +344,6 @@ class Gear(Part):
             yield
         finally:
             for name in off:
-                if self.foes.hostiles(self.game.state(), 8):  # hands first, sleeves later
-                    self.arm()
-                    self.combat.fight(8)
                 self.game.do(f"goto {at}") if at else self.notes.at_base()
                 if not self.days.activity(f"wear {name}"):
                     self.game.close()

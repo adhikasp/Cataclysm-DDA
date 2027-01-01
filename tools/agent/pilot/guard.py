@@ -1,0 +1,111 @@
+"""Watches over everything the survivor does: whatever he is at, an enemy that comes near is dealt with first.
+
+`Game.do` shows every look around to `settle` before the caller gets to see it, so no other part has to think of being
+attacked: it gets its answer when the danger is over and he stands where he stood before. Is he not fit to go on by then,
+or too far from there, `Interrupted` ends the work, and the machine decides from the top what comes first now.
+"""
+from contextlib import contextmanager
+from functools import wraps
+
+from .part import Interrupted, Part
+
+
+def unguarded(method):
+    """For work that looks after the enemies itself, such as a fight or an ambush in a doorway."""
+    @wraps(method)
+    def call(self, *args, **more):
+        with self.guard.off_duty():
+            return method(self, *args, **more)
+    return call
+
+
+class Guard(Part):
+    """Watches over everything the survivor does, and deals with what comes near."""
+
+    NEAR = 8  # tiles: nearer than this, whatever he does has to wait
+    BACK = 12  # tiles: driven off farther than this, the work is not taken up again by itself
+
+    def start(self):
+        self.off = 0  # how many of those at work look after the enemies themselves
+        self.passed = ()  # (name, metres) of those it was decided to take no notice of
+        self.hits = 0  # blows in a row out of nowhere
+        self.rounds = 0  # fights in a row that did not rid him of them
+
+    @contextmanager
+    def off_duty(self):
+        self.off += 1
+        try:
+            yield
+        finally:
+            self.off -= 1
+
+    def leave_alone(self, foes):
+        """Take no notice of these until they come much nearer."""
+        self.passed = tuple((c["name"], c["dist"]) for c in foes)
+
+    def known(self, foes):
+        """Are these only the ones it was just decided to take no notice of, none of them much nearer since?"""
+        left = list(self.passed)
+        for c in foes:
+            same = [k for k in left if k[0] == c["name"] and c["dist"] > min(k[1] - 1, max(6, k[1] * 2 / 3))]
+            if not same:
+                return False
+            left.remove(min(same, key=lambda k: abs(k[1] - c["dist"])))
+        return True
+
+    def threats(self, s):
+        """Those near enough to drop everything for."""
+        near = self.foes.hostiles(s, self.NEAR)
+        return [] if self.known(near) else near
+
+    def settle(self, line, r):
+        """Deal with the enemies in this reply to @p line, if any. @return the reply as it is after that."""
+        if self.off or self.game.talking or "creatures" not in r or r.get("category", "DEFAULTMODE") != "DEFAULTMODE":
+            return r
+        hurt = "you were hurt" in str(r.get("stopped"))
+        if not self.threats(r):
+            self.hits, self.rounds = self.hits + 1 if hurt else 0, 0
+            if self.hits == 2 and not self.gear.torch and self.sky.dark(r):  # something bites that he cannot see
+                self.game.say("hit by something out of the dark: light on")
+                self.gear.flashlight(True)
+                return self.settle(line, self.game.do("state"))
+            return r
+        self.hits, self.rounds = 0, self.rounds + 1
+        if self.rounds > 5:
+            self.rounds = 0
+            raise Interrupted("they keep coming")
+        stood = r["pos"]
+        with self.off_duty():
+            before = self.body.unfit(r)
+            self.drive_off()
+            s = self.game.state()
+            worse = self.body.unfit(s)
+            if worse and not before:
+                raise Interrupted(f"{worse} after a fight")
+            if self.house.sheltering:
+                raise Interrupted("sheltering")
+            if line.startswith("travel"):  # the walk itself goes on from wherever he is
+                return {**s, "stopped": "a fight"}
+            self.step_back(stood)
+        return self.game.do(line) if line.startswith("goto") else {**self.game.do("state"), "stopped": "a fight"}
+
+    def drive_off(self):
+        """Fight them, or whatever else is decided; at home the dead are seen to as well, or they get up again in the house."""
+        how = self.combat.fight(self.NEAR)
+        s = self.game.state()
+        near = self.foes.hostiles(s, self.NEAR)
+        self.leave_alone(self.foes.hostiles(s) if how == "alone" else ())
+        if how != "alone" and not near and not self.walking.away(s) and self.body.bars(s["stamina"]) >= 2.5:
+            self.combat.pulp(self.NEAR)
+
+    def step_back(self, stood):
+        """To where the work was: every part counts on standing where it left off."""
+        here = self.game.state()["pos"]
+        if here == stood:
+            return
+        far = max(abs(a - b) for a, b in zip(here[:2], stood[:2]))
+        if here[2] == stood[2] and far <= self.BACK:
+            self.game.do(f"goto @{stood[0]},{stood[1]}")
+            if self.game.state()["pos"] == stood:
+                return
+        raise Interrupted(f"driven off, {far} tiles away" if here[2] == stood[2] else "driven off to another floor")

@@ -2,6 +2,7 @@
 import json
 import re
 
+from .guard import unguarded
 from .part import Died, Part, Stop
 from .skills import skill
 from .tables import GUN, danger_of
@@ -37,6 +38,7 @@ class Combat(Part):
         self.turns_fought = 0
 
     @skill("fight [TILES]")
+    @unguarded
     def fight(self, within=20):
         """Whoever fights indoors in the dark hits little: there the light is on for as long as it lasts."""
         dark = not self.gear.torch
@@ -540,6 +542,7 @@ class Combat(Part):
             if picked == "home":
                 raise Stop("given up, too much in the way")
 
+    @unguarded
     def hunt(self, target, times=3):
         """Thin out what roams near the house: go and be seen, then meet them one by one in the doorway.
         @p target counts in steps from the store. True if nobody is left there."""
@@ -570,6 +573,7 @@ class Combat(Part):
             self.doorway()
         return False
 
+    @unguarded
     def doorway(self):
         """Call them, go back to the doorway and fight what follows there."""
         x, y, _z = self.game.state()["pos"]
@@ -606,6 +610,7 @@ class Combat(Part):
         self.game.say(f"killed {self.killed - before}; after it: {self.foes.describe(s, self.foes.hostiles(s))}")
 
     @skill("siege")
+    @unguarded
     def siege(self):
         """By day: call them to the open door of the house, and fight them one at a time from inside it."""
         if not self.notes.post_file.exists():
@@ -678,11 +683,13 @@ class Combat(Part):
         self.game.say("nothing left to hunt or to visit")
         return False
 
+    @unguarded
     def yell(self):
         self.game.ask("act chat")
         self.game.messages += self.game.ask("pick 0").get("messages", [])
 
     @skill("pulp [TILES]")
+    @unguarded
     def pulp(self, radius=12):
         """Smash the corpses around, or they get up again."""
         failed = {}

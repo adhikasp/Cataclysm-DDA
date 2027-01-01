@@ -120,13 +120,8 @@ class Water(Part):
 
     def draw(self):
         done, odd, drained = {}, False, False
-        stood = self.game.state()["pos"]
         for _ in range(60):
-            if self.foes.hostiles(self.game.state(), 8):
-                self.combat.fight(10)
-                if self.game.state()["pos"] != stood:  # that is not a dry source
-                    self.game.say("driven off from the water")
-                    break
+            self.game.state()  # so that what comes near is seen to between two bottles
             r = self.game.ask("act examine")
             if "Examine terrain" in str(r.get("windows")):  # which tile: his own
                 r = self.game.ask("act pause")
@@ -161,7 +156,7 @@ class Water(Part):
             done[name] = done.get(name, 0) + 1
         if done:
             self.notes.trips.pop("dry_house", None)
-            at = stood
+            at = self.game.state()["pos"]
             spots = self.notes.trips.setdefault("water", [])
             if drained:  # a toilet or a tub: nothing flows in again
                 spots[:] = [s for s in spots if s != at]

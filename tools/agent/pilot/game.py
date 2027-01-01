@@ -82,14 +82,14 @@ class Game(Part):
             self.people.converse()
             r = {**self.ask("state"), "stopped": "somebody came to talk"}
         # a question or a window in the way is for the caller to answer
-        if r.get("category", "DEFAULTMODE") != "DEFAULTMODE":
-            self.check_alive()
-            if self.mind.breaker:
-                self.mind.handback("question", f"the game asks something after `{line}`: {self.question(r) or r['category']}",
-                              {"go": "it is answered by hand, carry on"})
-                return {**self.ask("state"), "stopped": "sorted out by hand"}
-            raise Stop("the game asks something, see `state`")
-        return r
+        if r.get("category", "DEFAULTMODE") == "DEFAULTMODE":
+            return self.guard.settle(line, r)
+        self.check_alive()
+        if self.mind.breaker:
+            self.mind.handback("question", f"the game asks something after `{line}`: {self.question(r) or r['category']}",
+                          {"go": "it is answered by hand, carry on"})
+            return {**self.ask("state"), "stopped": "sorted out by hand"}
+        raise Stop("the game asks something, see `state`")
 
     def step_into(self, r):
         """Slime only slows, so walk on; out of anything else."""

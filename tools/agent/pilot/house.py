@@ -4,6 +4,7 @@ import itertools
 import json
 import re
 
+from .guard import unguarded
 from .part import Part, Stop
 from .skills import skill
 
@@ -180,6 +181,7 @@ class House(Part):
                 self.game.say(f"could not block it with the {f['name']}: {str(e)[:160]}")
         return " and nothing to block it with"
 
+    @unguarded
     def shut_out(self, post):
         """In and the door shut: these are too quick and hard to hit, but no door gives way to them."""
         for _ in range(20):
@@ -278,6 +280,7 @@ class House(Part):
         return self.sheltering
 
     @skill("push TILE TILE")
+    @unguarded  # he has to let go of it first
     def push(self, start, end, *full):
         """Drag the furniture on @x,y to another tile, by a way found on the map: to block a gap, or clear one."""
         spot, goal = (tuple(int(n) for n in t.lstrip("@").split(",")) for t in (start, end))

@@ -183,8 +183,6 @@ class Body(Part):
             end = end or self.sky.hours(s) + minutes / 60
             if self.sky.hours(s) >= end:
                 return
-            if self.foes.hostiles(s, 8) and self.combat.fight(8) != "alone":
-                continue
             tired = self.bars(s["stamina"]) < stamina
             if not tired and not (pain and re.search(self.BAD_PAIN, s["pain"], re.I)):
                 return
@@ -205,8 +203,6 @@ class Body(Part):
         """Until rested, behind shut doors; gets up for whatever attacks."""
         for _ in range(12):
             s = self.game.state()
-            if self.foes.hostiles(s, 8) and self.combat.fight(8) != "alone":
-                continue
             if not re.search("tired|exhaust|sleep", s["tiredness"], re.I):
                 self.game.say(f"not tired: {s['tiredness'] or 'wide awake'}, {s['time']}")
                 return
@@ -348,9 +344,6 @@ class Body(Part):
             s = self.game.state()
             if self.bars(s["stamina"]) >= 4.5:
                 break
-            if self.foes.hostiles(s, 8):
-                self.combat.fight(8)
-                continue
             self.game.ask("act wait")
             self.game.ask("pick Wait a while")
             if not self.days.activity("pick 30 minutes"):

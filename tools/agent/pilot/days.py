@@ -15,6 +15,14 @@ class Days(Part):
     def activity(self, line, other="stop", until="DEFAULTMODE"):
         """Do something long, going on through its questions unless an enemy is close. It is done when @p until is shown.
         Any other question is left to the caller, or refused with other="no"."""
+        for _ in range(4):
+            self.disturbed = False
+            done = self.long_work(line, other, until)
+            if done or not self.disturbed or not re.match("wear |takeoff |use in progress ", line):
+                break
+        return done
+
+    def long_work(self, line, other, until):
         self.body.in_need = self.kitchen.too_full = False
         self.missing = ""
         r, no_vessel = self.game.ask(line), False
@@ -47,8 +55,10 @@ class Days(Part):
             elif where == "CANCEL_ACTIVITY_OR_IGNORE_QUERY":
                 # the reply to a question holds no creatures, and what attacks in the dark is not in sight
                 if re.search("hurt|attack|bite|grab", self.game.question(r), re.I) or \
-                        self.foes.hostiles(self.game.ask("state"), 8):
+                        self.guard.threats(self.game.ask("state")):
                     self.game.ask("act YES")
+                    self.disturbed = True
+                    self.guard.settle(line, {**self.game.ask("state"), "stopped": "you were hurt"})
                     return False
                 if "before going on" in self.game.question(r):
                     self.game.ask("act YES")
@@ -101,8 +111,6 @@ class Days(Part):
             line = again or line
             if self.body.in_need:
                 self.body.needs()
-            if self.foes.hostiles(self.game.state(), 8):
-                self.combat.fight(8)
         return False
 
     def campaign(self, hours):
