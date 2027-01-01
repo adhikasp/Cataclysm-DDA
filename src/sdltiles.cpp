@@ -7611,7 +7611,7 @@ bool catacurses::supports_256_colors()
     return false;
 }
 
-/** Saves a screenshot of the current viewport, as a PNG file, to the given location.
+/** Saves a screenshot of the current viewport, as a PNG file, or as a JPG one if it is named so, to the given location.
 * @param file_path: A full path to the file where the screenshot should be saved.
 * @returns `true` if the screenshot generation was successful, `false` otherwise.
 */
@@ -7641,8 +7641,10 @@ bool save_screenshot( const std::string &file_path )
         return false;
     }
 
-    // Save screenshot as PNG file
-    if( printErrorIf( !IMG_SavePNG( surface.get(), file_path.c_str() ),
+    const bool saved = string_ends_with( file_path, ".jpg" ) ?
+                       IMG_SaveJPG( surface.get(), file_path.c_str(), 88 ) :
+                       IMG_SavePNG( surface.get(), file_path.c_str() );
+    if( printErrorIf( !saved,
                       std::string( "save_screenshot: cannot save screenshot file: " + file_path ).c_str() ) ) {
         return false;
     }

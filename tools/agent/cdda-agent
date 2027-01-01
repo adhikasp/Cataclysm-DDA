@@ -8,6 +8,8 @@
   cdda-agent auto SKILL [ARGS]                               many turns at once, see pilot/README.md
   cdda-agent watch [SECONDS]                                 until `auto campaign` hands something back, or ends
   cdda-agent answer CHOICE [xTIMES] [NOTE]                   answer that, and watch on
+  cdda-agent film DIR | off                                  a picture every few moments into DIR, for film.py
+  cdda-agent film say TEXT                                   what you are up to, for the captions while you play by hand
 
 The state directory is $CDDA_AGENT_DIR, or ~/.local/share/cdda-agent.
 """
@@ -96,6 +98,8 @@ def start(args):
             sys.exit(f"the game ended with code {p.returncode}, see {STATE}/game.log")
         if sock_path().exists():
             print(f"running hidden, pid {p.pid}")
+            if (STATE / "filming").exists():  # goes on behind the last picture
+                film([(STATE / "filming").read_text()])
             return
         time.sleep(0.1)
     sys.exit("the game did not open its socket")
@@ -315,6 +319,25 @@ def answer(words):
     watch()
 
 
+def film(words):
+    marker = STATE / "filming"  # where the autopilot leaves what it does, and why
+    if words[0] == "say":
+        if not marker.exists():
+            sys.exit("not filming")
+        with (Path(marker.read_text()) / "said.jsonl").open("a") as f:
+            f.write(json.dumps({"at": time.time(), "by_hand": " ".join(words[1:])}, ensure_ascii=False) + "\n")
+        return
+    if words[0] == "off":
+        marker.unlink(missing_ok=True)
+        line = "film off"
+    else:
+        folder = Path(" ".join(words)).expanduser().resolve()
+        folder.mkdir(parents=True, exist_ok=True)
+        marker.write_text(str(folder))
+        line = f"film {folder}"
+    print(show(next(ask([line]))) if alive() else "the game is not running: give this again after `start`")
+
+
 def main():
     args = sys.argv[1:]
     if not args or args[0] in ("-h", "--help"):
@@ -328,6 +351,8 @@ def main():
         return watch(*map(float, args[1:2]))
     if args[0] == "answer":
         return answer(args[1:]) if args[1:] else sys.exit("answer what?")
+    if args[0] == "film":
+        return film(args[1:]) if args[1:] else sys.exit("film where to?")
     if args[0] == "auto":
         return auto(args[1:]) if alive() and args[1:] else sys.exit("not running, or no skill given")
     raw = args[0] == "--json"

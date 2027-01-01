@@ -34,11 +34,19 @@ class Mind(Part):
         with (self.notes.state_dir / "breaker.jsonl").open("a") as f:  # what better rules could be made from
             f.write(json.dumps({**question, "answer": choice, "times": times, "note": note}, ensure_ascii=False) + "\n")
         self.game.say(f"ANSWER: {choice}" + (f" x{times}" if times > 1 else "") + (f", {note}" if note else ""))
+        self.game.caption(kind=kind, by="watcher", choice=choice, told=options.get(choice), note=note, asked=why)
         if choice == "stop":
             raise Halt("told to stop: " + why)
         self.notes.load_notes()  # other skills may have run meanwhile
         self.game.last = None
         return [choice, times]
+
+    def pick(self, kind, text, ask, options, rule):
+        """The model's choice, or the rule's where it is unsure."""
+        choice, d = self.decider.pick(kind, text, ask, options, rule), self.decider
+        self.game.caption(kind=kind, by="model" if d.said and d.sure >= d.UNSURE else "rule", choice=choice, told=options.get(choice),
+                          leans=d.said, sure=round(d.sure, 2))
+        return choice
 
     def judge(self, kind, text, ask, options, rule, up=False, grave=False):
         """What is safe or wise is no matter for a fixed rule: the model chooses from the facts, and when it is unsure
@@ -47,7 +55,7 @@ class Mind(Part):
         the model would be bolder than the careful rule: it walked around a gang of twenty that had seen it, and died."""
         if len(options) < 2:
             return next(iter(options), rule)
-        choice, d = self.decider.pick(kind, text, ask, options, rule), self.decider
+        choice, d = self.pick(kind, text, ask, options, rule), self.decider
         if not self.breaker or d.said and d.sure >= d.UNSURE and not (up and choice not in ("wait", "stay")) and \
                 not (grave and choice != rule):
             return choice

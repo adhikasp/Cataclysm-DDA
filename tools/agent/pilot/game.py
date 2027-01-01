@@ -1,6 +1,8 @@
 """The game itself: one command in, its answer out, with every question that comes up on the way answered."""
 import json
 import re
+import time
+from pathlib import Path
 
 from .part import Died, Part, Stop
 
@@ -115,6 +117,13 @@ class Game(Part):
         self.log_lines.append(text)
         with self.live_file.open("a") as f:  # to follow a long skill while it runs
             f.write(text + "\n")
+        self.caption(text=text)
+
+    def caption(self, **what):
+        """While the game is being filmed (`cdda-agent film`): what goes on, for the captions of film.py."""
+        if (marker := self.notes.state_dir / "filming").exists():
+            with (Path(marker.read_text()) / "said.jsonl").open("a") as f:
+                f.write(json.dumps({"at": time.time(), **what}, ensure_ascii=False) + "\n")
 
     def state(self):
         s = self.do("state")

@@ -64,7 +64,8 @@ or is cut short. `--json` prints the raw replies.
 | `find TEXT` | Move down a list, in screens that are not list menus, until TEXT is highlighted |
 | `key KEY...` | Press keys: `a`, `A`, `ENTER`, `ESC`, `TAB`, `UP`, `F1`, `CTRL+A` |
 | `type TEXT` | Type text into a text field |
-| `shot PATH` | Save a screenshot as PNG |
+| `shot PATH` | Save a screenshot as PNG, or as JPG if PATH ends so |
+| `film DIR`, `film off` | From now on save a picture to DIR every 20 s of game time (2 s with enemies in view, 5 min asleep), also in the middle of long activities, and a line with the state to `DIR/frames.jsonl`. Use `cdda-agent film` to make a video of it |
 
 A TILE is `DX DY`, an offset from the character (`+x` is east, `+y` is south), or
 `@X,Y`, a fixed place on the map as in `pos`. Only `@X,Y` stays right after a walk.

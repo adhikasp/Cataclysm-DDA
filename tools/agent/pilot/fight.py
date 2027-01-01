@@ -234,7 +234,7 @@ class Fight(Part):
         """The model picks, by the side of the rule; whoever watches when that is not good enough. @return the move, or None to look again."""
         rule = next(k for k in self.rules(t) if k)
         text = self.tell(t)
-        choice = self.mind.decider.pick("move", text, "Which move is best for the survivor now? Kill what can be "
+        choice = self.mind.pick("move", text, "Which move is best for the survivor now? Kill what can be "
                                         "beaten without much harm, and get away before it turns bad.", t.options, rule)
         if self.asked_hp is None:
             self.asked_hp = self.body.worst_hp(t.s)

@@ -30,7 +30,7 @@ bool enabled();
 /** Whether the action just given is the first step of a walk whose route must be kept. */
 bool starts_walk();
 
-/** Once a turn: on a walk the survivor looks around for food and ripe plants. */
+/** Once a turn: on a walk the survivor looks around for food and ripe plants, and a film gets its next picture. */
 void turn_passes();
 
 enum class wait_result : int {

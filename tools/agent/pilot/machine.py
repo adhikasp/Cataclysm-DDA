@@ -112,6 +112,7 @@ class Machine(Part):
                 continue
             if not (why := state.wanted(now)):
                 continue
+            self.game.caption(state=state.name, why=why)
             again = state.act(now)
             then = self.now()
             moved = then.hours - now.hours >= 1 / 60

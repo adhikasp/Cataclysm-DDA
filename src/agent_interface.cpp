@@ -3,11 +3,13 @@
 #include <algorithm>
 #include <array>
 #include <cerrno>
+#include <chrono>
 #include <climits>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <fstream>
 #include <map>
 #include <memory>
 #include <optional>
@@ -1258,6 +1260,57 @@ void write_result( JsonOut &json, const std::string &what )
         write_map( json, what == "state" ? point( 30, 14 ) : point( 16, 9 ) );
         write_new_messages( json );
     }
+}
+
+// ------------------------------------------------------------------ filming
+
+// A picture every so often of game time, whatever goes on meanwhile, for a film of a whole day.
+struct filming {
+    std::string dir; // empty: off
+    int count = 0;
+    time_point due = calendar::before_time_starts;
+};
+filming film;
+
+// Seldom while asleep, where nothing moves, and nearly every turn of a fight.
+time_duration until_next_frame( bool enemies )
+{
+    return get_avatar().in_sleep_state() ? 5_minutes : enemies ? 2_seconds : 20_seconds;
+}
+
+void film_frame()
+{
+    avatar &u = get_avatar();
+    map &m = get_map();
+    // The quiet turns leave out what only the screen needs.
+    m.build_map_cache( m.get_abs_sub().z(), true );
+    g->wait_popup_reset();
+    ui_manager::redraw();
+    const std::vector<Creature *> seen = u.get_visible_creatures( 60 );
+    const int enemies = std::count_if( seen.begin(), seen.end(), []( const Creature * c ) {
+        return is_hostile( *c );
+    } );
+    film.due = calendar::turn + until_next_frame( enemies > 0 );
+    const std::string name = string_format( "%06d.jpg", film.count );
+    if( !save_screenshot( film.dir + "/" + name ) ) {
+        return;
+    }
+    ++film.count;
+    std::ofstream out( film.dir + "/frames.jsonl", std::ios::app );
+    JsonOut json( out );
+    json.start_object();
+    json.member( "frame", name );
+    json.member( "at", std::chrono::duration<double>(
+                     std::chrono::system_clock::now().time_since_epoch() ).count() );
+    json.member( "enemies", enemies );
+    json.member( "asleep", u.in_sleep_state() );
+    if( u.activity ) {
+        json.member( "doing", u.activity.get_verb().translated() );
+    }
+    write_status( json );
+    write_messages( json, 3 );
+    json.end_object();
+    out << "\n";
 }
 
 void reply_error( const std::string &message )
@@ -2684,6 +2737,18 @@ wait_result start_command( const std::string &line )
         } else {
             reply_error( "could not write the screenshot" );
         }
+    } else if( name == "film" && words.size() == 2 ) {
+        film = filming();
+        if( words[1] != "off" ) {
+            film.dir = words[1];
+            // Goes on behind the last picture there, as after a restart of the game.
+            while( std::ifstream( string_format( "%s/%06d.jpg", film.dir, film.count ) ).good() ) {
+                ++film.count;
+            }
+        }
+        reply( []( JsonOut & json ) {
+            json.member( "note", film.dir.empty() ? "no longer filming" : "filming to " + film.dir );
+        } );
     } else if( name == "act" && words.size() >= 2 ) {
         if( !context ) {
             reply_error( "the game waits for a plain key press here, use key" );
@@ -3029,6 +3094,9 @@ void turn_passes()
     if( running && ( running->name == "goto" || running->name == "travel" ) && in_game() ) {
         notice( *running );
     }
+    if( !film.dir.empty() && in_game() && calendar::turn >= film.due ) {
+        film_frame();
+    }
 }
 
 bool starts_walk()
@@ -3266,6 +3334,8 @@ int quiet_every()
 }
 
 void report_error( const std::string & ) {}
+
+void turn_passes() {}
 
 std::string pressing_need()
 {

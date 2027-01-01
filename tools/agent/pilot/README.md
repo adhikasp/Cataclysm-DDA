@@ -84,6 +84,17 @@ No part has to look out for enemies or ask who is watching: the guard and the mi
 | the house | `house` doors and walls, `kitchen`, `fire`, `water`, `crafts` making, building and taking apart |
 | outside | `errands` which trip and how it went, `walking`, `places` the map, `looting`, `hunting`, `wilds` wild food, `sky` time, light and weather |
 
+## A video of it
+
+`cdda-agent film DIR` records from now on (also after a restart) until `cdda-agent film off`; use a new folder for each recording. The
+game saves a picture every 20 s of its time, 2 s with enemies in view, 5 min asleep, some 3 GB a day. Next to them go the states
+entered, every choice with who made it, and the notes given with `cdda-agent answer CHOICE NOTE`: write those for whoever watches the
+video. `cdda-agent film say TEXT` tells what is being done by hand. Then
+
+    uv run --no-project --with pillow python tools/agent/film.py DIR OUT.mp4 --day "Jul 28" --home X,Y
+
+makes the video, without what was undone by going back to an older save. `--watcher NAME` is who gave the answers.
+
 ## Tests
 
 From `tools/agent`: `python -m unittest` (a pretend game in `tests/fake.py`, about a second). A change to how he fights or
