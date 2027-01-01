@@ -940,6 +940,7 @@ class Autopilot:
         bags, bags_at = [], None
         lurking, unseen = False, 0
         gas = "tear gas sprayer" in " ".join(self.ask("inv tear").get("inventory", []))
+        stunner = "stun gun" in " ".join(self.ask("inv stun gun").get("inventory", []))
         sprayed = {}  # name: the turn it got the gas
         ignored, last = 0, 99  # waits in a row in which nothing came closer
         orders = []  # the next moves, as answered by whoever watches
@@ -1006,6 +1007,10 @@ class Autopilot:
                 if re.search(self.BREATHES, c["name"], re.I) and len(moves) - sprayed.get(c["name"], -9) > 5:
                     offer(f"spray_{i + 1}", f"tear gas in the face of the {c['name']}: it loses five seconds and may go "
                           "blind, for two seconds of yours", lambda c=c: self.spray(c))
+            for i, c in enumerate(near if stunner else []):
+                if self.shrugged.get(c["name"], 0) >= 2 or re.search(self.ARMORED, c["name"], re.I):
+                    offer(f"zap_{i + 1}", f"the stun gun on the {c['name']}: armor that shrugs off blows does not help it, "
+                          "and it is stunned for a moment; often misses when hands are clumsy from pain", lambda c=c: self.zap(c))
             if held and not crawls:
                 tries = [m for m in self.messages[first:] if re.search(r"^You (try to )?break the grab", m)]
                 lost = sum("but fail" in m for m in tries)
@@ -1072,7 +1077,7 @@ class Autopilot:
             every = dict(options)
             getting_out = self.LEAVING & set(options)
             for k in list(options):
-                if stance == "leave" and getting_out and re.match("hit|wait|approach|narrow|carry_on" + (
+                if stance == "leave" and getting_out and re.match("hit|zap|wait|approach|narrow|carry_on" + (
                         "" if near_by else "|take_weapon"), k) or \
                         stance == "fight" and k == "carry_on" or stance == "pass_by" and k != "carry_on":
                     del options[k]
@@ -1184,7 +1189,7 @@ class Autopilot:
         As one question of three, for among six moves its voice for leaving was split over three of them.
         Gives back (the stance, whether it was decided just now)."""
         ways = [w for w, yes in (
-            ("fight", any(re.match("hit|wait|approach|narrow", k) for k in options)),
+            ("fight", any(re.match("hit|zap|wait|approach|narrow", k) for k in options)),
             ("leave", self.LEAVING & set(options)), ("pass_by", "carry_on" in options)) if yes]
         names, hp, now, m = {c["name"] for c in foes[:8]}, self.worst_hp(s), self.hours(s), self.facing
         if m and 0 <= now - m["at"] < .25 and names <= m["names"] and m["stance"] in ways and \
@@ -1314,6 +1319,17 @@ class Autopilot:
     def spray(self, foe):
         r = self.ask("use tear gas sprayer")
         if not r["ok"] or not any("Spray where" in line for w in r.get("windows", []) for line in w["lines"]):
+            return False
+        return self.do("act " + self.STEPS[foe["dx"], foe["dy"]])["ok"]
+
+    ARMORED = r"amalgamation|soldier|armou?red|kevlar|skeletal juggernaut|riot|swat"
+
+    def zap(self, foe):
+        r = self.ask("use stun gun")
+        if r.get("category") == "UILIST":  # which one of them
+            r = self.ask("pick 1")
+        if not r.get("ok") or "irection" not in json.dumps(r):
+            self.ask("act QUIT")
             return False
         return self.do("act " + self.STEPS[foe["dx"], foe["dy"]])["ok"]
 
@@ -3742,7 +3758,10 @@ class Autopilot:
     def egg_rounds(self):
         """Where hens walked about in the last five days and nobody looked for eggs in the last twelve hours, as
         (facts, what to call): they lay every day, so this food grows back."""
-        now, home, out = self.hours(self.state()), [p // 24 for p in self.base_tile()[:2]], []
+        s = self.state()
+        now, home, out = self.hours(s), [p // 24 for p in self.base_tile()[:2]], []
+        if not 5 <= self.clock(s) <= 18:  # a round takes two hours, and nobody sees a bird, or what hunts him, in the dark
+            return out
         been = self.trips.setdefault("egg_rounds", {})
         hens = [tuple(map(int, at.split(","))) for at, when in self.trips.get("hens", {}).items() if 0 <= now - when < 120]
         far = lambda a, b: max(abs(a[0] - b[0]), abs(a[1] - b[1]))
