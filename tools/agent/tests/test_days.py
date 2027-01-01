@@ -1,0 +1,51 @@
+"""The day as a whole: which state is chosen in which plight."""
+import unittest
+
+from pilot.days import day
+from pilot.loose import BAGS, TAKEN_OFF
+
+from .fake import Game, pilot
+
+
+class WhatComesFirst(unittest.TestCase):
+    def first(self, before=lambda p: None, **state):
+        """The name of the first state that is wanted, chores aside."""
+        g = Game(**state)
+        p = pilot(g)
+        p.water.water_left = lambda *_a: 20
+        p.kitchen.food_left = lambda *_a: 5
+        p.places.unready = lambda s: None
+        p.mind.breaker = True
+        before(p)
+        now = p.machine.now()
+        return next((s.name for s in p.machine.made(day()) if s.__class__.__name__ != "Chore" and s.wanted(now)), None)
+
+    def test_well_by_day(self):
+        self.assertIn(self.first(), ("Errand", "Siege", "Trip"))
+
+    def test_winded_before_anything(self):
+        self.assertEqual("Breath", self.first(lambda p: p.loose.note(TAKEN_OFF, ["jacket"]), stamina="||", hunger="Very hungry"))
+
+    def test_dressed_before_he_goes_for_wood(self):
+        """He died at the east door: undressed, winded, and off for firewood."""
+        self.assertEqual("Undressed", self.first(lambda p: p.loose.note(TAKEN_OFF, ["ballistic vest"]), hunger="Very hungry"))
+
+    def test_bags_lie_where_an_enemy_stands(self):
+        foe = {"name": "zombie", "attitude": "hostile", "health": "|||||", "dist": 12, "dx": 12, "dy": 0}
+        self.assertEqual("Leftovers", self.first(lambda p: p.loose.note(BAGS, ["pack"])))
+        self.assertNotEqual("Leftovers", self.first(lambda p: p.loose.note(BAGS, ["pack"]), creatures=[foe]))
+
+    def test_home_before_healing(self):
+        self.assertEqual("Homeward", self.first(pos=[200, 100, 0], hp={"head": "||", "torso": "|"}))
+
+    def test_hurt(self):
+        self.assertEqual("Hurt", self.first(hp={"head": "|||||", "torso": "||"}))
+        self.assertEqual("Hurt", self.first(pain="Severe pain"))
+
+    def test_hungry(self):
+        self.assertEqual("Hungry", self.first(hunger="Very hungry"))
+
+    def test_stays_in_after_nothing_was_worth_it(self):
+        def nothing(p):
+            p.days.in_until = 1e9
+        self.assertEqual("StayIn", self.first(nothing))

@@ -248,15 +248,15 @@ def show(r, seen=None):
 
 
 def auto(words):
-    from autopilot import Autopilot
+    from pilot import Pilot
     from decide import Decider
-    pilot = Autopilot(lambda line: next(ask([line])), Decider(STATE), STATE)
+    player = Pilot(lambda line: next(ask([line])), Decider(STATE), STATE)
     if not pilot_alive():
         (STATE / "breaker.json").unlink(missing_ok=True)
         (STATE / "pilot.pid").write_text(str(os.getpid()))
     elif words[0] not in ("judge", "hours", "places"):  # two of them would take each other's answers, and walk one body two ways
         sys.exit("the autopilot is running already: `watch` it, or `answer stop` first")
-    report, messages = pilot.run(words)
+    report, messages = player.run(words)
     print("\n".join(report))
     if messages:
         print("last messages:\n  " + "\n  ".join(messages[-12:]))

@@ -1,0 +1,62 @@
+"""What was put down or taken off is not forgotten, however the work ended."""
+import unittest
+
+from pilot.loose import BAGS, LOAD, TAKEN_OFF
+
+from .fake import Game, pilot
+
+
+class LooseEnds(unittest.TestCase):
+    def setUp(self):
+        self.g = Game()
+        self.p = pilot(self.g)
+        self.loose = self.p.loose
+        self.p.combat.fight = lambda within: self.g.quiet()
+        self.p.combat.pulp = lambda *_a: None
+
+    def test_noted_and_struck_off(self):
+        self.loose.note(BAGS, ["backpack", "sling"])
+        self.loose.done(BAGS, "sling")
+        self.assertEqual(["put down: backpack"], [self.loose.told(e) for e in self.loose.open])
+        self.loose.done(BAGS, "backpack")
+        self.assertEqual([], self.loose.open)
+
+    def test_kept_from_one_run_to_the_next(self):
+        self.loose.note(BAGS, ["backpack"])
+        self.p.run(["nope"])
+        self.p.notes.keep_notes()
+        self.p.notes.load_notes()
+        self.assertEqual(1, len(self.loose.open))
+
+    def test_said_at_the_end_of_a_skill(self):
+        self.loose.note(BAGS, ["backpack"])
+        said, _ = self.p.run(["hours", "day"])
+        self.assertIn("NOT SETTLED YET: @100,100 put down: backpack", said)
+
+    def test_what_was_taken_off_goes_on_again(self):
+        self.loose.note(TAKEN_OFF, ["army jacket"])
+        self.assertTrue(self.loose.settle(self.loose.open[0]))
+        self.assertIn("wear army jacket", self.g.asked)
+        self.assertEqual([], self.loose.open)
+
+    def test_far_off_is_a_trip_and_not_settled_in_passing(self):
+        self.loose.note(BAGS, ["assault pack"], at=[300, 100, 0], holds=["M4A1"])
+        self.assertIsNone(self.loose.near(self.p.game.state()))
+        self.p.places.way_facts = lambda *_a: "200 m"
+        (text, _do), = self.loose.trips()
+        self.assertIn("assault pack, with M4A1 in it", text)
+
+    def test_given_up_after_a_few_tries(self):
+        self.loose.note(BAGS, ["backpack"])
+        self.loose.open[0]["tries"] = self.loose.TRIES
+        self.assertIsNone(self.loose.near(self.p.game.state()))
+
+    def test_attacked_with_a_load(self):
+        """He lets go for the fight, and takes hold again where he stood, or it is written down."""
+        self.p.walking.grab("plank", "@100,110")
+        self.g.events = [("use", lambda g: g.enemy())]
+        self.p.game.do("use hammer")
+        self.assertEqual(("plank", "@100,110"), tuple(self.p.walking.dragged))
+        self.p.walking.unwound()
+        self.assertEqual(LOAD, self.loose.open[0]["kind"])
+        self.assertFalse(self.p.walking.dragged)
