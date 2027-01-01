@@ -4494,7 +4494,7 @@ class Autopilot:
                     self.dose_file.write_text(str(self.hours(s)))
                     return
 
-    PILLS = ["naproxen", "ibuprofen", "aspirin", "codeine", "tramadol"]
+    PILLS = ["naproxen", "ibuprofen", "aspirin", "acetaminophen", "codeine", "tramadol"]
     ALCOHOL = r"wine|stout|pilsner|\bale\b|lager|beer|seltzer|hobo|vodka|whisk|\brum\b|\bgin\b|sunrise|alcohol|brandy|tequila|liquor|cocktail"
 
     def pantry(self):
