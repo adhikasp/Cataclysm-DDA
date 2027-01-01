@@ -41,7 +41,7 @@ class Driving(Part):
         goal = [p // 24 + int(d) for p, d in zip(s["pos"], (dx, dy))]
         if not (at := self.notes.trips.get("car")):
             raise Stop("no car known, look at one with `auto car @X,Y` first")
-        self.walking.walk_to([*at, 0])
+        self.walking.go("@{},{}".format(*at))
         try:
             self.take_the_wheel()
             self.roll(goal)

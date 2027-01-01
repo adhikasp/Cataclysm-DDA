@@ -148,7 +148,7 @@ class Walking(Part):
                     x, y = [int(n) // size - p // size for n, p in zip(target[1:].split(","), pos)]
                     if (x or y) and not far:  # from inside a house: leave the way the map knows
                         far = True
-                        if self.game.do(f"travel {x} {y}")["ok"] and self.game.state()["pos"] != before:
+                        if self.travel(f"{x} {y}", self.game.state())["ok"] and self.game.state()["pos"] != before:
                             continue
                     raise Stop(f"cannot get to {target}: {r.get('error') or r.get('stopped') or 'no step nearer'}")
                 continue
@@ -257,6 +257,8 @@ class Walking(Part):
     @skill("car TILE")
     def car(self, tile):
         """Walk up to a vehicle and say what it lacks to drive."""
+        if self.game.state()["pos"][2]:  # down in a cellar it is never in sight
+            self.go(tile)
         for _ in range(12):
             foes = self.foes.hostiles(self.game.state(), 20)
             if foes:
