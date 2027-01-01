@@ -1350,14 +1350,15 @@ class Autopilot:
                 "infected" if re.search(r"(?<!Dis)Infected|Septic", str(s["effects"])) else
                 "bleeding" if self.bleeding(s) or "hypovol" in str(s["effects"]).lower() and
                 not re.search("dehydr|parched", s["thirst"], re.I) else  # lost blood comes back with water alone
-                "in pain" if re.search("unmanag|severe|intense" if self.away(s) else self.TOO_SORE, s["pain"], re.I) else
+                # bruises hurt for days: who chose the trip saw the pain
+                "in pain" if re.search("unmanag|severe|intense" if self.away(s) or self.chosen else self.TOO_SORE, s["pain"], re.I) else
                 "bitten, with nothing to clean it" if self.festers and "Bite (" in str(s["effects"]) and self.away(s) else None)
 
     sore = ""  # the pain the survivor set out with
 
     def sore_abroad(self, s):
         """Hurt enough on the way out that the next fight starts badly: the way on is for another day."""
-        return "pain has grown on the way out" if not self.desperate and self.away(s) and \
+        return "pain has grown on the way out" if not self.desperate and self.away(s) and not re.search(self.TOO_SORE, self.sore, re.I) and \
             re.search(("" if "distract" in self.sore.lower() else "distract|") + self.TOO_SORE, s["pain"], re.I) else None
 
     holds = set()  # furniture that did not break
@@ -2415,7 +2416,9 @@ class Autopilot:
             self.say(f"--- {clock}: water first")
             self.water()
             return None
-        if self.worst_hp(s) >= 3 and (bad := self.unfit(s)):
+        bad = self.unfit(s)  # bruises hurt for days: with an empty store, whether to go in pain is a question and not a rule
+        if bad and self.worst_hp(s) >= 3 and not (bad == "in pain" and self.food_left() < 2 and not self.dark(s, -1) and
+                                                  not re.search("severe|intense|unmanage", s["pain"], re.I)):
             self.say(f"--- {clock}: resting, {bad}")
             dry = re.search("dehydr|parched", s["thirst"], re.I)
             lame = any("leg" in k and self.bars(v) < 1.5 for k, v in s["hp"].items())
@@ -5046,6 +5049,7 @@ class Autopilot:
             elif name == "trip":
                 self.trip(int(args[0]) if args else 1)
             elif name == "loot":
+                self.chosen = bool(args)
                 self.loot(" ".join(args))
             elif name == "search":
                 radius = int(args.pop(0)) if args and args[0].isdigit() else 20
