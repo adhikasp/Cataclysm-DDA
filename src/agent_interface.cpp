@@ -1449,8 +1449,14 @@ wait_result take_items( const std::string &line, const std::vector<std::string> 
                 part = part.substr( 6 );
             }
             int found = 0;
+            // "rock" is the one to throw, not the large rock beside it
+            const auto is_it = [&part]( const item_location & loc ) {
+                const std::string name = plain_name( *loc );
+                return lcmatch( name, part ) && lcmatch( part, name );
+            };
+            const bool exact = std::any_of( pile.begin(), pile.end(), is_it );
             for( const item_location &loc : pile ) {
-                if( part.empty() || !lcmatch( plain_name( *loc ), part ) ||
+                if( part.empty() || !( exact ? is_it( loc ) : lcmatch( plain_name( *loc ), part ) ) ||
                     ( hollow && !( loc->is_watertight_container() && loc->is_container_empty() &&
                                   loc->get_volume_capacity() >= 250_ml ) ) ) {
                     continue;
@@ -1568,8 +1574,9 @@ wait_result drop_items( const std::string &line, const std::vector<std::string> 
     for( const item_location &worn : u.worn.top_items_loc( u ) ) {
         item_location outer = worn;
         // a bag with all that is in it, the quick way to get rid of the load
-        if( !all && std::any_of( names.begin(), names.end(), [&worn]( const std::pair<std::string, int> &n ) {
-        return lcmatch( worn->type_name(), n.first );
+        const std::string as_shown = plain_name( *worn );  // "backpack (filthy)"
+        if( !all && std::any_of( names.begin(), names.end(), [&]( const std::pair<std::string, int> &n ) {
+        return lcmatch( worn->type_name(), n.first ) || lcmatch( as_shown, n.first );
         } ) ) {
             what.emplace_back( worn, worn->count() );
             dropped.push_back( &*worn );
@@ -2355,6 +2362,38 @@ wait_result start_command( const std::string &line )
         }
         if( !route ) {
             reply_error( why.empty() ? "no route" : why );
+            return wait_result::idle;
+        }
+        // Nobody walks through a monster, and past the arms of a hostile one only if there is no other way.
+        const auto in_the_way = [&u]( const tripoint_bub_ms & p, const int reach ) {
+            const Creature *const who = g->get_creature_if( [&]( const Creature & c ) {
+                return &c != &u && rl_dist( c.pos_bub(), p ) <=
+                       ( c.attitude_to( u ) == Creature::Attitude::HOSTILE ? reach : 0 ) && u.sees( get_map(), c );
+            } );
+            return who;
+        };
+        for( const int reach : {
+                 1, 0
+             } ) {
+            if( route->size() < 2 || in_the_way( route->back(), reach ) ||
+            std::none_of( route->begin(), route->end(), [&]( const tripoint_bub_ms & p ) {
+            return in_the_way( p, reach ) != nullptr;
+            } ) ) {
+                continue;
+            }
+            const std::vector<tripoint_bub_ms> around = get_map().route( u.pos_bub(),
+                    pathfinding_target::point( route->back() ), u.get_pathfinding_settings(),
+            [&]( const tripoint_bub_ms & p ) {
+                return g->is_dangerous_tile( p ) || in_the_way( p, reach ) ||
+                       !( knows_tile( p ) || u.sees( get_map(), p ) );
+            } );
+            if( !around.empty() ) {
+                route = around;
+                break;
+            }
+        }
+        if( const Creature *const blocker = route->empty() ? nullptr : in_the_way( route->front(), 0 ) ) {
+            reply_error( blocker->disp_name() + " stands in the only way there" );
             return wait_result::idle;
         }
         const size_t most = number( at + 1, 0 );

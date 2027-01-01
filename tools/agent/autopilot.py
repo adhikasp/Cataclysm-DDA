@@ -819,8 +819,9 @@ class Autopilot:
         names = []
         for text in self.ask("gear").get("worn", []):
             m = re.match(r"\W*(.*?)(?: \(pair\))?(?: > .*)?: encumbrance (\d+),", text)
-            if m and re.search(self.BULKY, m[1]) and int(m[2]) >= 3 and m[1] != but:
-                names.append(m[1])
+            name = re.sub(r" \(.*", "", m[1]) if m else ""  # "backpack (filthy)": any other filthy bag would answer to that
+            if m and re.search(self.BULKY, name) and int(m[2]) >= 3 and but not in (name, m[1]) and name not in names:
+                names.append(name)
         if names:
             if self.base_tile() == list(self.state()["pos"]):  # inside a bag nobody counts it, or finds it when thirsty
                 inside = [n for line in self.ask("inv").get("inventory", []) for bag in names if f"{bag} > " in line
@@ -1316,7 +1317,9 @@ class Autopilot:
         return re.split(r" [>(\[]", re.sub(r"^[^\w]+", "", name))[0].replace(",", " ")
 
     def fetch(self, bags, at, clear=12):
-        """Take up the bags again that were put down for a fight."""
+        """Take up the bags again that were put down for a fight; at home they may lie, before a trip one is put on."""
+        if self.base_tile() and not self.away(self.ask("state")):
+            return
         if self.hostiles(self.state(), clear) or not self.do(f"goto @{at[0]},{at[1]}")["ok"]:
             self.say(f"LEFT BEHIND at @{at[0]},{at[1]}: " + ", ".join(bags))
             return
@@ -2089,7 +2092,9 @@ class Autopilot:
                 if not begun():
                     break
                 go_on()
-        self.say(f"{'not finished:' if begun() else 'made'} {what}")
+        done = not begun()
+        self.say(f"{'made' if done else 'not finished:'} {what}")
+        return done
 
     def haul(self, start, end, names):
         """Drag things that fit no bag along the floor from one tile to another, both @x,y."""
@@ -3282,6 +3287,14 @@ class Autopilot:
                 self.activity("state")
                 self.say("brought water to the hearth: " + ", ".join(sorted(full)))
 
+    def roast(self, tile, dish):
+        """Make that dish and keep the fire going for it. Answers whether it is done."""
+        for _ in range(6):
+            self.light(tile, 5)
+            if self.make(dish):
+                return True
+        return False
+
     def cook(self):
         """Light the hearth beside the store, cook what is raw there, and boil water with what is left of the fire."""
         self.home()
@@ -3295,10 +3308,16 @@ class Autopilot:
             tile = f"@{x + look[0]['dx']},{y + look[0]['dy']}"
             made = []
             self.sip(tile)
+            # a fire that went out leaves the food half done: that comes first, it holds all that went into it
+            lying = str(self.ask("look 1 in progress").get("items"))
+            for dish in {dish for _raw, dish, _own in self.DISHES if f"in progress {dish}" in lying}:
+                made += [f"the half done {dish}"] * self.roast(tile, dish)
             for n, raw, dish, _own in self.to_cook():
                 n = min(n, 4) if dish == "boiled noodles" else n
-                if "nuts" in dish and 6 <= self.clock(self.state()) < 17:  # 24 minutes a handful: by day only what is needed now
-                    n = min(n, 3) if self.food_left() < 1 else 0
+                if "nuts" in dish:  # 24 minutes a handful: by day only what is needed now, in the evening until bedtime
+                    clock = self.clock(self.state())
+                    n = min(n, max(3, int((23 - clock) / .4)) if clock >= 17 else
+                            3 if self.food_left() - self.trips.get("unroasted", 0) < 1 else 0)
                 if dish == "flatbread":  # 11 spoons and two glasses each
                     n = min(n // 11, 3)
                 need = {"boiled noodles": 1, "flatbread": 2}.get(dish, 0)  # glasses for each
@@ -3309,14 +3328,15 @@ class Autopilot:
                 most = 1 if dish == "flatbread" else 20 if "nuts" in dish else 4
                 while n > 0:
                     some = min(n, most)
-                    self.light(tile, 5)
                     try:
-                        self.make(f"{some} {dish}")
+                        done = self.roast(tile, f"{some} {dish}")
                     except Stop as e:
                         if some > 1:  # two kinds of egg do not go in one pot
                             most = some // 2
                             continue
                         self.say(str(e))
+                        break
+                    if not done:
                         break
                     n -= some
                     made.append(f"{some} {dish}")
@@ -3508,7 +3528,8 @@ class Autopilot:
             self.crack_nuts()
             wet = self.glasses(True) + self.glasses(False)
             todo = [d for d in self.to_cook() if d[2] not in ("flatbread", "boiled noodles") or wet >= 2]
-            if any(own and (n >= 11 or dish != "flatbread") for n, _raw, dish, own in todo) or todo and self.food_left() < 4 or \
+            lying = str(self.ask("look 1 in progress").get("items"))
+            if any(f"in progress {d[1]}" in lying for d in self.DISHES) or any(own and (n >= 11 or dish != "flatbread") for n, _raw, dish, own in todo) or todo and self.food_left() < 4 or \
                     self.glasses(True) < 2 and self.glasses(False) >= 8:
                 self.cook()
         except Stop as e:
@@ -4764,10 +4785,12 @@ class Autopilot:
             lying = [n.split(" > ")[-1] for at, names in self.seen.items() for n in names
                      if max(abs(a - b) for a, b in zip(map(int, at.split(",")), base)) <= 1]
             count = {m[2].strip(): int(m[1]) for n in lying if (m := re.match(r"(\d+) x ([^(]+)", n))}
-            total = 0
+            total = unroasted = 0
             for name, kcal, quench, joy, _soon in found:
-                if kcal < 15 or joy < -2 or re.search(self.ALCOHOL, name, re.I):
+                shelled = "shelled hickory nuts" in name  # roasting makes them good
+                if kcal < 15 or joy < -2 and not shelled or re.search(self.ALCOHOL, name, re.I):
                     continue
+                before = total
                 plain = re.sub(r"^[\d.]+(lbs)? ?|[(].*", "", name).strip()
                 if plain in count:
                     total += kcal * count[plain]
@@ -4777,7 +4800,8 @@ class Autopilot:
                     total += kcal * max(1, float(m[1]) * (.004 if m[2] else 4))
                 else:
                     total += kcal * int((re.match(r"(\d+) ", name) or re.search(r"\((\d+)\)", name) or [0, 1])[1])
-            self.trips["counted"], self.trips["portions"] = now, round(total / 400)
+                unroasted += (total - before) * shelled
+            self.trips["counted"], self.trips["portions"], self.trips["unroasted"] = now, round(total / 400), unroasted // 400
             self.trips_file.write_text(json.dumps(self.trips))
         return self.trips.get("portions", 0)
 
