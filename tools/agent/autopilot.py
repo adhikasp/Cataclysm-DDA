@@ -303,12 +303,7 @@ class Autopilot:
         if r.get("category") in ("UILIST", "DIRECTION") and not line.startswith("act"):  # a menu that was left open
             self.ask("act QUIT")
             r = self.ask(line)
-        asked = " ".join(re.findall(r"\w+", self.question(r)))  # the lines are broken anywhere
-        if owner := re.search("considered stealing from (.+?) continue", asked):  # leave it, now and later
-            owner, pos = owner[1], self.ask("state")["pos"]
-            self.trips.setdefault("owned", {})[f"{pos[0] // 24},{pos[1] // 24}"] = owner
-            self.say(f"what lies here belongs to {owner}: leaving it alone")
-            r = {**self.ask("act NEVER"), "stopped": f"it belongs to {owner}"}
+        r = self.theirs(r)
         # a question or a window in the way is for the caller to answer
         if r.get("category", "DEFAULTMODE") != "DEFAULTMODE":
             self.check_alive()
@@ -318,6 +313,21 @@ class Autopilot:
                 return {**self.ask("state"), "stopped": "sorted out by hand"}
             raise Stop("the game asks something, see `state`")
         return r
+
+    def theirs(self, r):
+        """Others live here and mind: leave what is theirs alone, now and later."""
+        asked = " ".join(re.findall(r"\w+", self.question(r)))  # the lines are broken anywhere
+        taken = re.search("considered stealing from (.+?) continue", asked)
+        owner = taken or re.search("in the territory of (.+?) they probably won t appreciate", asked)
+        if r.get("category") != "YESNO" and not taken or not owner:
+            return r
+        pos = self.ask("state")["pos"]
+        self.trips.setdefault("owned", {})[f"{pos[0] // 24},{pos[1] // 24}"] = owner[1]
+        self.say(f"what is here belongs to {owner[1]}: leaving it alone")
+        return {**self.ask("act NEVER" if taken else "act NO"), "stopped": f"it belongs to {owner[1]}"}
+
+    def owned(self, x, y):
+        return f"{x // 24},{y // 24}" in self.trips.get("owned", {})
 
     def step_into(self, r):
         """Slime only slows, so walk on; out of anything else."""
@@ -4436,6 +4446,8 @@ class Autopilot:
             r = self.ask("act examine")
             if "Examine terrain" in str(r.get("windows")):  # which tile: his own
                 r = self.ask("act pause")
+            if "belongs to" in (r := self.theirs(r)).get("stopped", ""):
+                raise Stop("no water to draw here: " + r["stopped"])
             menu = r.get("menu", {})
             if not menu and not done and not odd:  # once more, and for the notes what it said
                 odd = True
@@ -4473,7 +4485,8 @@ class Autopilot:
                 spots.append(at)
         self.say("filled: " + (", ".join(f"{n} {name}" for name, n in done.items()) or "nothing"))
 
-    EMPTIES = "empty gallon jug, 12 empty plastic bottle, 4 empty glass jar"
+    EMPTIES = "empty gallon jug, 12 empty plastic bottle, 4 empty glass jar, 4 empty tupperware, 4 empty canteen, 4 empty waterskin, " \
+        "4 empty glass bottle, 2 empty jerrycan, 4 empty clay jug"
 
     stock = None
 
@@ -4506,9 +4519,11 @@ class Autopilot:
 
     def water_known(self):
         """A spring he drew from, or a toilet or a tub that he saw holding some."""
-        return bool(self.trips.get("water")) or any(re.match(r"(?:\d+ x )?water \[[\d.]+ L\]", n) for names in self.seen.values() for n in names)
+        return bool(self.trips.get("water")) or any(
+            re.match(r"(?:\d+ x )?water \[[\d.]+ L\]", n) for at, names in self.seen.items()
+            if not self.owned(*map(int, at.split(",")[:2])) for n in names)
 
-    EMPTY = re.compile(r"^(?!.*very small)\W*(?:\d+ x )?(?:[\w. ]+ )?(?:gallon jug|plastic bottle|glass jar|canteen)$")
+    EMPTY = re.compile(r"^(?!.*very small)\W*(?:\d+ x )?(?:[\w. ]+ )?(?:gallon jug|plastic bottle|glass jar|canteen|tupperware|waterskin|glass bottle|jerrycan|clay jug)$")
 
     def empties(self):
         """The bottles and jugs at the store and on him that hold nothing: the game names no content behind those."""
@@ -4556,7 +4571,7 @@ class Autopilot:
         for tried in range(4):
             left = sorted((-min(10, much) / (3 + max(abs(x - hx), abs(y - hy)) / 24) / (1 + risk[x, y] / 5), x, y)
                           for much, x, y, z in {s[1:]: s for s in spots}.values()  # the amount seen there, if one was
-                          if z in (0, hz) and not self.avoided(x // 24, y // 24)
+                          if z in (0, hz) and not self.avoided(x // 24, y // 24) and not self.owned(x, y)
                           and not 0 <= now - failed.get(f"{x},{y}", -99) <= (2 if self.desperate else 24))
             if not left:
                 if tried:
@@ -5183,7 +5198,7 @@ class Autopilot:
         if self.trips.get("hours") == "day":
             return 5 - margin <= self.clock(s) <= 17
         if self.dusk():
-            return 18.5 <= self.clock(s) <= 20
+            return 18.5 <= self.clock(s) <= 20 or 4.5 <= self.clock(s) <= 6  # or the first light, with the whole day to heal after it
         return self.dark(s, margin)
 
     def dusk(self):
