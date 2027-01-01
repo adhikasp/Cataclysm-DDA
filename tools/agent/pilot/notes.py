@@ -165,13 +165,22 @@ class Notes(Part):
         return sum(sum(max(abs(here[0] + wx - bx), abs(here[1] + wy - by)) <= 2 for bx, by in self.places.built) >= 6
                    for wx, wy in route) / max(1, len(route))
 
+    def power(self, now):
+        """@return how dangerous each bad map tile still is. What was met fades with the days; a place the agent said to avoid does not."""
+        power = {}
+        for h in self.trips["hazards"]:
+            power[h[0], h[1]] = power.get((h[0], h[1]), 0) + self.kitchen.left(h, now)
+        for at, (word, _why) in self.trips.get("said", {}).items():
+            if word == "avoid":
+                at = tuple(map(int, at.split(",")))
+                power[at] = max(power.get(at, 0), 5)  # enough for every way to go around it
+        return power
+
     def mark(self):
         """Note the bad places on the game's own map, so that every walk goes around them."""
         s = self.game.state()
         here, home = ([p // 24 for p in pos[:2]] for pos in (s["pos"], self.base_tile() or s["pos"]))
-        now, bad = self.sky.hours(s), {}
-        for h in self.trips["hazards"]:
-            bad[h[0], h[1]] = bad.get((h[0], h[1]), 0) + self.kitchen.left(h, now)
+        bad = self.power(self.sky.hours(s))
         for x, y in [m for m in self.trips.get("marks", []) if bad.get(tuple(m), 0) < 5]:
             self.game.do(f"unmark {x - here[0]} {y - here[1]}")
         marks = {at: power for at, power in bad.items() if power >= 5}

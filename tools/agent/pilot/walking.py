@@ -226,9 +226,7 @@ class Walking(Part):
         route = self.game.do(f"route {goal[0] - here[0]} {goal[1] - here[1]}").get("route") or []
         route = [(here[0] + dx, here[1] + dy) for dx, dy in route]
         fence = not route or any(tuple(sorted(leg)) in shut or (leg[0] in fenced) != (leg[1] in fenced) for leg in zip(route, route[1:]))
-        rows, power, bad = seen["overmap"], {}, {}
-        for h in self.notes.trips["hazards"]:
-            power[h[0], h[1]] = power.get((h[0], h[1]), 0) + self.kitchen.left(h, now)
+        rows, power, bad = seen["overmap"], self.notes.power(now), {}
         for (x, y), much in power.items():  # as far around as mark() does, which the game's own way keeps clear of too
             near = range(-2, 3) if much >= 12 else range(-1, 2)
             for i in near:
