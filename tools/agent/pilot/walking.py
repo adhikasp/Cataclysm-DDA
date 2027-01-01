@@ -207,9 +207,10 @@ class Walking(Part):
         return True
 
     def past_fences(self, goal):
-        """The next map tile, as "DX DY", of a way to @p goal around the fences met before; None if the game's own way is fine."""
-        s, known = self.game.state(), self.notes.trips.get("fences")
-        if not known or s["pos"][2]:
+        """The next map tile, as "DX DY", of a way to @p goal around the fences met before and around streets full of the dead;
+        None if the game's own way is fine: it knows the marks on the map, but not that a town is a town."""
+        s, known = self.game.state(), self.notes.trips.get("fences") or {"edges": [], "areas": {}}
+        if s["pos"][2]:
             return None
         now, here = self.sky.hours(s), tuple(p // 24 for p in s["pos"][:2])
         shut = {(tuple(a), tuple(b)) for a, b, when in known["edges"] if now - when < 240}
@@ -224,9 +225,7 @@ class Walking(Part):
         fenced = {at for at, name in names.items() if name != "house" and now - known["areas"].get(name, -999) < 240}
         route = self.game.do(f"route {goal[0] - here[0]} {goal[1] - here[1]}").get("route") or []
         route = [(here[0] + dx, here[1] + dy) for dx, dy in route]
-        if route and not any(tuple(sorted(leg)) in shut or (leg[0] in fenced) != (leg[1] in fenced)
-                             for leg in zip(route, route[1:])):
-            return None
+        fence = not route or any(tuple(sorted(leg)) in shut or (leg[0] in fenced) != (leg[1] in fenced) for leg in zip(route, route[1:]))
         rows, power, bad = seen["overmap"], {}, {}
         for h in self.notes.trips["hazards"]:
             power[h[0], h[1]] = power.get((h[0], h[1]), 0) + self.kitchen.left(h, now)
@@ -240,11 +239,19 @@ class Walking(Part):
 
         def town(at):  # streets full of houses are full of zombies, seen before or not
             return sum(max(abs(at[0] - x), abs(at[1] - y)) < 3 for x, y in built) > 3
+
+        def price(to):
+            return 1 + (30 if bad.get(to, 0) >= 5 else 0) + 6 * town(to) + 15 * (to in fenced and to != tuple(goal))
+        usual = sum(price(at) for at in route if at != here)
+        if not fence and usual < len(route) + 12:  # clear of them, but for a street or two
+            return None
         far, queue = {here: 0}, [(0, here, [])]
         while queue:
             cost, at, way = heapq.heappop(queue)
             if at == tuple(goal):
                 if cost > 3 * (abs(goal[0] - here[0]) + abs(goal[1] - here[1])) + 90:
+                    return None
+                if not fence and cost > .6 * usual:  # no better
                     return None
                 self.detour = [here, *way]
                 return f"{way[0][0] - here[0]} {way[0][1] - here[1]}" if way else None
@@ -255,8 +262,7 @@ class Walking(Part):
                 x, y = to[0] - here[0] + 15, to[1] - here[1] + 15
                 if not (0 <= y < len(rows) and 0 <= x < len(rows[y])) or rows[y][x] == " " or tuple(sorted((at, to))) in shut:
                     continue
-                more = cost + 1 + (30 if bad.get(to, 0) >= 5 else 0) + 6 * town(to) + \
-                    15 * (to in fenced and to != tuple(goal))
+                more = cost + price(to)
                 if more < far.get(to, 1e9):
                     far[to] = more
                     heapq.heappush(queue, (more, to, way + [to]))

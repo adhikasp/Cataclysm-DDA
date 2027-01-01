@@ -200,6 +200,7 @@ class Combat(Part):
         self.notes.trips["hazards"].append([*at, round(sum(danger_of(c["name"]) * self.body.bars(c["health"]) / 5 for c in foes), 1), round(self.sky.hours(s), 2),
                                      near["name"]])
         if choice == "go_around":
+            self.walking.detour = []  # chosen before these were known
             self.notes.mark()
             return
         self.weighed = 0
