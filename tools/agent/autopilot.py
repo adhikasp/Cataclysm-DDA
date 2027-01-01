@@ -2518,6 +2518,10 @@ class Autopilot:
             ("" if self.trips.get("hours") == "day" else " until dark, when houses and shops can be looted unseen")
         choice = self.judge("day", self.house(s) + " More food in store is wanted, and good health.",
                             "What should the survivor do with this part of the day?", options, "stay", up=True)
+        if at := re.fullmatch(r"([+-]?\d+),([+-]?\d+)", choice):  # a place picked by whoever watches
+            x, y = (p // 24 + int(d) for p, d in zip(self.base_tile()[:2], at.groups()))
+            options[choice] = "search the place picked by hand at " + choice
+            todo[choice] = (options[choice], lambda: (self.keep_save(), self.visit(x, y, "place picked by hand")))
         if choice not in todo:
             self.trips["errand"] = now
             return False
