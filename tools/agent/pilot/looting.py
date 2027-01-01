@@ -13,8 +13,6 @@ class Looting(Part):
 
     EATABLE = re.compile("|".join(map(re.escape, FOOD)) + r"|tortilla|potato|flour|\bclam|rice\b|pasta|macaroni|spaghetti", re.I)
 
-    HEAVY = 80  # percent of what he can carry: from here on every single thing is weighed
-
     def start(self):
         self.flashed = None
 
@@ -81,21 +79,6 @@ class Looting(Part):
                 self.gear.in_hand_instead(long[0])
         return r
 
-    def up_to_the_limit(self, x, y, names):
-        """With much on his back already: one thing after the other, the best first, and what is too much is put down again."""
-        said, last = [], {}
-        for name in sorted(names, key=lambda n: (self.precious(n), self.worth(n)), reverse=True):
-            last = self.pick_up(x, y, [self.foes.short(name)])
-            got = [m for m in last.get("messages", []) if "pick up:" in m]
-            if got and self.gear.load() > 100:
-                thing = got[-1].split("pick up: ")[1]
-                self.game.do(f"drop {thing if thing[:1].isdigit() else '1 ' + thing}")
-                self.notes.note_items(self.game.do("look 1"))
-                said += [m for m in last["messages"] if m not in got] + [f"{name} is not picked up: too heavy"]
-                break
-            said += last.get("messages", [])
-        return {**last, "messages": said}
-
     def break_open(self, x, y):
         """Smash the case that stands on the tile next to us; the noise is paid once, by day or night, for what lies in it."""
         px, py, _z = self.game.state()["pos"]
@@ -159,6 +142,7 @@ class Looting(Part):
 
     def search(self, radius=20, text="", haul=False):
         self.flashed = None
+        self.inventory.fresh()
         try:
             self.search_in(radius, text, haul)
         finally:
@@ -214,14 +198,14 @@ class Looting(Part):
                 if (x, y) not in bodies and not text and any(map(BEARER.search, names)):
                     goals.append((7, (x, y), []))
                 names = [re.sub(r"^\d+ x ", "", n) for n in names]
-                wanted = [n for n in names if (text.lower() in n.lower() if text else self.worth(n))]
+                wanted = [n for n in names if (text.lower() in n.lower() if text else self.inventory.wants((x, y), n))]
                 if not text:
                     clothes = [n for n in names if self.gear.dresses(n, bare)]
                     wanted += [n for n in clothes if n not in wanted]
                 if not text:  # first of all what is never walked past, from across the house
-                    wanted += [n for n in names if self.precious(n) and n not in wanted]
+                    wanted += [n for n in names if self.precious(n) and n not in wanted and not self.inventory.was_put_down((x, y), n)]
                 if wanted:
-                    goals.append((sum(9 if text else (self.worth(n) or 7) + 40 * self.precious(n) for n in wanted), (x, y), wanted))
+                    goals.append((sum(9 if text else self.inventory.worth(n) or 7 for n in wanted), (x, y), wanted))
             goals = [(value / (3 + max(abs(at[0] - cx), abs(at[1] - cy))), at, wanted)
                      for value, at, wanted in goals if at not in done
                      and max(abs(at[0] - start[0]), abs(at[1] - start[1])) <= radius]
@@ -279,11 +263,7 @@ class Looting(Part):
                 if not wanted:
                     self.notes.seen[key] = []
                     continue
-                if self.gear.load() >= 95:  # near his limit only the best is worth the breath
-                    wanted = [n for n in wanted if self.precious(n)]
-                    if not wanted:
-                        continue
-                r = self.up_to_the_limit(*at, wanted) if self.gear.load() >= self.HEAVY else self.pick_up(*at, [short(n) for n in wanted])
+                r = self.inventory.take(*at, wanted)
                 got = [m.split("pick up: ")[1] for m in r.get("messages", []) if "pick up:" in m]
                 taken += got
                 if f"{at[0] // 24},{at[1] // 24}" in self.notes.trips.get("owned", {}):
@@ -437,7 +417,7 @@ class Looting(Part):
             home, pos = self.notes.base_tile(), self.game.state()["pos"]
             if "too many" in str(why) and home and max(abs(home[0] - pos[0]), abs(home[1] - pos[1])) <= 100:
                 self.combat.doorway()
-        self.gear.overload()
+        self.inventory.unburden()
         self.gear.stash()
         self.house.to_den()
 

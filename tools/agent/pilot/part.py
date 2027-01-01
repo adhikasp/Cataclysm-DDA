@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     from .house import House
     from .guard import Guard
     from .hunting import Hunting
+    from .inventory import Inventory
     from .kitchen import Kitchen
     from .learning import Learning
     from .loose import Loose
@@ -68,6 +69,7 @@ class Part:
     house: House
     guard: Guard
     hunting: Hunting
+    inventory: Inventory
     kitchen: Kitchen
     learning: Learning
     loose: Loose

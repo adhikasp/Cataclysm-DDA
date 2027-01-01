@@ -52,7 +52,7 @@ PRECIOUS = re.compile(
     r"(tactical|ballistic|riot) helmet|night vision|gas mask|load bearing vest|assault pack|military rucksack|"
     r"\b(katana|machete|combat knife|longsword|broadsword|battle ?axe|nodachi)\b|welder|bionic|\bCBM\b|"
     r"integrated toolset|suppressor|silencer|\b(red dot|holographic|telescopic) sight|rifle scope", re.I)
-CHEAP = re.compile(r"casing|replica|\btoy\b|\bbb\b|broken|airsoft|magazine pouch|nail gun|paintball|spill|book|\bmap\b|wrench|socket", re.I)
+CHEAP = re.compile(r"casing|replica|\btoy\b|\bbb\b|broken|airsoft|magazine pouch|nail gun|paintball|spill|book|\bmap\b|wrench|socket|ammo box\W*$", re.I)
 RUBBISH = r"corpse|rotten|dirty|filthy|broken|used |empty|flyer|newspaper|wrapper|pamphlet"
 # what the next levels of a skill are good for, told to the model that picks the exercise
 UNLOCKS = [
@@ -187,9 +187,26 @@ def danger_of(name):
     return rated if said is None or said == 1 else max(rated, said)
 
 
-# What stays in the pockets when the loot is dropped at home.
-KIT = ["holster", "1 hammer", "Halligan", "bread knife", "screwdriver set", "pipe mace", "4 plastic bottle > 500mL", "bandage", "gauze", "first aid", "naproxen", "ibuprofen", "aspirin", "antiseptic", "20 alcohol wipe", "1 lighter", "matches", "1 flashlight", "night vision", "6 light battery",
-       "stun gun", "4 tramadol", "4 acetaminophen", "4 codeine", "tear gas", "2 ESAPI ballistic plate", "2 side plate", "smartphone (UPS)", "protein ration", "pocket watch", "whistle", "ear plugs", "inhaler", "4 soap bar"]
+# What belongs in the pockets on every trip: what for, by which names (the first that is there will do), and how many serve it; 0 is
+# all there are. More of it is loot like any other, and stays at home.
+KIT = [("to break doors open and to strike with", ["Halligan", "pipe mace"], 1), ("to smash and to build with", ["hammer"], 1),
+       ("to cut with", ["bread knife"], 1), ("to take things apart", ["screwdriver set"], 1), ("to carry a gun in", ["holster"], 1),
+       ("to stun what has hold of him", ["stun gun"], 1), ("against a crowd at the door", ["tear gas"], 2),
+       ("to drink", ["plastic bottle > 500mL"], 4), ("to eat when a trip gets long", ["protein ration"], 2),
+       ("against bleeding", ["bandage", "gauze", "first aid"], 10), ("against a dirty wound", ["antiseptic"], 1),
+       ("to clean a wound", ["alcohol wipe"], 20), ("to wash with", ["soap bar"], 4),
+       ("against pain", ["tramadol", "codeine", "acetaminophen", "naproxen", "ibuprofen", "aspirin"], 4), ("to breathe", ["inhaler"], 1),
+       ("to make fire", ["lighter", "matches"], 1), ("for light", ["flashlight"], 1), ("to see in the dark", ["night vision"], 1),
+       ("for the lamp and the goggles", ["light battery"], 6), ("to see from afar what waits", ["binoculars"], 1),
+       ("to tell the time", ["pocket watch", "smartphone (UPS)"], 1),
+       ("to draw them away", ["whistle"], 1), ("against noise", ["ear plugs"], 1)]
+# What is part of a thing he wears: never fetched for a trip, and no loot either.
+INSETS = [("in front and back of the vest", ["ESAPI ballistic plate"], 2), ("in the sides of the vest", ["side plate"], 2)]
+# Of these a heap at home is enough: one more is worth little then, and much while there are hardly any.
+ENOUGH = [(r"alcohol wipe|cotton ball", 60), (r"bandage|gauze", 40), (r"antiseptic|disinfect|peroxide", 4), (r"\bnails?\b", 300),
+          (r"cotton sheet|blanket", 8), (r"plastic bottle|glass bottle|gallon jug|canteen", 12), (r"lighter|matches", 4),
+          (r"flashlight|lantern", 3), (r"battery", 12), (r"thread|needle", 4), (r"hammer|wrench|screwdriver|pliers|scissors|crowbar", 3),
+          (r"knife|cleaver", 4), (r"\bpot\b|\bpan\b", 3), (r"backpack|duffel|rucksack|gym bag|messenger bag", 4), (r"candle", 10), (r"\bplank\b", 40)]
 # In the order to try; the plain and the perishable first.
 FOOD = ["soup", "canned", "cheese spread", "protein ration", "jerky", "oatmeal", "fruit", "jam", "cereal", "cracker",
         "chips", "granola", "nuts", "peanut butter", "pastries", "bread", "bacon", "sausage", "cheese", "pickles", "beans",

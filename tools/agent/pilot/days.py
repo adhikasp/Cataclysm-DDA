@@ -79,10 +79,11 @@ class Days(Part):
 
 def day():
     """What a day is made of, the most urgent first."""
-    return [Breath(), Parched(), Undressed(), Leftovers(), Homeward(), Laden(), Hurt(), Hungry(),
+    return [Breath(), Parched(), Undressed(), Leftovers(), Overloaded(), Homeward(), Laden(), Hurt(), Hungry(),
             Chore("progress", lambda me, now: me.body.no_progress(now.s, now.clock)),
             Chore("health", lambda me, now: me.body.health_watch(now.s, now.clock)),
             Chore("dead weight", lambda me, now: me.gear.dead_weight(now.s)),
+            Chore("the kit", lambda me, now: me.inventory.review(now.s)),
             Chore("clothes for the weather", lambda me, now: me.fire.cool_off()),
             Chore("fire watch", lambda me, now: me.game.do("look 14")),  # nobody goes out while the house burns
             Chore("outfit", lambda me, now: me.crafts.outfit()),
@@ -99,7 +100,7 @@ def day():
 
 def ready():
     """What comes before a single trip that was asked for."""
-    return [Breath(), Undressed(), Leftovers(), Homeward(), Laden(), Hurt(), Hungry(), Chore("water", lambda me, now: me.water.water_low(), 2),
+    return [Breath(), Undressed(), Leftovers(), Overloaded(), Homeward(), Laden(), Hurt(), Hungry(), Chore("water", lambda me, now: me.water.water_low(), 2),
             Chore("cooking", lambda me, now: me.kitchen.serve(), 2), Unready()]
 
 
@@ -155,6 +156,17 @@ class Leftovers(State):
         e = self.loose.near(now.s)
         self.game.say(f"--- {now.clock}: back for what was {self.loose.told(e)}")
         self.loose.settle(e)
+
+
+class Overloaded(State):
+    """More on his back than he can carry: every step costs breath, and there is none left for a fight on the way."""
+
+    def wanted(self, now):
+        load = self.gear.load(now.s)
+        return f"carrying {load}% of what he can" if load > 100 and now.away and not self.foes.hostiles(now.s, 15) else None
+
+    def act(self, now):
+        self.inventory.unburden()
 
 
 class Homeward(State):

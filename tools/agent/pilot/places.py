@@ -136,19 +136,13 @@ class Places(Part):
                 "not the time for trips" if not (self.sky.out_hours(s) and self.sky.out_hours(s, 1)) else None)
 
     def pack(self):
-        """The last things before the door: breath, bandages, a weapon, and what cleans a wound on the way."""
+        """The last things before the door: breath, bandages, a weapon, and the kit."""
         self.body.rest(60, 4.5, False)
         self.body.bandages()
         self.gear.arm()
         self.body.festers = False
-        if "antiseptic" not in str(self.game.ask("inv")):  # a bite on the way festers before he is back
-            self.game.ask("take antiseptic")
-            self.game.ask("take 20 alcohol wipe")
+        self.inventory.pack()
         s = self.game.state()
-        if "soap bar" not in str(self.game.ask("inv")) and self.game.ask("take soap bar").get("ok"):  # for wounds on the way
-            n = sum(map(int, re.findall(r"(\d+) x soap bar", str(self.game.ask("inv")))))
-            if n > 4:
-                self.game.ask(f"drop {n - 4} soap bar")
         if self.body.worst_hp(s) < 3 or not self.sky.out_hours(s, 1):
             raise Stop("still not fit to go out: " + self.foes.describe(s, []))
 

@@ -21,6 +21,7 @@ class Game:
             "wielding": "crowbar", "effects": [], "wounds": [], "creatures": [], "messages": [],
             "map_radius": [20, 20], "map": ["." * 41] * 41, **state}
         self.minutes, self.asked, self.events = 10 * 60., [], []
+        self.things, self.capacity, self.room = [], 50., 60.  # [where, name, count, kg of one, litres of one]
 
     def reply(self, **more):
         h, m = divmod(self.minutes, 60)
@@ -47,7 +48,34 @@ class Game:
             self.minutes += 60 if "hour" in line else 30
         elif line.startswith("act pause"):
             self.minutes += .5
+        elif line == "weigh":
+            return self.weigh()
+        elif line.startswith(("take ", "drop ")) and self.things:
+            return self.move(line)
         return self.reply()
+
+    def carried(self):
+        return sum(n * kg for where, _name, n, kg, _l in self.things if where != "near")
+
+    def weigh(self):
+        return {"ok": True, "carried_kg": self.carried(), "capacity_kg": self.capacity,
+                "room_l": self.room - sum(n * litres for where, _name, n, _kg, litres in self.things if where == "carried"),
+                "things": [{"where": where, "name": name, "count": n, "kg": n * kg, "l": n * litres} for where, name, n, kg, litres in self.things]}
+
+    def move(self, line):
+        """`take @X,Y [N] NAME, ...` and `drop [N] NAME, ...`."""
+        here, there = ("near", "carried") if line.startswith("take") else ("carried", "near")
+        said = []
+        for part in re.sub(r"^\w+ (@\S+ )?", "", line).split(", "):
+            n, name = re.match(r"(?:(\d+) )?(.*)", part).groups()
+            for thing in [t for t in self.things if t[0] == here and name in t[1]]:
+                some = min(int(n or thing[2]), thing[2])
+                thing[2] -= some
+                self.things.append([there, thing[1], some, *thing[3:]])
+                said.append(f"You {'pick up' if there == 'carried' else 'drop'}: {some} {thing[1]}")
+        self.things = [t for t in self.things if t[2]]
+        self.s["carry"] = f"{100 * self.carried() / self.capacity:.0f}%"
+        return self.reply(ok=bool(said), messages=said)
 
     def enemy(self, **more):
         self.s["creatures"] = [{**ZOMBIE, **more}]

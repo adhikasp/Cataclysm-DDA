@@ -13,6 +13,7 @@ again from the top. So whatever grows urgent meanwhile comes first by itself, an
 
     out of breath, thirsty            Breath, Parched
     undressed, things lying about     Undressed, Leftovers
+    too heavy to walk or fight well   Overloaded
     away from home, laden             Homeward, Laden
     hurt, hungry                      Hurt, Hungry
     daily care and housekeeping       one Chore each
@@ -32,6 +33,17 @@ decides from the top.
 
 **What was put down, taken off or left behind is written down at once** (`loose.py`) and struck off when it is settled,
 so nothing is forgotten however the work ended.
+
+**What he carries is decided in one place** (`inventory.py`), by three questions:
+
+- *What does he keep on him?* The kit (`KIT` in `tables.py`: each thing with its reason and how many), what he wears and
+  wields, the guns with rounds in them and what feeds them. At home everything else is put away (`stash`), and before a
+  trip what is missing is fetched (`pack`).
+- *What does he take?* What is wanted or valuable, by worth for its weight. All fits: taken, no question. It does not:
+  the poorer thing makes room for the better one; when something valuable is at stake and it is not clear which is
+  better, the model is asked.
+- *What goes when it is too much?* The loot worth least for its weight, never the kit (`unburden`). Is only kit left and
+  it is still too heavy, somebody is asked. A heavy piece of the kit has to give its reason once a week.
 
 ## Who decides
 
@@ -67,7 +79,7 @@ No part has to look out for enemies or ask who is watching: the guard and the mi
 |---|---|
 | how it runs | `pilot` puts the parts together, `part` is what they have in common, `skills` the commands, `game` one command in and one answer out, `machine` the loop, `days` the states, `guard` danger on the way, `mind` who decides, `notes` what is remembered, `loose` unfinished business, `work` long actions, `tables` what things are |
 | danger | `foes` who is about and how strong, `combat` the encounter, `fight` one fight turn by turn, `moves` what can be done in a turn, `guns` firearms, sprays and stun guns |
-| himself | `body` wounds, breath, pain and sleep, `care` clean, fed, rested and in good spirits, `gear` worn, wielded and carried, `learning` skills, `people` other survivors |
+| himself | `inventory` what he carries, takes and drops, `body` wounds, breath, pain and sleep, `care` clean, fed, rested and in good spirits, `gear` worn, wielded and carried, `learning` skills, `people` other survivors |
 | the house | `house` doors and walls, `kitchen`, `fire`, `water`, `crafts` making, building and taking apart |
 | outside | `errands` which trip and how it went, `walking`, `places` the map, `looting`, `hunting`, `wilds` wild food, `sky` time, light and weather |
 

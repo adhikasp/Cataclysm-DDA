@@ -83,6 +83,8 @@ class Combat(Part):
             who = " and ".join(sorted({c["name"] for c in quick}))
             slow = min((c["dist"] for c in foes if c not in quick), default=99)
             told["leave"] = told.get("leave", "") + f"; the {who} is faster than the survivor and bites from behind all the way"
+            if "pass_by" in ways:
+                told["pass_by"] = f"; the {who} is faster than the survivor and will not be left behind: it comes while his back is turned"
             told["fight"] = f"; the {who} alone would be {self.foes.odds(s, quick):.1f} times as strong as the survivor" + \
                 (f", the others are {slow} m off" if slow < 99 else "")
         stance = self.mind.judge(

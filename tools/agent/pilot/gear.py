@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from .loose import BAGS, TAKEN_OFF
 from .part import Died, Interrupted, Part, Stop
 from .skills import skill
-from .tables import BAG, CLOTHES, GUN, KIT
+from .tables import BAG, CLOTHES, GUN
 
 
 class Gear(Part):
@@ -91,10 +91,7 @@ class Gear(Part):
         return sorted(best, reverse=True)
 
     def spare(self):
-        """Before a trip: something against pain, and a second weapon that fits a pocket. A spear that snaps in a
-        fight leaves bare hands."""
-        if not re.search("|".join(self.body.PILLS), str(self.game.ask("inv").get("inventory"))):  # pain halves his strength and his pace
-            any(self.game.ask(f"take 4 {pill}").get("ok") for pill in self.body.PILLS)
+        """Before a trip: a second weapon that fits a pocket. A spear that snaps in a fight leaves bare hands."""
         found = []
         for text in self.game.ask("gear").get("weapons", []):
             m = re.match(r"(.*) \((wielded|carried|nearby)\): .*Vs. Agile ([\d.]+), .*?(\d+) moves", text)
@@ -279,13 +276,6 @@ class Gear(Part):
         """How much he carries, in percent of what he can."""
         return int(re.sub(r"\D", "", str((s or self.game.state()).get("carry", ""))) or 0)
 
-    def overload(self):
-        """Over his limit every step costs breath, and a fight met without breath is lost: what stays is not for a rule to say."""
-        load = self.load()
-        if load > 100:
-            self.mind.handback("load", f"he carries {load}% of what he can: every step costs breath, and a fight on the way finds him without any",
-                          {"go": "on with it as it is, or after dropping something by hand"}, "", "go")
-
     def goggles(self, on):
         """Night vision shows a dark house and nobody sees it, unlike a lamp. Answers whether they are on."""
         def lit():
@@ -393,8 +383,9 @@ class Gear(Part):
         self.flashlight(False)
         self.goggles(False)
         self.guns.reload("flashlight (off")
-        r = self.game.do("drop all but " + ", ".join(KIT + self.guns.armoury() + [f"1 {w}" for w in [self.notes.trips.get("spare")] if w]))
+        r = self.game.do("drop all but " + ", ".join(self.inventory.keeps()))
         self.game.say(r.get("note", r.get("error", "")))
+        self.inventory.fresh()
         self.lighten()
         self.arm()
 

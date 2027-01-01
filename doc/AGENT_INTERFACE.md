@@ -38,6 +38,7 @@ or is cut short. `--json` prints the raw replies.
 | `state` | Date, hours since the start (`since_start`, in seconds), health, wounds, needs, focus and where it is heading, mood and what weighs on it, skills, visible creatures (people with `person`, `mood`, `wields`, `follows`), map around you, new messages |
 | `look [RADIUS] [TEXT]` | Visible items, furniture, doors, stairs and vehicles with offsets, or only those with TEXT in their name. Fire, smoke and the like come first, as DANGER |
 | `inv` | What you carry, bag by bag |
+| `weigh` | How much each thing carried or within reach weighs and how much room it takes, and the room left in the pockets |
 | `gear` | What is worn, with its encumbrance and weight, and every weapon in reach with the damage per second the game shows for it |
 | `info ITEM` | The game's description of an item on you or next to you |
 | `overmap [RADIUS]` | The known world map around you, with the nearest place of each kind |

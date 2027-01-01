@@ -28,10 +28,20 @@ class Guns(Part):
     def armoury(self):
         """What belongs to the guns that can shoot: an empty one is dead weight until rounds for it are found."""
         text = "\n".join(self.game.ask("inv").get("inventory", []))
-        return sorted({name for _n, name in self.at_hand()} |
-                      {re.sub(r"^\d+ (?:x )?", "", m) for m in re.findall(r"(?:\d+ x )?[\w./ -]*(?:magazine|9x19mm|5\.56x45mm|\.223 Rem|\.4[045] )[^,>\[\]⁺]*", text)
-                       for m in [m.strip()] if "box" not in m} |
+        mine = [name for _n, name in self.at_hand()]
+        return sorted(set(mine) | {n for gun in mine for n in self.feeds(gun) if n in text} |
                       (set(re.findall(r"\d+ x ([^,>:\[\]\n]*\b(?:arrow|bolt))\b", text)) if self.QUIET.search(text) else set()))  # they stay in the quiver
+
+    def feeds(self, gun):
+        """The rounds and magazines that go into that gun, as its description lists them."""
+        known = self.notes.trips.setdefault("feeds", {})
+        if gun not in known:
+            told = str(self.game.ask(f"info {gun}").get("info", ""))
+            lists = re.findall(r"^\W*(?:Variants|Types): (.*)", told, re.M)
+            if not lists:
+                return []
+            known[gun] = sorted({re.sub(r"^and |\(\d+\)$", "", n) for names in lists for n in names.split(", ")} - {"reloaded", "black powder"})
+        return known[gun]
 
     def worth_a_bullet(self, s, foes, odds, guns):
         """What speaks for and against a shot: rounds are few and a bang is heard by the whole street; some must never come close."""

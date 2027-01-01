@@ -1464,6 +1464,63 @@ void write_inventory( JsonOut &json )
     json.end_array();
 }
 
+// What the item screens tell of each thing: how heavy it is and how much room it takes, for what is carried
+// and for what lies within reach. "fits": a pocket has room for it.
+void write_weights( JsonOut &json )
+{
+    avatar &u = get_avatar();
+    json.member( "carried_kg", units::to_gram<double>( u.weight_carried() ) / 1000 );
+    json.member( "capacity_kg", units::to_gram<double>( u.weight_capacity() ) / 1000 );
+    json.member( "room_l", units::to_milliliter<double>( u.free_space() ) / 1000 );
+    struct lot {
+        int count = 0;
+        double grams = 0;
+        double milliliters = 0;
+        bool fits = true;
+    };
+    std::map<std::pair<std::string, std::string>, lot> lots;
+    const auto add = [&]( const std::string & where, const item & it, bool fits ) {
+        lot &l = lots[ { where, plain_name( it ) } ];
+        l.count += it.count();
+        l.grams += units::to_gram<double>( it.weight() );
+        l.milliliters += units::to_milliliter<double>( it.volume() );
+        l.fits = l.fits && fits;
+    };
+    if( const item_location wielded = u.get_wielded_item() ) {
+        add( "wielded", *wielded, true );
+    }
+    for( const item_location &worn : u.worn.top_items_loc( u ) ) {
+        for( const item *it : worn->all_items_container_top() ) {
+            const item_pocket *pocket = worn->contained_where( *it );
+            if( !pocket || pocket->is_type( pocket_type::CONTAINER ) ) {
+                add( "carried", *it, true );
+            }
+        }
+    }
+    for( const tripoint_bub_ms &p : get_map().points_in_radius( u.pos_bub(), 1 ) ) {
+        for( const item_location &loc : items_at( p ) ) {
+            if( !loc->made_of( phase_id::LIQUID ) ) {
+                add( "near", *loc, u.can_stash( *loc ) );
+            }
+        }
+    }
+    json.member( "things" );
+    json.start_array();
+    for( const auto &[key, l] : lots ) {
+        json.start_object();
+        json.member( "where", key.first );
+        json.member( "name", key.second );
+        json.member( "count", l.count );
+        json.member( "kg", std::round( l.grams ) / 1000 );
+        json.member( "l", std::round( l.milliliters ) / 1000 );
+        if( !l.fits ) {
+            json.member( "fits", false );
+        }
+        json.end_object();
+    }
+    json.end_array();
+}
+
 // What the character sheet and the item screens tell about fighting: what hinders, and how good each weapon is.
 void write_gear( JsonOut &json )
 {
@@ -2812,7 +2869,7 @@ wait_result start_command( const std::string &line )
         if( !route->empty() ) {
             u.set_destination( *route );
         }
-    } else if( name == "inv" || name == "gear" || name == "recipes" || ( name == "info" && words.size() >= 2 ) ) {
+    } else if( name == "inv" || name == "weigh" || name == "gear" || name == "recipes" || ( name == "info" && words.size() >= 2 ) ) {
         if( !in_game() ) {
             reply_error( "no game is running yet" );
         } else if( name == "info" ) {
@@ -2821,6 +2878,8 @@ wait_result start_command( const std::string &line )
             reply( [&]( JsonOut & json ) {
                 if( name == "inv" ) {
                     write_inventory( json );
+                } else if( name == "weigh" ) {
+                    write_weights( json );
                 } else if( name == "gear" ) {
                     write_gear( json );
                 } else {
