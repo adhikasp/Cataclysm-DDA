@@ -2218,7 +2218,10 @@ class Autopilot:
             elif last and last[-1] < 1000:
                 bad["food"] = [1, f"only {last[-1]} kcal eaten yesterday"]
             for k in ("iron", "calcium", "vitamin c"):
-                if self.diet.get(k, 100) < 65:
+                if self.diet.get(k, 100) >= 65:
+                    self.trips.setdefault("fed", {})[k] = now
+                # the menu counts from midnight: before the day's pill it says nothing yet
+                elif now - self.trips.setdefault("fed", {}).setdefault(k, now) > 48:
                     bad.setdefault(k, [1 + (self.diet[k] < 30), f"{k} intake {self.diet[k]}% of the need"])
         wounds = self.trips.setdefault("wounds", {})
         open_now = {f"{w['part']} {w['name']}" for w in s["wounds"] if not re.search("bruis|scratch", w["name"])}
@@ -3343,7 +3346,7 @@ class Autopilot:
         if where:
             dx, dy = (int(n) for n in where.split())
             self.go(f"{dx} {dy}")
-        t0, picked, tried, heed, fights = self.hours(self.state()), 0, set(), 20, 0
+        t0, picked, tried, heed, fights, hunts = self.hours(self.state()), 0, set(), 20, 0, 0
         walked = [[p // 24 for p in self.state()["pos"][:2]]]
         while self.hours(self.state()) - t0 < float(hours):
             s = self.state()
@@ -3363,6 +3366,10 @@ class Autopilot:
             if bad := self.unfit(s):
                 self.say(f"enough picked, {bad}")
                 break
+            if where and hunts < 2 and any(re.search(self.FOWL, c["name"]) and c["dist"] <= 25 and not c.get("dz") for c in s.get("creatures", [])):
+                hunts += 1
+                self.hunt_birds(20)
+                continue
             look = self.do("look 45")
             cx, cy, _z = look["center"]
             near = sorted(((max(abs(f["dx"]), abs(f["dy"])) - (8 if re.search("cattail|lotus", f["name"]) else 0), f)
@@ -3477,6 +3484,7 @@ class Autopilot:
     def forage_at(self, x, y):
         here = [p // 24 for p in self.state()["pos"][:2]]
         self.trips["foraged"][f"{x},{y}"] = self.hours(self.state())
+        self.bring_rocks()
         self.trips_file.write_text(json.dumps(self.trips))
         self.keep_save()
         try:
@@ -3582,6 +3590,14 @@ class Autopilot:
     def rocks(self):
         """How many throwing rocks are carried."""
         return sum(int(n or 1) for n in re.findall(r"(?:(\d+) x |[:>,\"] ?)rock\b", json.dumps(self.ask("inv"))))
+
+    def bring_rocks(self):
+        """The rocks that lie at home come along: where the birds are, there may lie none."""
+        for i in self.ask("look 9 rock").get("items", []):
+            if self.rocks() < 7 and any(re.fullmatch(r"(\d+ x )?rock", n) for n in i["names"]) and \
+                    self.ask(f"goto {i['dx']} {i['dy']}")["ok"]:
+                self.ask("take rock")
+                break
 
     def pick_rocks(self, near):
         """Take the rocks in sight so far off."""
@@ -3724,11 +3740,7 @@ class Autopilot:
         """Walk over those map tiles, pick up every egg in sight that is not rotten, and hunt the birds themselves."""
         been, got = self.trips.setdefault("egg_rounds", {}), 0
         self.keep_save()
-        for i in self.ask("look 9 rock").get("items", []):  # where the birds are, there may lie none
-            if self.rocks() < 7 and any(re.fullmatch(r"(\d+ x )?rock", n) for n in i["names"]) and \
-                    self.ask(f"goto {i['dx']} {i['dy']}")["ok"]:
-                self.ask("take rock")
-                break
+        self.bring_rocks()
         self.chosen = True
         try:
             for x, y in group[:5]:
