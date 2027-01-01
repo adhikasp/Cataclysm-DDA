@@ -303,6 +303,17 @@ class Fire(Part):
                             f"house (without a fire no cooking and no boiled water), {facts}", lambda group=group: self.gather_wood(group)))
         return out
 
+    def drag_to(self, goal):
+        """Walk there with what follows him. One walk ends where sight ends, so it is taken up again while it gets on."""
+        for _ in range(12):
+            before = self.game.state()["pos"]
+            self.work.undisturbed(f"goto @{goal[0]},{goal[1]}")
+            if (now := self.game.state()["pos"])[:2] == list(goal[:2]):
+                return True
+            if now == before:
+                return False
+        return False
+
     def drag_planks(self, piles, home):
         """From the farthest pile to the nearest, each added to what already follows, then home; says how many came along."""
         far = lambda a, b: max(abs(a[0] - b[0]), abs(a[1] - b[1]))
@@ -313,7 +324,9 @@ class Fire(Part):
                 break
             goal = max(nearer, key=lambda p: far(p, home)) if at is None else min(nearer, key=lambda p: far(p, at))
             n = piles.pop(goal)
-            if not self.work.undisturbed(f"goto @{goal[0]},{goal[1]}") or self.game.state()["pos"][:2] != list(goal):
+            if at is None:
+                self.walking.go(f"@{goal[0]},{goal[1]}")
+            elif not self.drag_to(goal):
                 continue
             if self.walking.grab("plank", f"@{home[0]},{home[1]}")["ok"]:
                 got, at = got + n, goal
@@ -321,7 +334,7 @@ class Fire(Part):
             self.notes.seen.pop(f"{goal[0]},{goal[1]},{z}", None)
         if not got:
             return 0
-        self.work.undisturbed(f"goto @{home[0]},{home[1]}")
+        self.drag_to(home)
         x, y = self.game.state()["pos"][:2]
         self.walking.let_go()
         self.notes.note_items(self.game.do("look 12"))

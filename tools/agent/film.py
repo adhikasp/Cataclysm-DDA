@@ -22,6 +22,8 @@ except ImportError:  # enough for the story alone, as in the tests
 
 W, H, MAP_W = 1920, 1080, 1240
 GAME = (51, 40, 877, 760)  # the part of the game's picture to show, with the survivor in the middle
+SURVIVOR = 381  # how far down in the game's picture
+FULL, FASTER = 6, 8  # after so many pictures at one spot with nobody about, only every eighth is shown
 X, RIGHT = MAP_W + 32, W - 32
 SURFACE, LINE, INK, DIM = "#191919", "#383838", "#efefef", "#9c9c9c"
 BY = {"rule": ("#9c9c9c", "Fixed rule"), "model": ("#338ced", "Decision model"), "watcher": ("#e76624", "{watcher}")}
@@ -76,7 +78,8 @@ def write(d, x, y, text, size, fill=INK, bold=False, width=RIGHT - X, most=1):
 def plain(text):
     """Without the signs the game puts before names, and only what matters most of a long explanation."""
     text = re.sub(r"(?<!\S)(?:[|\\/.]{1,2}|\++) (?=\w)|⁺", "", text or "")
-    return re.split(r"; |: (?=about|\d)| \(without|, \d+ map tiles? (?:\w+ )?from home", text)[0].strip()
+    text = re.sub(r"(?i)fetch what is his own and was put down: ", "Fetch back: ", text)
+    return re.split(r"; |: (?=about|\d|for two)|: [\w ]+, now \d| by day \(| \(without|, its health is|, \d+ map tiles? (?:\w+ )?from home", text)[0].strip()
 
 
 def upper(text):
@@ -134,7 +137,7 @@ class Story:
             self.decided("watcher", told, e["note"])
             asked, unsure = re.split(r" \(the model ", e["asked"])[0], re.search(r"\(the model leans to .*?(\d+%) sure", e["asked"])
             asked = re.split(r"(?<=\?) ", plain(asked))[0]
-            self.card = (upper(asked) + (f" The decision model was only {unsure[1]} sure." if unsure else ""), told, upper(e["note"]))
+            self.card = (upper(re.sub(r"(?<=[a-z])_(?=[a-z\d])", " ", asked)) + (f" The decision model was only {unsure[1]} sure." if unsure else ""), told, upper(e["note"]))
             return min(6, 1.5 + len(" ".join(self.card)) / 45)
         if e["by"] == "rule" and e["leans"]:
             return 0  # too unsure: the watcher's answer comes next
@@ -186,9 +189,13 @@ def picture(folder, frame, story, trail, extent, home, card):
     with Image.open(folder / frame["frame"]) as game:
         page.paste(game.convert("RGB").crop(GAME).resize((MAP_W, H), Image.Resampling.LANCZOS), (0, 0))
     d = ImageDraw.Draw(page, "RGBA")
-    clock = re.sub(r":\d\d (?=[AP]M)", " ", frame["time"])
+    x, y = MAP_W / 2, H * (SURVIVOR - GAME[1]) / (GAME[3] - GAME[1])
+    if not frame["asleep"]:
+        d.ellipse((x - 40, y - 40, x + 40, y + 40), None, "#0b0b0b", 7)
+        d.ellipse((x - 38, y - 38, x + 38, y + 38), None, BY["watcher"][0], 4)
+    clock = re.sub(r":\d\d ?(?=[AP]M)", " ", frame["time"])
     d.text((X, 20), clock, INK, font(64, True))
-    d.text((RIGHT, 32), frame["date"], INK, font(26), anchor="ra")
+    d.text((RIGHT, 32), re.sub(r"^\w+, ", "", frame["date"]), INK, font(26), anchor="ra")
     d.text((RIGHT, 66), f"{frame['weather']}, {'outside' if frame['outside'] else 'inside'}", DIM, font(24), anchor="ra")
 
     y = write(d, X, 118, story.doing or "Getting started", 36, bold=True, most=2)
@@ -202,13 +209,19 @@ def picture(folder, frame, story, trail, extent, home, card):
     write(d, X, 304, "Who decided", 22, DIM)
     y = 340
     for by, text, more in story.feed[::-1]:
-        lines = wrapped(text, font(25), RIGHT - X - 28, 2)
-        if y + 30 + 33 * len(lines) > 690:
+        lines, note = wrapped(text, font(25), RIGHT - X - 28, 2), []
+        if by == "watcher":  # the reason is a sentence or two: below, not behind the name
+            note, more = wrapped(upper(more), font(20), RIGHT - X - 28, 3) if more else [], ""
+        end = y + 24 + 33 * len(lines) + 26 * len(note)
+        if end > 690:
             break
         colour, name = BY[by]
-        d.rounded_rectangle((X, y + 3, X + 8, y + 24 + 33 * len(lines)), 4, colour)
+        d.rounded_rectangle((X, y + 3, X + 8, end), 4, colour)
         write(d, X + 24, y, name.format(watcher=story.watcher) + (f" · {more}" if more else ""), 20, DIM, width=RIGHT - X - 28)
-        y = write(d, X + 24, y + 26, text, 25, width=RIGHT - X - 28, most=2) + 12
+        y = write(d, X + 24, y + 26, text, 25, width=RIGHT - X - 28, most=2)
+        for line in note:
+            y = write(d, X + 24, y, line, 20, DIM)
+        y += 12
 
     d.line((X, 700, RIGHT, 700), LINE, 2)
     hp = {k: bars(v) for k, v in frame["hp"].items()}
@@ -224,7 +237,7 @@ def picture(folder, frame, story, trail, extent, home, card):
 
     way(d, (X, 866, X + 300, 1060), trail, extent, home)
     y = 866
-    for m in dict.fromkeys(re.sub(r"^[\d:]+ [AP]M ", "", m) for m in frame["messages"]):
+    for m in dict.fromkeys(re.sub(r"^[\d:]+ ?[AP]M ", "", m) for m in frame["messages"]):
         lines = wrapped(plain(m), font(20), RIGHT - X - 324, 3)
         if y + 26 * len(lines) > 1064:
             break
@@ -256,9 +269,22 @@ def last_told(frames):
     return kept
 
 
+def with_clock(frames):
+    """The survivor does not always carry a clock; the seconds since the start tell how late it was."""
+    offset = None
+    for f in frames:
+        if t := re.match(r"(\d+):(\d\d):(\d\d) ?([AP])M", f["time"]):
+            offset = (int(t[1]) % 12 + 12 * (t[4] == "P")) * 3600 + int(t[2]) * 60 + int(t[3]) - f["since_start"]
+        elif offset is not None:
+            at = (offset + f["since_start"]) % 86400
+            f["time"] = f"{at // 3600 % 12 or 12}:{at // 60 % 60:02}:{at % 60:02} {'AP'[at >= 43200]}M"
+    return frames
+
+
 def shots(frames, said, watcher, fps, day=None):
     """What to show, one after the other. @return [(frame, story, trail, card, for how many pictures)]"""
     story, trail, said, before = Story(watcher), [], sorted(said, key=lambda e: e["at"]), None
+    idle = 0
     for f in frames:
         while said and said[0]["at"] <= f["at"]:
             e = said.pop(0)
@@ -267,12 +293,14 @@ def shots(frames, said, watcher, fps, day=None):
                 yield before, story, trail, story.card, round(hold * fps)
             story.card = None
         story.seen(f)
+        idle = idle + 1 if before and before["pos"] == f["pos"] and not f["enemies"] and not f["asleep"] else 0
         before = f
         if day and day not in f["date"]:
             continue
         if not trail or trail[-1] != f["pos"][:2]:
             trail.append(f["pos"][:2])
-        yield f, story, trail, None, 1
+        if idle <= FULL or idle % FASTER == 0:
+            yield f, story, trail, None, 1
 
 
 def main():
@@ -285,7 +313,7 @@ def main():
     a.add_argument("--watcher", default="Claude", help="who answers what the autopilot hands back")
     a.add_argument("--home", help="X,Y")
     a = a.parse_args()
-    frames = last_told(read(a.folder / "frames.jsonl"))
+    frames = with_clock(last_told(read(a.folder / "frames.jsonl")))
     shown = [f["pos"] for f in frames if not a.day or a.day in f["date"]]
     if not shown:
         sys.exit("no pictures of that day")

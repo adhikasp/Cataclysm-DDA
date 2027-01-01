@@ -2945,6 +2945,25 @@ wait_result start_command( const std::string &line )
                 break;
             }
         }
+        // What is dragged stays behind at a window, a car or deep water: go round those.
+        const auto loses_load = []( const tripoint_bub_ms & p ) {
+            map &here = get_map();
+            return !here.can_put_items( p ) || here.veh_at( p ) ||
+                   here.has_flag( ter_furn_flag::TFLAG_DEEP_WATER, p );
+        };
+        if( u.is_hauling() && std::any_of( route->begin(), route->end(), loses_load ) ) {
+            const std::vector<tripoint_bub_ms> round = get_map().route( u.pos_bub(),
+                    pathfinding_target::point( route->back() ), u.get_pathfinding_settings(),
+            [&]( const tripoint_bub_ms & p ) {
+                return g->is_dangerous_tile( p ) || loses_load( p ) || in_the_way( p, 1 ) ||
+                       !( knows_tile( p ) || u.sees( get_map(), p ) );
+            } );
+            if( round.empty() ) {
+                reply_error( "what you drag cannot follow on any way there that you know of" );
+                return wait_result::idle;
+            }
+            route = round;
+        }
         if( const Creature *const blocker = route->empty() ? nullptr : in_the_way( route->front(), 0 ) ) {
             reply_error( blocker->disp_name() + " stands in the only way there" );
             return wait_result::idle;

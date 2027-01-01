@@ -37,6 +37,18 @@ class Gait(unittest.TestCase):
         self.assertEqual(("walk", 0), (self.g.s["move_mode"], getattr(self.g, "ran", 0)))
 
 
+class Dragging(unittest.TestCase):
+    def test_a_walk_that_stops_halfway_is_taken_up_again(self):
+        g = Game()
+        p = pilot(g)
+        x, y, z = g.s["pos"]
+        stops = [[x + 30, y, z], [x + 60, y, z], [x + 70, y, z]]
+        p.work.undisturbed = lambda _line: g.s.update(pos=stops.pop(0)) or True
+        self.assertTrue(p.fire.drag_to([x + 70, y]))
+        p.work.undisturbed = lambda _line: True  # no step nearer: it does not try for ever
+        self.assertFalse(p.fire.drag_to([x, y]))
+
+
 class Detour(unittest.TestCase):
     def test_a_detour_is_kept_to_until_it_is_shut(self):
         g = Game()

@@ -9,7 +9,7 @@ from pilot.game import Game
 
 
 def frame(n, at, date="Monday, Jul 27", **more):
-    return {"frame": f"{n:06}.jpg", "at": at, "since_start": at, "date": date, "pos": [at, 0, 0], "asleep": False} | more
+    return {"frame": f"{n:06}.jpg", "at": at, "since_start": at, "date": date, "pos": [at, 0, 0], "asleep": False, "enemies": 0} | more
 
 
 class Film(unittest.TestCase):
@@ -17,6 +17,7 @@ class Film(unittest.TestCase):
         self.assertEqual(film.plain("took: |. rock, ++ M4 carbine"), "took: rock, M4 carbine")
         self.assertEqual(film.plain("You hit. The zombie dies!"), "You hit. The zombie dies!")
         self.assertEqual(film.plain("pick wild food at the pond, 3 map tiles from home, 4 to walk; nothing"), "pick wild food at the pond")
+        self.assertEqual(film.plain("strike the zombie next to you, its health is 5 of 5"), "strike the zombie next to you")
 
     def test_leaves_out_what_was_undone(self):
         frames = [frame(0, 10), frame(1, 20), frame(2, 30), {**frame(3, 40), "since_start": 15}]
@@ -41,6 +42,16 @@ class Film(unittest.TestCase):
         said = [{"at": 1, "state": "health", "why": "due"}, {"at": 2, "state": "Tired", "why": "night"}]
         story = list(film.shots([frame(0, 10)], said, "Claude", 10))[-1][1]
         self.assertEqual(story.feed, [("rule", "Going to sleep", "Night")])
+
+    def test_hours_at_one_spot_run_faster(self):
+        still = [{**frame(n, n), "pos": [5, 5, 0]} for n in range(30)]
+        self.assertEqual([f["at"] for f, *_ in film.shots(still, [], "Claude", 10)], [0, 1, 2, 3, 4, 5, 6, 8, 16, 24])
+        still[20]["enemies"] = 1
+        self.assertIn(20, [f["at"] for f, *_ in film.shots(still, [], "Claude", 10)])
+
+    def test_tells_the_time_without_a_clock(self):
+        frames = [frame(0, 10, time="11:59:50 AM"), frame(1, 30, time="???"), frame(2, 43300, time="Early evening")]
+        self.assertEqual([f["time"] for f in film.with_clock(frames)], ["11:59:50 AM", "12:00:10 PM", "12:01:20 AM"])
 
     def test_only_the_day_asked_for(self):
         frames = [frame(0, 10), frame(1, 20, "Tuesday, Jul 28")]
