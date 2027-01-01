@@ -4514,6 +4514,8 @@ class Autopilot:
             found = self.options()
             found = [o for o in found if not self.avoided(o[2], o[3])]
             s = self.state()
+            if not self.dark(s, -1) and self.hours(s) - self.trips.get("errand", -99) < 3:  # asked and answered: he rests by day
+                raise Stop("nothing now that is worth a trip")
             hx, hy = (p // 24 for p in self.base_tile()[:2])
             places, todo = {}, {f"fetch_{i + 1}": a for i, a in enumerate(self.food_spots()[:3])}
             for o in found[:12]:
