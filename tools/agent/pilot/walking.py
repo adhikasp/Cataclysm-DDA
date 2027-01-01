@@ -596,7 +596,7 @@ class Walking(Part):
         tiles = [(x, y) for x, y, z in (map(int, k.split(",")) for k in self.notes.seen)
                  if z == home[2] and max(abs(x - home[0]), abs(y - home[1])) <= 9]
         been = [tuple(home[:2])]
-        while tiles and len(been) < 6 and not self.notes.trips.get("wooden"):
+        while tiles and len(been) < 6 and not self.notes.wooden(home[2]):
             far = lambda t: min(max(abs(t[0] - a), abs(t[1] - b)) for a, b in been)
             goal = min((t for t in tiles if far(t) >= 6), default=None, key=lambda t: max(abs(t[0] - home[0]), abs(t[1] - home[1])))
             if not goal:
@@ -609,7 +609,7 @@ class Walking(Part):
             self.notes.note_items(self.game.do("look 10"))
         self.notes.keep_notes()
         self.notes.at_base()
-        return bool(self.notes.trips.get("wooden"))
+        return bool(self.notes.wooden(home[2]))
 
     def way_into(self, x, y):
         """What he saw through a window has no known way to it: walk round, open or lever what is shut."""

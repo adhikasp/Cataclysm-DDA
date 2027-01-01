@@ -104,12 +104,17 @@ class Notes(Part):
                         max(abs(store[0] - x), abs(store[1] - y)) <= 20:
                     self.trips["hearth"] = [x, y, cz]
         if home and home[2] == cz and max(abs(home[0] - cx), abs(home[1] - cy)) <= 25:
-            for at in [a for a in wooden if max(abs(n - c) for n, c in zip(map(int, a.split(",")), (cx, cy))) <= 1]:
-                del wooden[at]
+            for x, y in self.wooden(cz):
+                if max(abs(x - cx), abs(y - cy)) <= 1:
+                    del wooden[f"{x},{y},{cz}"]
             for f in look.get("features", []):
                 x, y = cx + f["dx"], cy + f["dy"]
                 if re.search(self.crafts.WOODEN, f["name"]) and max(abs(home[0] - x), abs(home[1] - y)) <= 14:
-                    wooden[f"{x},{y}"] = f["name"]
+                    wooden[f"{x},{y},{cz}"] = f["name"]
+
+    def wooden(self, floor):
+        """Where wooden furniture is known to stand on that floor of the house."""
+        return [(x, y) for x, y, *z in (map(int, k.split(",")) for k in self.trips.get("wooden", {})) if z == [floor]]
 
     @skill("base")
     def base(self):

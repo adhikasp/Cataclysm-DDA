@@ -106,10 +106,9 @@ class Fire(Part):
         for _ in range(9):
             look = self.game.do("look 15")
             self.notes.note_items(look)
-            x, y, _z = look["center"]
+            x, y, z = look["center"]
             near = sorted((max(abs(a - x), abs(b - y)), a - x, b - y)
-                          for a, b in (map(int, k.split(",")) for k in self.notes.trips.get("wooden", {}))
-                          if (a, b) not in self.combat.holds)
+                          for a, b in self.notes.wooden(z) if (a, b) not in self.combat.holds)
             if not near:
                 if self.walking.walk_rooms():
                     continue
@@ -119,7 +118,7 @@ class Fire(Part):
                 break
             self.work.undisturbed(f"goto @{x + dx},{y + dy} 1")  # in another room
             if self.game.state()["pos"][:2] == [x, y]:
-                self.notes.trips["wooden"].pop(f"{x + dx},{y + dy}", None)
+                self.notes.trips["wooden"].pop(f"{x + dx},{y + dy},{z}", None)
         else:
             return False
         self.crafts.smash(f"@{x + dx},{y + dy}")
@@ -129,7 +128,7 @@ class Fire(Part):
         if not gone:
             self.combat.holds.add((x + dx, y + dy))
         self.notes.at_base()
-        return gone or any((a, b) not in self.combat.holds for a, b in (map(int, k.split(",")) for k in self.notes.trips["wooden"]))
+        return gone or any(at not in self.combat.holds for at in self.notes.wooden(z))
 
     def cut_tree(self, far=14):
         """Break the nearest young tree around the hearth under the open sky: sticks and splinters for the fire."""
