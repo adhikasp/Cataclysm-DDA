@@ -2274,6 +2274,9 @@ class Autopilot:
             self.pass_time(120)
             return None
         self.do("look 14")  # for the fire watch: nobody goes out while the house burns
+        if not self.away(s) and re.search("hungry|famish|starv|thirst|parched", s["hunger"] + s["thirst"], re.I):
+            self.needs()  # nobody decides or walks well on an empty stomach
+            s = self.state()
         self.day_report(s, clock)
         self.water_low(2)
         if not self.dark(s, -1) and self.errand(s, clock):
@@ -2339,6 +2342,10 @@ class Autopilot:
             return False
         self.say(f"--- {clock}: {options[choice][:150]}")
         todo[choice][1]()
+        if not self.away(self.state()):  # what was brought goes into the pot and the stomach, not on the heap
+            self.kitchen()
+            if re.search("hungry|famish|starv", self.state()["hunger"], re.I):
+                self.eat_up()
         return True
 
     def thin_out(self):
@@ -3949,7 +3956,7 @@ class Autopilot:
         """Eat or drink the best thing at hand; its name, or None."""
         s = self.state()  # before the menu opens
         now = self.hours(s)
-        thin = self.thin(s)
+        thin, light = self.thin(s), re.search("underweight|emaciat|skelet", s.get("weight_feeling", ""), re.I)
         found, today, r = self.pantry()
         self.too_full = False
         best, spoons = [], []
@@ -3969,7 +3976,7 @@ class Autopilot:
                 best.append((quench / 5 + joy - 60 * strong - 30 * awake - 20 * raw, name))
             elif not drink and kcal >= 50 and quench < 40 and not strong:
                 best.append((kcal / 25 + joy + 10 * soon + min(quench, 0) / 4, name))
-            elif not drink and kcal >= 15 and -10 < quench < 40 and joy > -6 and not strong:
+            elif not drink and kcal >= 15 and -10 < quench < 40 and joy > (-10 if light else -6) and not strong:  # bitter greens feed too
                 spoons.append((kcal / 25 + joy, name))
         if not drink and today > 3500:  # hunger comes back sooner than the body needs anything
             self.close()
