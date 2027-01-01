@@ -2212,7 +2212,8 @@ class Autopilot:
               ("scrap of fish", "cooked scrap of fish", False), ("wild vegetables", "cooked wild vegetables", True),
               ("uncooked TV dinner", "cooked TV dinner", True), ("raw (?:macaroni|spaghetti)", "boiled noodles", False),
               ("raw potato", "boiled potato", True), ("dried lentils", "cooked lentils", False),
-              ("bread flour", "flatbread", True)]
+              ("bread flour", "flatbread", True), (r"(?<!bread )flour", "flatbread", True)]
+    FLOUR = 12.5  # grams in a spoon
     HEARTH = "oven", "fireplace", "wood stove", "brazier", "fire ring"
 
     def at_hand(self, pattern, radius=1):
@@ -2220,9 +2221,11 @@ class Autopilot:
         look, n = self.ask(f"look {radius}"), 0
         for i in look["items"]:
             for text in i["names"] + i.get("inside", []):
-                for m in re.finditer(rf"(?:(\d+) (?:x )?|([\d.]+)(m?)L )?(?<!cooked )(?:\b{pattern})([^,>]*)", text):
+                for m in re.finditer(rf"(?:(\d+) (?:x )?|([\d.]+)(m?)L |([\d.]+)lbs )?(?<!cooked )(?:\b{pattern})([^,>]*)", text):
                     much = float(m[2]) / (250 if m[3] else .25) if m[2] else int(m[1] or 1)  # a portion is 250 mL
-                    n += int(much) * ("rotten" not in m[4])
+                    if m[4] and "flour" in pattern:
+                        much = float(m[4]) * 453.6 / self.FLOUR
+                    n += int(much) * ("rotten" not in m[5])
         return n
 
     def to_cook(self):
@@ -2232,8 +2235,8 @@ class Autopilot:
         look = self.ask("look 1")
         at = [int(n) - c for n, c in zip(tile[1:].split(","), look["center"])]
         text = "; ".join(n for i in look["items"] if [i["dx"], i["dy"]] == at for n in i["names"] if "burnt" not in n)
-        return sum(int(m[1] or 1) * (3 if m[2] == "plank" else 1)
-                   for m in re.finditer(r"(?:(\d+) x )?(splintered wood|plank|stick)", text))
+        return sum(int(m[1] or 1) * {"plank": 3, "wooden panel": 9}.get(m[2], 1)
+                   for m in re.finditer(r"(?:(\d+) x )?(splintered wood|small wood block|plank|wooden panel|stick)", text))
 
     def feed(self, tile, wood):
         """Carry wood to the hearth until that much lies there, a plank counts for three."""
@@ -2247,7 +2250,7 @@ class Autopilot:
                 x, y, z = (int(n) for n in at.split(","))
                 away = max(abs(x - cx), abs(y - cy))
                 if z == cz and away <= 25 and f"@{x},{y}" != tile and (x, y) not in failed:
-                    todo += [(away, x, y, kind) for kind in ("splintered wood", "plank")
+                    todo += [(away, x, y, kind) for kind in ("splintered wood", "small wood block", "plank", "wooden panel")
                              if any(re.match(rf"(\d+ x )?{kind}", n) for n in names)]
             todo.sort()
             if not todo:
@@ -2255,10 +2258,10 @@ class Autopilot:
             _d, x, y, kind = todo[0]
             self.undisturbed(f"goto @{x},{y} 1")
             self.note_items(self.do("look 2"))
-            if kind == "plank":  # too long for any bag
-                r = self.ask(f"wield @{x},{y} plank")
+            if kind in ("plank", "wooden panel"):  # too long for any bag
+                r = self.ask(f"wield @{x},{y} {kind}")
                 if not r["ok"]:
-                    r = self.ask("wield plank")
+                    r = self.ask(f"wield {kind}")
                 if "Stop wielding" in str(r.get("menu")):
                     r = self.ask("pick Drop item")
             else:
@@ -2346,6 +2349,9 @@ class Autopilot:
                     n = min(n // 11, 3)
                 if dish == "boiled noodles" and self.at_hand("clean water") < n:
                     self.boil(tile, 8)
+                if dish == "flatbread" and n and self.at_hand("clean water") < 2 * n:  # two glasses each
+                    self.boil(tile, 8)
+                    n = min(n, self.at_hand("clean water") // 2)
                 while n > 0:
                     some = min(n, 1 if dish == "flatbread" else 4)
                     self.light(tile, 5)
