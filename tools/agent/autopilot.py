@@ -545,9 +545,14 @@ class Autopilot:
         rx, ry = s["map_radius"]
         if not home or home[2] != s["pos"][2] or max(abs(home[0] - px), abs(home[1] - py)) > 6:
             return None
-        for x, y in self.spread(s, [(0, 0)]):
+        inside = self.spread(s, [(0, 0)])
+        for x, y in inside:
             if max(abs(x), abs(y)) >= min(18, rx, ry) and s["map"][y + ry][x + rx] != " ":
                 return [px + x, py + y]
+        for f in self.ask("look 14 window").get("features", []):  # on the map one without glass looks like any other
+            if re.search("empty window|window frame|broken", f["name"]) and \
+                    any((f["dx"] + a, f["dy"] + b) in inside for a in (-1, 0, 1) for b in (-1, 0, 1)):
+                return [px + f["dx"], py + f["dy"]]
         return None
 
     HEAVY = r"speaker cabinet|glass front cabinet|refrigerator|dresser|wardrobe|bookcase|locker|washing machine|clothes dryer|display rack"
@@ -1671,12 +1676,16 @@ class Autopilot:
                     if iz == z and 5 < away < 40 and any(re.fullmatch(rf"(\d+ x )?{re.escape(want)}s?", n)
                                                          for n in names):
                         heaps.append((away, ix, iy))
-                if heaps:
-                    _away, ix, iy = min(heaps)
-                    beside = self.do(f"goto {tile} 1")["pos"]
-                    self.haul(f"@{ix},{iy}", f"@{beside[0]},{beside[1]}", want)
+                for _away, ix, iy in sorted(heaps):
                     self.seen[f"{ix},{iy},{z}"] = []  # what is left there shows in the next look
-                    return True
+                    beside = self.do(f"goto {tile} 1")["pos"]
+                    try:
+                        self.haul(f"@{ix},{iy}", f"@{beside[0]},{beside[1]}", want)
+                        return True
+                    except Died:
+                        raise
+                    except Stop as e:  # used up since it was seen there
+                        self.say(f"no {want} at @{ix},{iy} any more: {e}")
         return False
 
     def push(self, start, end, *full):
