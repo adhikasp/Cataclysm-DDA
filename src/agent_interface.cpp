@@ -516,9 +516,19 @@ double walking_cost( const avatar &u )
                      u.get_modifier( character_modifier_move_mode_move_cost_mod ) );
 }
 
+// Damage per second with this weapon to that kind of monster, its dodging and armor taken off: a point that
+// cuts up a zombie slides off the bones of a skeletal dog, and whoever strikes it sees that.
+double harm_done( const item &weapon, const monster &mon )
+{
+    monster like( mon.type->id );
+    return weapon.effective_dps( get_avatar(), like );
+}
+
 void write_creatures( JsonOut &json )
 {
     const avatar &u = get_avatar();
+    const item_location wielded = u.get_wielded_item();
+    const item bare;
     json.member( "creatures" );
     json.start_array();
     for( const seen_creature &s : seen_creatures() ) {
@@ -540,6 +550,7 @@ void write_creatures( JsonOut &json )
             const double ours = u.get_speed() * 100.0 / walking_cost( u );
             json.member( "pace", still || ours <= 0 ? 0.0 :
                          std::round( 10.0 * mon->speed_rating() * 100.0 / ours ) / 10.0 );
+            json.member( "harm", std::round( 10.0 * harm_done( wielded ? *wielded : bare, *mon ) ) / 10.0 );
         }
         json.end_object();
     }
@@ -1410,6 +1421,14 @@ void write_gear( JsonOut &json )
                                    worn->get_avg_encumber( u ), units::to_gram<double>( worn->weight() ) / 1000 ) );
     }
     json.end_array();
+    const monster *nearest = nullptr;
+    for( const seen_creature &s : seen_creatures() ) {
+        const monster *const mon = s.critter->as_monster();
+        if( mon && mon->attitude_to( u ) == Creature::Attitude::HOSTILE &&
+            ( !nearest || rl_dist( u.pos_bub(), mon->pos_bub() ) < rl_dist( u.pos_bub(), nearest->pos_bub() ) ) ) {
+            nearest = mon;
+        }
+    }
     std::map<std::string, std::pair<double, std::string>> weapons;
     const auto rate = [&]( const item & it, const std::string & where ) {
         const std::map<std::string, double> dps = it.dps( true, false );
@@ -1419,8 +1438,13 @@ void write_gear( JsonOut &json )
             best = std::max( best, d.second );
             text += string_format( "%s %.1f, ", d.first, d.second );
         }
+        if( nearest ) {
+            text += string_format( "against the %s here %.1f, ", remove_color_tags( nearest->get_name() ),
+                                   harm_done( it, *nearest ) );
+        }
         const std::string name = plain_name( it );
-        if( best < 3 || weapons.count( name ) ) {
+        // weak from pain, no weapon at all reaches 3, and the best of them is still better than a fist
+        if( best < std::min( 3.0, 0.4 * u.get_str() ) || weapons.count( name ) ) {
             return;
         }
         weapons[name] = { best, string_format( "%s (%s): damage per second %s%d moves, %.1f%% of stamina per blow%s",

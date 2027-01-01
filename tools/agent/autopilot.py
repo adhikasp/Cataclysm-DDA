@@ -474,7 +474,9 @@ class Autopilot:
         ours = 4.5 * self.worst_hp(s) / 5 * (.35 + .65 * self.bars(s["stamina"]) / 5) * pain * self.grip(s)
         first = min(foes, key=lambda c: c["dist"], default=None)
         blunt = bool(first and re.search(self.ARMOURED, first["name"], re.I) and re.search(self.BLADES, s["wielding"], re.I))
-        return self.danger(foes) * crowd * (2 if blunt else 1) / max(ours, .1)
+        harm = first.get("harm") if first else None  # the game's figure for this weapon on this enemy, armour taken off
+        vain = 2 if blunt else 1 if harm is None else min(4, max(1, 1.5 / max(harm, .1)))
+        return self.danger(foes) * crowd * vain / max(ours, .1)
 
     @staticmethod
     def grip(s):
@@ -493,6 +495,10 @@ class Autopilot:
             text += f" The survivor moves and strikes at {s['speed']}% of the normal speed."
         if s.get("can_run") is False:
             text += " Running is not possible."
+        for name, harm in {c["name"]: c["harm"] for c in s.get("creatures", []) if c["attitude"] == "hostile" and
+                           c["dist"] <= 30 and c.get("harm", 9) < 1}.items():
+            text += f" Blows with what is in hand do next to nothing to the {name} ({harm} damage per second)" + \
+                (": points and edges slide off bones, a heavy blunt thing breaks them." if "skelet" in name else ".")
         if re.match(r"(\|\.|\\\.|\.)", s["wielding"]):
             text += " The weapon is close to breaking."
         elif s["wielding"].startswith("|\\"):
@@ -837,7 +843,8 @@ class Autopilot:
     def suit(self, foes):
         """The right weapon in hand for what comes: a blade does nothing to armour, a bar costs breath."""
         first = min(foes, key=lambda c: c["dist"])
-        hard = bool(re.search(self.ARMOURED, first["name"], re.I)) or \
+        hard = first.get("harm", 9) < 1 if "harm" in first else bool(re.search(self.ARMOURED, first["name"], re.I))
+        hard = hard or \
             self.shrugged.get(first["name"], 0) >= (3 if self.pace(first) < 1.15 else 6)  # slow blows miss the quick ones
         s = self.do("state")
         before = s["wielding"]
@@ -870,6 +877,8 @@ class Autopilot:
                 agile, armoured, cost = (float(n) for n in m.groups()[2:])
                 # a kitchen blade cuts bare skin well and does nothing at all to a shell or a uniform
                 good = armoured if hard else .8 * agile + .4 * armoured
+                if hard and (real := re.search(r"against the .*? here ([\d.]+)", text)):  # its own armour: bones turn a spear, not a club
+                    good = float(real[1])
                 best.append((good / ((2 if tired else 30) + cost), m[1], m[2], cost))
         # a change costs time and leaves the old one lying about: only for something clearly better
         mine = max((b[0] for b in best if b[2] == "wielded"), default=0)
@@ -3977,6 +3986,7 @@ class Autopilot:
             dx, dy = (int(n) for n in where.split())
             self.go(f"{dx} {dy}")
         t0, picked, tried, heed, fights, hunts = self.hours(self.state()), 0, set(), 20, 0, 0
+        known = len(self.sighted(t0))
         sated = False
         walked = [[p // 24 for p in self.state()["pos"][:2]]]
         self.full_bags, ate = False, -1
@@ -3991,6 +4001,7 @@ class Autopilot:
                     continue
                 fights += 1
                 here = [p // 24 for p in self.state()["pos"][:2]]
+                known = len(self.sighted(t0))
                 if where and (max(abs(a - b) for a, b in zip(here, walked[0])) > 2 or not self.picks_on(picked, fights, here)):
                     self.say("enough picked after that")
                     break
@@ -3998,6 +4009,12 @@ class Autopilot:
             if bad := self.unfit(s):
                 self.say(f"enough picked, {bad}")
                 break
+            if where and len(afar := self.sighted(t0)) > known:  # seen from here, but not met yet: go on, or not
+                known = len(afar)
+                if not self.picks_on(picked, fights, [p // 24 for p in s["pos"][:2]], afar):
+                    self.say("home before they come")
+                    break
+                continue
             if picked and re.search("hungry|famish|starv", s["hunger"], re.I) and self.hours(s) - ate > .5:
                 ate, had = self.hours(s), []
                 while len(had) < 12 and not re.search("satisf|full|engorged", self.state()["hunger"], re.I) and \
@@ -4032,7 +4049,10 @@ class Autopilot:
                     near.append((max(abs(x - cx), abs(y - cy)) - self.plant_worth(name), {"dx": x - cx, "dy": y - cy, "name": name}))
                 elif (x, y) not in [lot[:2] for lot in lying] and (good := self.food_among([name])):
                     lying.append((x, y, good))
-            near.sort(key=lambda a: a[0])
+            # one nut after another led ten map tiles off, into a pack from the shops
+            strays = lambda x, y: bool(where) and max(abs(x // 24 - walked[0][0]), abs(y // 24 - walked[0][1])) > self.LEASH
+            near = sorted((n for n in near if not strays(cx + n[1]["dx"], cy + n[1]["dy"])), key=lambda a: a[0])
+            lying = [lot for lot in lying if not strays(*lot[:2])]
             if where and not lying and (rocks := [(x, y) for i in look["items"] if "large rock" in str(i["names"]) and
                                                   max(abs(i["dx"]), abs(i["dy"])) <= 24 and
                                                   (x := cx + i["dx"], y := cy + i["dy"]) not in tried]) and self.rock_wanted():
@@ -4068,6 +4088,12 @@ class Autopilot:
             picked += self.pick_plant(at)
         self.say(f"picked {picked} plants" if tried else "nothing to pick in sight")
         return picked
+
+    LEASH = 4  # map tiles from where the picking began
+
+    def sighted(self, since):
+        """Enemies noted since then, as (name, map tile)."""
+        return [(h[4], h[:2]) for h in self.trips["hazards"] if h[3] >= since]
 
     BERRY = r"(?:straw|black|rasp|huckle|blue|mul|elder|goose|cran)berr|mayapple"
     MOST_BERRIES = 50  # they keep for two days and a half: no more than is eaten by then
@@ -4105,12 +4131,14 @@ class Autopilot:
                 if z == here[2] and max(abs(x - here[0]), abs(y - here[1])) <= most and
                 max(abs(x - base[0]), abs(y - base[1])) > 24 and not self.avoided(x // 24, y // 24)]
 
-    def picks_on(self, picked, fights, on):
+    def picks_on(self, picked, fights, on, afar=()):
         """Whether to go on looking for wild food at that map tile or to take home what he has: for the decider."""
         s = self.state()
         dark, way = self.dark(s, -2), self.way_facts(*on)
         # "on x3" holds for three woods, as long as nothing but the wood is another one
-        as_before = [fights, self.worst_hp(s), bool(dark), bool(way) and "nothing dangerous is known" in way]
+        here = [p // 24 for p in s["pos"][:2]]
+        seen = ", ".join(f"{name} {max(abs(a - b) for a, b in zip(at, here))} map tiles away" for name, at in afar)
+        as_before = [fights, len(self.sighted(self.hours(s) - 1)), self.worst_hp(s), bool(dark), bool(way) and "nothing dangerous is known" in way]
         if self.pick_orders and self.pick_orders[1] == as_before and self.pick_orders[0] > 0:
             self.pick_orders[0] -= 1
             return True
@@ -4118,14 +4146,15 @@ class Autopilot:
         back = max(abs(p // 24 - b // 24) for p, b in zip(s["pos"][:2], self.base_tile() or s["pos"]))
         go_on = self.judge(
             "pick_on", f"Out for wild food, {picked} plants picked so far, {fights} fights on this trip. {s['time']}. "
-            f"Head or torso at {self.worst_hp(s)} of 5, breath {self.bars(s['stamina'])} of 5, {s.get('pain') or 'no pain'}. "
+            f"Head or torso at {self.worst_hp(s)} of 5, breath {self.bars(s['stamina'])} of 5, {s.get('pain') or 'no pain'}. " +
+            (f"JUST SEEN from here, they have not come yet: {seen}. " if seen else "") +
             f"At home {self.trips.get('portions', 0)} portions of food, three to four are eaten a day; body weight: "
             f"{s.get('weight_feeling') or 'normal'}. {'It gets dark' if dark else 'Hours of daylight are left'}; crossing one more wood takes "
             f"a minute, picking a plant a few; home is {back} map tiles or some {back * .6 + 1:.0f} minutes away. "
             f"The next wood: {way or 'no way there is known'}.",
             "Go on looking for wild food in the next wood, or go home with what there is? One wood in two or three has something; "
             "every further wood is further from help.",
-            {"on": "walk on to the next wood", "home": "go home now"}, "home" if fights or not picked else "on") == "on"
+            {"on": "walk on to the next wood", "home": "go home now"}, "home" if fights or seen or not picked else "on") == "on"
         self.pick_orders = [self.again - 1, as_before] if go_on else None
         return go_on
 
@@ -4136,7 +4165,7 @@ class Autopilot:
         mid = len(rows) // 2
         woods = [[x + cx - mid, y + cy - mid] for cy, row in enumerate(rows) for cx, c in enumerate(row) if c == "F"]
         woods = [w for w in woods if w not in walked and not self.avoided(*w) and
-                 max(abs(w[0] - walked[0][0]), abs(w[1] - walked[0][1])) <= 4]  # not ever further into the wild
+                 max(abs(w[0] - walked[0][0]), abs(w[1] - walked[0][1])) <= self.LEASH]  # not ever further into the wild
         return min(woods, key=lambda w: abs(w[0] - x) + abs(w[1] - y), default=None) if len(walked) < most else None
 
     ROAMER = r"amalgamation|wasp|dog|wolf|runner|hunter"  # fast: met two map tiles further on the next day
