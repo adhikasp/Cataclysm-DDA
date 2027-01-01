@@ -954,7 +954,7 @@ class Autopilot:
             self.held_pass = sides <= 1 and len(foes) == 1
             hidden = self.unseen(s, foes)
             odds, breath = self.odds(s, foes, sides <= 1) + hidden, self.bars(s["stamina"])
-            options, act = {}, {}
+            options, act, near_by = {}, {}, False
 
             def offer(key, text, call):
                 if key not in useless:
@@ -975,7 +975,10 @@ class Autopilot:
                       "; blows are possible while held; held hands can drop the weapon and a held head gets no air",
                       lambda: self.do("act pause")["ok"])
             if s["wielding"] == "nothing" and not unarmed:
-                offer("take_weapon", "spend a turn to take up a weapon, bare hands do little", self.arm)
+                near_by = bool(weapon and self.ask(f"look 1 {weapon}").get("items"))
+                offer("take_weapon", f"spend a turn to pick up your own {weapon}, it lies at your feet; whoever walks "
+                      "off leaves it behind" if near_by else
+                      "spend a turn to take up a weapon, bare hands do little", self.arm)
             if not near:
                 offer("wait", "stand still, turned to them, and strike when they come; it cannot be outrun" if pressed else
                       "stand still to catch breath and let them come, so that the first blow is yours",
@@ -1029,7 +1032,8 @@ class Autopilot:
             every = dict(options)
             getting_out = self.LEAVING & set(options)
             for k in list(options):
-                if stance == "leave" and getting_out and re.match("hit|wait|approach|narrow|take_weapon|carry_on", k) or \
+                if stance == "leave" and getting_out and re.match("hit|wait|approach|narrow|carry_on" + (
+                        "" if near_by else "|take_weapon"), k) or \
                         stance == "fight" and k == "carry_on" or stance == "pass_by" and k != "carry_on":
                     del options[k]
             if not options and self.breaker:
@@ -1047,6 +1051,7 @@ class Autopilot:
                     (choked or s["wielding"] == "nothing") else
                     gassed if gassed and odds > .5 else
                     "shut_door" if "shut_door" in options else
+                    "take_weapon" if near_by and "take_weapon" in options else
                     away if away and stance == "leave" else
                     "take_weapon" if "take_weapon" in options else
                     "indoors" if "indoors" in options and odds > 1 else
@@ -1308,10 +1313,12 @@ class Autopilot:
                 "in pain" if re.search("unmanag|severe|intense" if self.away(s) else self.TOO_SORE, s["pain"], re.I) else
                 "bitten, with nothing to clean it" if self.festers and "Bite (" in str(s["effects"]) and self.away(s) else None)
 
+    sore = ""  # the pain the survivor set out with
+
     def sore_abroad(self, s):
         """Hurt enough on the way out that the next fight starts badly: the way on is for another day."""
         return "pain has grown on the way out" if not self.desperate and self.away(s) and \
-            re.search("distract|" + self.TOO_SORE, s["pain"], re.I) else None
+            re.search(("" if "distract" in self.sore.lower() else "distract|") + self.TOO_SORE, s["pain"], re.I) else None
 
     holds = set()  # furniture that did not break
     larder = []  # the last such list of what there is to eat
@@ -3566,14 +3573,162 @@ class Autopilot:
             group = [h for h in left if far(h, first) <= 2]
             left = [h for h in left if h not in group]
             if facts := self.way_facts(*first):
-                out.append((f"gather eggs where {len(group)} patches of ground had hens on them, {facts}",
+                out.append((f"hunt birds with thrown rocks by day (one feeds for half a day) and gather eggs where {len(group)} patches of ground had hens on them, {facts}",
                             lambda group=group: self.gather_eggs(group)))
         return out
 
+    FOWL = r"^(chicken|domestic (duck|goose|turkey)|(wild )?turkey|goose|pheasant|ruffed grouse|grouse|rabbit|cottontail)"
+
+    def rocks(self):
+        """How many throwing rocks are carried."""
+        return sum(int(n or 1) for n in re.findall(r"(?:(\d+) x |[:>,\"] ?)rock\b", json.dumps(self.ask("inv"))))
+
+    def pick_rocks(self, near):
+        """Take the rocks in sight so far off."""
+        x, y = self.state()["pos"][:2]
+        spots = [(x + i["dx"], y + i["dy"]) for i in self.ask(f"look {near} rock").get("items", [])
+                 if any(re.fullmatch(r"(\d+ x )?rock", n) for n in i["names"])]
+        for at in sorted(spots, key=lambda p: max(abs(p[0] - x), abs(p[1] - y))):
+            if self.ask(f"goto @{at[0]},{at[1]}")["ok"]:
+                self.ask("take rock")
+
+    def practise(self, seconds=40):
+        """Rocks thrown along a room at home train the arm up to skill 2, where they begin to hit birds."""
+        end, thrown, drop, searched = time.time() + seconds, 0, None, set()
+        weapon = self.plain(self.state()["wielding"])
+        try:
+            while time.time() < end:
+                s = self.state()
+                if self.hostiles(s, 20) or self.bars(s["stamina"]) < 3:
+                    break
+                x, y = s["pos"][:2]
+                if self.plain(s["wielding"]) != "rock" and not (self.rocks() and self.wield("rock")):
+                    self.pick_rocks(9)
+                    if not self.rocks():  # a dark room shows only what lies next to you: look where they flew
+                        if not drop or drop in searched or not self.ask(f"goto @{drop[0]},{drop[1]}")["ok"]:
+                            break
+                        searched.add(drop)
+                    continue
+                searched.clear()
+                line = drop
+                if not line or line == (x, y):  # the longest free line from here, along a row or a column
+                    rx, ry = s["map_radius"]
+                    free = self.spread(s, [(0, 0)])
+                    far = []
+                    for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                        n = 0
+                        while n < 7 and (dx * (n + 1), dy * (n + 1)) in free:
+                            n += 1
+                        far.append((n, dx * n, dy * n))
+                    n, dx, dy = max(far)
+                    if n < 2:
+                        break
+                    line = drop = (x + dx, y + dy)
+                if self.ask("act throw_wielded").get("category") != "TARGET":
+                    self.close()
+                    break
+                for _ in range(abs(line[0] - x)):
+                    self.ask("act RIGHT" if line[0] > x else "act LEFT")
+                for _ in range(abs(line[1] - y)):
+                    self.ask("act DOWN" if line[1] > y else "act UP")
+                r = self.ask("act FIRE")
+                if r.get("category") == "TARGET" or not r.get("ok"):
+                    self.close()
+                    break
+                thrown += 1
+            if drop and not self.hostiles(self.state(), 20):
+                self.ask(f"goto @{drop[0]},{drop[1]}")
+                self.pick_rocks(9)
+        finally:
+            if weapon not in ("nothing", "rock") and self.plain(self.ask("state").get("wielding", "")) != weapon and \
+                    not self.wield(weapon):
+                self.recover(weapon)
+        self.say(f"practised throwing: {thrown} rocks")
+        return thrown
+
+    def hunt_birds(self, minutes=40):
+        """Throw rocks at the birds in sight: they run from who comes within six tiles, but not from what is thrown
+        from seven. One is worth a dozen eggs. The weapon lies at the feet only while rocks fly."""
+        began, got, thrown = self.hours(self.state()), 0, 0
+        weapon = self.state()["wielding"]
+        armed = weapon not in ("nothing", "") and self.plain(weapon) != "rock"
+        bare, why = self.plain(weapon), "long enough"
+        try:
+            for _ in range(40):
+                s = self.state()
+                if (self.hours(s) - began) * 60 > minutes:
+                    break
+                if why := "near: " + self.hostiles(s, 25)[0]["name"] if self.hostiles(s, 25) else self.unfit(s) or self.sore_abroad(s):
+                    break
+                why = "long enough"
+                birds = sorted((c for c in s.get("creatures", []) if re.search(self.FOWL, c["name"]) and not c.get("dz")
+                                and c["dist"] <= 45), key=lambda c: c["dist"])
+                x, y = s["pos"][:2]
+                if self.dark(s) or not birds:
+                    why = "too dark" if self.dark(s) else "no birds in sight"
+                    break
+                if self.rocks() < 4:
+                    spots = [(x + i["dx"], y + i["dy"]) for i in self.ask("look 25 rock").get("items", [])
+                             if any(re.fullmatch(r"(\d+ x )?rock", n) for n in i["names"])]
+                    at, had = (x, y), self.rocks()
+                    for _ in range(min(7, len(spots))):
+                        at = min(spots, key=lambda p: max(abs(p[0] - at[0]), abs(p[1] - at[1])))
+                        spots.remove(at)
+                        self.do(f"goto @{at[0]},{at[1]}")
+                        if self.hostiles(self.state(), 25):
+                            break
+                        if self.ask("take rock")["ok"] and self.rocks() - had >= 7:
+                            break
+                    if self.rocks() <= had:
+                        why = "no rocks"
+                        break
+                    continue
+                c = birds[0]
+                if c["dist"] > 8:
+                    self.do(f"goto @{x + c['dx']},{y + c['dy']} 7")
+                    if self.state()["pos"][:2] == [x, y]:
+                        why = "no way to the birds"
+                        break
+                    continue
+                for _ in range(10):  # from one spot, as long as there are rocks and the bird stays
+                    s = self.state()
+                    near = [d for d in s["creatures"] if re.search(self.FOWL, d["name"]) and not d.get("dz") and d["dist"] <= 10]
+                    if not near or self.hostiles(s, 20) or not self.rocks() and self.plain(s["wielding"]) != "rock" or \
+                            not self.wield("rock"):
+                        break
+                    r = self.ask("act throw_wielded")
+                    if r.get("category") != "TARGET":
+                        self.close()
+                        break
+                    r = self.ask("act FIRE")
+                    thrown += 1
+                    if dead := re.search(r"The ([a-z ]+) dies!", " ".join(r.get("messages", []))):
+                        got += 1
+                        self.say(f"killed a {dead[1]} with a rock")
+                        break
+                if armed:
+                    self.wield(bare)
+                x, y = self.state()["pos"][:2]
+                for i in self.ask("look 20 corpse of a").get("items", []):
+                    for n in i["names"]:
+                        if re.search("corpse of a " + self.FOWL[1:], n) and "rotten" not in n:
+                            self.do(f"goto @{x + i['dx']},{y + i['dy']}")
+                            self.ask("take corpse of a")
+        finally:
+            if armed and self.plain(self.ask("state").get("wielding", "")) != bare and not self.wield(bare):
+                self.recover(bare)
+        self.say(f"hunted birds: {got} with {thrown} rocks, stopped: {why}")
+        return got
+
     def gather_eggs(self, group):
-        """Walk over those map tiles and pick up every egg in sight that is not rotten."""
+        """Walk over those map tiles, pick up every egg in sight that is not rotten, and hunt the birds themselves."""
         been, got = self.trips.setdefault("egg_rounds", {}), 0
         self.keep_save()
+        for i in self.ask("look 9 rock").get("items", []):  # where the birds are, there may lie none
+            if self.rocks() < 7 and any(re.fullmatch(r"(\d+ x )?rock", n) for n in i["names"]) and \
+                    self.ask(f"goto {i['dx']} {i['dy']}")["ok"]:
+                self.ask("take rock")
+                break
         self.chosen = True
         try:
             for x, y in group[:5]:
@@ -3600,6 +3755,7 @@ class Autopilot:
                     self.go(f"@{ex},{ey}")
                     self.gather([(ex, ey, [name])])
                     got += 1
+                self.hunt_birds()
         except Died:
             raise
         except Stop as why:
@@ -4303,6 +4459,7 @@ class Autopilot:
 
     def keep_save(self):
         """The way back if a trip ends badly: before-trip-1 is the newest of three."""
+        self.sore = self.state()["pain"]
         r = self.ask("save")
         if not r["ok"]:
             raise Stop(f"not saved: {r.get('error', '')}")
