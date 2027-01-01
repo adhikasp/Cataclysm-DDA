@@ -2510,6 +2510,8 @@ class Autopilot:
                 return False
             elif where == "YESNO" and "Stop practicing" in self.question(r):  # the next level is another lesson, with a fresh mind
                 r = self.ask("act YES")
+            elif where == "YESNO" and "Keep practicing" in self.question(r):  # one lesson at a time, or hours go by with a tired mind
+                r = self.ask("act NO")
             elif where == "YESNO" and "continue crafting" in self.question(r):  # at hand, or it would not ask
                 r = self.ask("act YES")
             elif where == "YESNO" and "Really step into" in self.question(r):
