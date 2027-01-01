@@ -76,7 +76,7 @@ def write(d, x, y, text, size, fill=INK, bold=False, width=RIGHT - X, most=1):
 def plain(text):
     """Without the signs the game puts before names, and only what matters most of a long explanation."""
     text = re.sub(r"(?<!\S)(?:[|\\/.]{1,2}|\++) (?=\w)|⁺", "", text or "")
-    return re.split(r"; |: (?=about|\d)| \(without|, \d+ map tiles? from home", text)[0].strip()
+    return re.split(r"; |: (?=about|\d)| \(without|, \d+ map tiles? (?:\w+ )?from home", text)[0].strip()
 
 
 def upper(text):

@@ -6,6 +6,12 @@ from .skills import skill
 from .tables import PLACES, first_match
 
 
+def compass(dx, dy):
+    """Like 'northeast'."""
+    ns = "" if 2 * abs(dy) < abs(dx) else "north" if dy < 0 else "south"
+    return ns + ("" if 2 * abs(dx) < abs(dy) else "west" if dx < 0 else "east")
+
+
 class Places(Part):
     """The map: what is out there, how dangerous it is, and where to go next."""
 
@@ -39,7 +45,7 @@ class Places(Part):
                      key=lambda a: -a[0])
         bad = [(n, h) for n, h in bad if n >= .5 and h[:2] != home]  # what was at home is the same for every way
         bad = list({h[4]: (n, h) for n, h in reversed(bad)}.values())[::-1]  # one that walked along is told of once
-        text = f"{max(abs(x - home[0]), abs(y - home[1]))} map tiles from home, {len(route)} to walk; "
+        text = f"{max(abs(x - home[0]), abs(y - home[1]))} map tiles {compass(x - home[0], y - home[1])} from home, {len(route)} to walk; "
         text += ("beside the way were met: " + ", ".join(self.hazard_text(h, now) for n, h in bad[:3]) +
             (f" and {len(bad) - 3} more" if len(bad) > 3 else "")) if bad else "nothing dangerous is known on the way"
         if route:
