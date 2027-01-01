@@ -1133,7 +1133,7 @@ class Autopilot:
             "An encounter: what should the survivor do about these enemies? Fight what can be beaten without much harm, leave "
             "before what is too strong, and do not spend breath on what is no threat to the errand.",
             {w: self.STANCES[w] + told.get(w, "") for w in ways}, rule)
-        s = self.state()
+        s, self.cornered = self.state(), False  # decided anew: what was decided before no longer counts
         self.facing = {"names": names | {c["name"] for c in self.hostiles(s)}, "odds": odds, "hp": self.worst_hp(s), "at": self.hours(s), "stance": stance}
         self.say(f"encounter: {', '.join(sorted(names))}, {foes[0]['dist']} m, {odds:.1f} times as strong as us: {stance} "
                  f"(model {self.decider.said} {self.decider.sure:.0%})")
@@ -3225,7 +3225,7 @@ class Autopilot:
         if where:
             dx, dy = (int(n) for n in where.split())
             self.go(f"{dx} {dy}")
-        t0, picked, tried, heed = self.hours(self.state()), 0, set(), 20
+        t0, picked, tried, heed, fights = self.hours(self.state()), 0, set(), 20, 0
         walked = [[p // 24 for p in self.state()["pos"][:2]]]
         while self.hours(self.state()) - t0 < float(hours):
             s = self.state()
@@ -3235,6 +3235,12 @@ class Autopilot:
                     if heed < 4:
                         self.say("something is watching from close by: enough picked here")
                         break
+                    continue
+                fights += 1
+                here = [p // 24 for p in self.state()["pos"][:2]]
+                if where and (max(abs(a - b) for a, b in zip(here, walked[0])) > 2 or not self.picks_on(picked, fights, here)):
+                    self.say("enough picked after that")
+                    break
                 continue
             if bad := self.unfit(s):
                 self.say(f"enough picked, {bad}")
@@ -3246,7 +3252,7 @@ class Autopilot:
                            not re.search(self.BARREN, f["name"], re.I) and (cx + f["dx"], cy + f["dy"]) not in tried),
                           key=lambda a: a[0])
             if not near:
-                if not where or self.dark(s, -1) or not (on := self.next_wood(walked)):
+                if not where or self.dark(s, -1) or not (on := self.next_wood(walked)) or not self.picks_on(picked, fights, on):
                     break
                 walked.append(on)
                 here = [p // 24 for p in s["pos"][:2]]
@@ -3263,13 +3269,25 @@ class Autopilot:
         self.say(f"picked {picked} plants" if tried else "nothing to pick in sight")
         return picked
 
+    def picks_on(self, picked, fights, on):
+        """Whether to go on looking for wild food at that map tile or to take home what he has: for the decider."""
+        s = self.state()
+        return self.judge(
+            "pick_on", f"Out for wild food, {picked} plants picked so far, {fights} fights on this trip. {s['time']}. "
+            f"Head or torso at {self.worst_hp(s)} of 5, breath {self.bars(s['stamina'])} of 5, {s.get('pain') or 'no pain'}. "
+            f"The next wood: {self.way_facts(*on) or 'no way there is known'}.",
+            "Go on looking for wild food in the next wood, or go home with what there is? A wood next to one that had nothing "
+            "seldom has more; every further wood is further from help.",
+            {"on": "walk on to the next wood", "home": "go home now"}, "home" if fights or not picked else "on") == "on"
+
     def next_wood(self, walked, most=6):
         """The forest tile next to here that he has not been on, for walking on through a wood; None at its end."""
         x, y = (p // 24 for p in self.state()["pos"][:2])
         rows = self.do("overmap 2")["overmap"]
         mid = len(rows) // 2
         woods = [[x + cx - mid, y + cy - mid] for cy, row in enumerate(rows) for cx, c in enumerate(row) if c == "F"]
-        woods = [w for w in woods if w not in walked and not self.avoided(*w)]
+        woods = [w for w in woods if w not in walked and not self.avoided(*w) and
+                 max(abs(w[0] - walked[0][0]), abs(w[1] - walked[0][1])) <= 2]  # not ever further into the wild
         return min(woods, key=lambda w: abs(w[0] - x) + abs(w[1] - y), default=None) if len(walked) < most else None
 
     ROAMER = r"amalgamation|wasp|dog|wolf|runner|hunter"  # fast: met two map tiles further on the next day
