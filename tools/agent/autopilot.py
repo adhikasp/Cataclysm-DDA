@@ -1421,7 +1421,8 @@ class Autopilot:
         text = "\n".join(self.ask("inv").get("inventory", []))
         return sorted({name for _n, name in self.guns()} |
                       {re.sub(r"^\d+ (?:x )?", "", m) for m in re.findall(r"(?:\d+ x )?[\w./ -]*(?:magazine|9x19mm|5\.56x45mm|\.223 Rem|\.4[045] )[^,>\[\]⁺]*", text)
-                       for m in [m.strip()] if "box" not in m})
+                       for m in [m.strip()] if "box" not in m} |
+                      (set(re.findall(r"\d+ x ([^,>:\[\]\n]*\b(?:arrow|bolt))\b", text)) if self.QUIET.search(text) else set()))  # they stay in the quiver
 
     AFAR = re.compile("boomer|bloated|gas|acid|spitter|corrosive|shocker|necro|hulk|brute|grabber|grappler|smoker|feral|soldier|turret", re.I)
 
