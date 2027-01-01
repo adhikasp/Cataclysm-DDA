@@ -1378,8 +1378,13 @@ class Autopilot:
             self.activity(f"wear {bag}")
 
     def wait(self, foes):
-        """One turn, or a few while nothing is close."""
-        for _ in range(1 if foes[0]["dist"] <= 4 else 3):
+        """One turn, or a few while nothing is close. At two steps a long weapon strikes first; with a short one the game
+        only waits a turn. Its own choice of a target would take an animal that means no harm as well."""
+        first, near = foes[0], [c for c in self.state().get("creatures", []) if c["dist"] <= 2 and not c.get("dz")]
+        if near and min(c["dist"] for c in near) == 2 == first["dist"] and all(c["attitude"] == "hostile" for c in near):
+            self.do("act autoattack")
+            return
+        for _ in range(1 if first["dist"] <= 4 else 3):
             self.do("act pause")
 
     STEPS = {(0, -1): "UP", (1, -1): "RIGHTUP", (1, 0): "RIGHT", (1, 1): "RIGHTDOWN", (0, 1): "DOWN",
