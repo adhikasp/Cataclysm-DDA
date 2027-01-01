@@ -235,6 +235,8 @@ def auto(words):
     from decide import Decider
     pilot = Autopilot(lambda line: next(ask([line])), Decider(STATE), STATE)
     if words[0] == "campaign":
+        if pilot_alive():  # two of them would take each other's answers, and walk one body two ways
+            sys.exit("a campaign is running already: `watch` it, or `answer stop` first")
         (STATE / "breaker.json").unlink(missing_ok=True)
         (STATE / "pilot.pid").write_text(str(os.getpid()))
     report, messages = pilot.run(words)

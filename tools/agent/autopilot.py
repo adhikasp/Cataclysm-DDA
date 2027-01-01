@@ -2665,6 +2665,13 @@ class Autopilot:
         found = [re.search(r"^(?:(\d+) x )?.*> (?:([\d.]+) ?(m?)L )?(?:clean )?water\b(?! purif)", n) for n in names]
         return sum(int(m[1] or 1) * float(m[2] or .25) / (1000 if m[3] else 1) for m in found if m)
 
+    def water_left(self):
+        """What stands at the store and what is in his own pockets, in litres."""
+        mine = [n for line in self.ask("inv water").get("inventory", []) for n in re.split(r", |: ", line)]
+        found = [re.search(r"^(?:(\d+) x )?[^>]*> (?:([\d.]+) ?(m?)L )?(?:clean )?water$", n) for n in mine]
+        return self.litres() + sum(
+            int(m[1] or 1) * float(m[2] or .25) / (1000 if m[3] else 1) for m in found if m)
+
     def vessel(self):
         """What is made to pour needs an empty bottle in hand's reach: he takes one along from the store."""
         home, pos = self.base_tile(), self.state()["pos"]
@@ -2674,13 +2681,13 @@ class Autopilot:
 
     def water_low(self, least=3):
         """Fetch water while there is still some left: healing takes days, and all of them drink."""
-        if self.trips.get("water") and (much := self.litres()) < least:
+        if self.trips.get("water") and (much := self.water_left()) < least:
             self.say(f"only {much:.1f} L of water left")
             self.water()
 
     def water(self):
         """By night with all empty jugs and bottles to the best known water, and home again."""
-        self.desperate = bool(re.search("dehydr|parched", self.state()["thirst"], re.I)) and self.litres() < .25
+        self.desperate = bool(re.search("dehydr|parched", self.state()["thirst"], re.I)) and self.water_left() < .25
         try:
             self.fetch_water()
         finally:
@@ -2696,7 +2703,9 @@ class Autopilot:
             litres = [re.match(r"water \[([\d.]+) L\]", n) for n in names]  # in a toilet or a tub
             spots += [(float(m[1]), *map(int, at.split(","))) for m in litres if m]
         now, failed = self.hours(self.state()), self.trips.setdefault("no_water", {})
-        spots = sorted((-min(10, much) / (3 + max(abs(x - hx), abs(y - hy)) / 24), x, y)
+        home = (hx // 24, hy // 24)
+        risk = {(x, y): self.met(home, [(x // 24 - home[0], y // 24 - home[1])], now) for _much, x, y, _z in spots}
+        spots = sorted((-min(10, much) / (3 + max(abs(x - hx), abs(y - hy)) / 24) / (1 + risk[x, y] / 5), x, y)
                        for much, x, y, z in spots
                        if z == hz and not 0 <= now - failed.get(f"{x},{y}", -99) <= (2 if self.desperate else 24))
         if not spots:
@@ -2723,10 +2732,11 @@ class Autopilot:
                 raise
             except Stop as why:
                 self.say(f"cut short: {why}")
-                if "'anyway'" not in str(why):  # that way is open again by night
+                chased = self.hostiles(self.state(), 20)
+                if "'anyway'" not in str(why) and not chased:  # that way is open again by night
                     failed[f"{x},{y}"] = now  # the next best place, unless something is after him
                 self.trips_file.write_text(json.dumps(self.trips))
-                if self.hostiles(self.state(), 20):
+                if chased:
                     break
         self.stash()
         self.to_den()
@@ -2896,7 +2906,8 @@ class Autopilot:
             if awake and 0 <= now - self.trips.get("awake", -99) < 8:
                 continue
             if drink and quench >= 10:
-                best.append((quench / 5 + joy - 60 * strong - 30 * awake, name))
+                raw = bool(re.match(r"water\b", name))  # out of a pond: only when there is nothing else
+                best.append((quench / 5 + joy - 60 * strong - 30 * awake - 20 * raw, name))
             elif not drink and kcal >= 50 and quench < 40 and not strong:
                 best.append((kcal / 25 + joy + 10 * soon + min(quench, 0) / 4, name))
             elif not drink and kcal >= 15 and -10 < quench < 40 and joy > -6 and not strong:
@@ -3160,7 +3171,7 @@ class Autopilot:
             parched = re.search("dehydr|parched", s["thirst"], re.I)
             fit = not self.unfit(s) and self.worst_hp(s) >= 3 and re.search("thirst", s["thirst"], re.I)
             now = self.hours(s)  # with few jugs it stays low, so once; but with nothing left again and again, also by day
-            if dry < 0 and self.dark(s) or now - dry > 2 and (parched or fit and self.litres() < 0.5):
+            if dry < 0 and self.dark(s) or now - dry > 2 and (parched or fit and self.water_left() < 0.5):
                 dry = now
                 self.water_low()
                 continue
