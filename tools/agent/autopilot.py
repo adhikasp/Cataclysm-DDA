@@ -2050,8 +2050,12 @@ class Autopilot:
             if not re.search("tired|exhaust|sleep", s["tiredness"], re.I):
                 self.say(f"not tired: {s['tiredness'] or 'wide awake'}, {s['time']}")
                 return
+            if self.dusk() and 16.4 <= self.clock(s) <= 20 and not re.search("dead|exhaust", s["tiredness"], re.I):
+                return  # the trip first
             self.needs()
             self.to_den()
+            left = 17.5 - self.clock(s)  # a trip at dusk is slept away by whoever went to bed in the forenoon
+            alarm = min(9, int(left)) if self.dusk() and 3 <= left <= 13 else 0
             r = self.ask("act sleep")
             for _ in range(40):
                 self.messages += r.get("messages", [])
@@ -2065,6 +2069,9 @@ class Autopilot:
                     r = self.ask("act YES" if close else "act NO")
                 elif where == "POPUP_WAIT":
                     r = self.dismiss()
+                elif alarm and "Set alarm to" in str(r.get("menu", "")) and \
+                        (woken := self.ask(f"pick Set alarm to wake up in {alarm} hours"))["ok"]:
+                    r = woken
                 else:  # sleep now? set the alarm?
                     r = next((r for r in map(self.ask, ("pick Yes", "pick No", "act NO")) if r["ok"]), r)
             else:
@@ -2673,7 +2680,7 @@ class Autopilot:
     def search_in(self, radius, text, haul):
         """Goals are weighed by worth over distance, from all that was noticed so far."""
         done, taken, doors, hidden, walked, bodies = set(), [], set(), set(), set(), set()
-        start, inside, ring, shut, tried = None, False, None, set(), 0
+        start, inside, ring, shut, tried, missed = None, False, None, set(), 0, []
         bare = set() if text else self.uncovered()
         if self.base_file.exists():
             done.add(tuple(json.loads(self.base_file.read_text())[:2]))
@@ -2760,6 +2767,8 @@ class Autopilot:
                     done.discard(at)
                     walked.discard(at)
                 continue
+            if not r["ok"] and wanted is not None:
+                missed.append(at)
             if not r["ok"] or wanted is None:
                 continue
             if not wanted:  # open now: what is in it shows in the next look
@@ -2801,6 +2810,8 @@ class Autopilot:
             self.seen[key] = []  # what is left there shows in the next look
             hidden.discard(at)
         self.say("took: " + (", ".join(taken) or "nothing"))
+        if missed:
+            self.say("no way to: " + ", ".join(f"@{x},{y}" for x, y in missed[:8]))
         if not inside and not text:
             self.say("cut short: found no way in")
 
@@ -4205,6 +4216,11 @@ class Autopilot:
                 if self.ask(f"eat {pill}").get("ok"):
                     self.trips["vitamins"] = now
                 self.close()
+            for _ in range(4):  # bitter, but what rations lack: a tenth of the day's lime and iron, a quarter of the vitamin C
+                if not self.ask("eat dandelion").get("ok"):
+                    self.close()
+                    break
+                self.trips["vitamins"] = now
         if near and not 0 <= now - self.trips.get("bandaged", -99) < 12 and not self.hostiles(s, 15):
             self.trips["bandaged"] = now  # made in peace: with a wound that bleeds it is too late to look for cloth
             self.bandages(6)
@@ -4538,6 +4554,9 @@ class Autopilot:
         """The way back if a trip ends badly: before-trip-1 is the newest of three."""
         self.sore = self.state()["pain"]
         r = self.ask("save")
+        if not r["ok"]:  # a menu left open by hand
+            self.close()
+            r = self.ask("save")
         if not r["ok"]:
             raise Stop(f"not saved: {r.get('error', '')}")
         old = [self.state_dir / f"before-trip-{i}" for i in (1, 2, 3)]
@@ -4858,14 +4877,13 @@ class Autopilot:
         try:
             if self.ask("state").get("category") in ("UILIST", "INVENTORY", "POPUP_WAIT"):  # left open by hand
                 self.close()
-            if name in ("loot", "forage", "fetch", "trip"):
+            if name != "judge":  # its note is free text
+                # whoever started a skill is there to be asked: without him and without the model a rule would decide
                 self.breaker = "alone" not in args
                 args = [a for a in args if a != "alone"]
             if name == "go":
                 self.go(" ".join(args))
             elif name == "fight":
-                self.breaker = "alone" not in args
-                args = [a for a in args if a != "alone"]
                 self.fight(int(args[0]) if args else 20)
             elif name == "pulp":
                 self.pulp(int(args[0]) if args else 12)
@@ -4878,7 +4896,6 @@ class Autopilot:
             elif name == "seen":
                 self.find_seen(" ".join(args))
             elif name == "water":
-                self.breaker = "alone" not in args
                 self.water()
             elif name in ("base", "home", "stash", "needs", "secure", "lock_up", "den", "places", "treat", "bandages", "post", "siege", "cook", "butcher", "kitchen", "fill", "water"):
                 getattr(self, name)()
@@ -4926,7 +4943,6 @@ class Autopilot:
             elif name == "hunt":
                 self.hunt(" ".join(args[:2]))
             elif name == "campaign":
-                self.breaker = "alone" not in args
                 self.campaign(float(args[0]) if args else 24)
             elif name == "trip":
                 self.trip(int(args[0]) if args else 1)
