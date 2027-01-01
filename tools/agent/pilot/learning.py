@@ -16,7 +16,7 @@ class Learning(Part):
         """Read a book until there is nothing left to learn from it, or the light or the day is gone."""
         for _ in range(12):
             first = len(self.game.messages)
-            done = self.days.activity(f"read {book}", other="no")
+            done = self.work.activity(f"read {book}", other="no")
             news = [m for m in self.game.messages[first:] if re.search("learn|skill|can't|cannot|dark|too |no longer|finish|needed to", m, re.I)]
             self.game.say(f"{self.game.state()['time']}: {' '.join(news[-3:]) or 'read on'}")
             if self.body.in_need:  # food, water or sleep first
@@ -47,19 +47,19 @@ class Learning(Part):
         names = ", ".join(dict.fromkeys(pieces))
         home = self.notes.store_tile()
         if names and self.game.state()["pos"] == home:
-            self.game.ask("haul " + names)
+            self.walking.grab(names, "@{},{}".format(*home))
         try:
             return self.house.bright_spot()
         finally:
-            self.game.ask("haul")
+            self.walking.let_go()
 
     def carry_down(self, pieces):
         """What is left of it goes back into the store."""
         names = ", ".join(dict.fromkeys(pieces))
         if names and not self.foes.hostiles(self.game.state(), 20):
-            self.game.ask("haul " + names)
+            self.walking.grab(names, "@{},{}".format(*self.notes.store_tile()))
         self.notes.at_base()
-        self.game.ask("haul")
+        self.walking.let_go()
 
     def lessons(self, s, store):
         """All that would teach something here and now, as {what it is: (skill, what to do)}, the weakest skills first.
@@ -131,7 +131,7 @@ class Learning(Part):
                         raise Stop(f"no light to work by for {name}")
                 self.crafts.make(name)
             else:
-                self.days.activity(f"read {name}", other="no")
+                self.work.activity(f"read {name}", other="no")
         except Stop as why:
             self.game.say(str(why))
             self.notes.trips["no_training"] = self.sky.hours(s) + 12
@@ -150,7 +150,7 @@ class Learning(Part):
             return False
         fun = self.shelf()[1]
         if fun and self.house.bright_spot():
-            self.days.activity(f"read {fun[0]}", other="no")
+            self.work.activity(f"read {fun[0]}", other="no")
             then = self.game.state()
             self.game.say(f"read {fun[0]}: mood {s.get('morale')} to {then.get('morale')}")
             if then.get("morale", 0) > s.get("morale", 0):

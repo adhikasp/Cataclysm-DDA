@@ -126,7 +126,7 @@ class Notes(Part):
         if not home or home[2] != pos[2] or max(abs(home[0] - pos[0]), abs(home[1] - pos[1])) > 25 or \
                 home[:2] == pos[:2]:
             return False
-        return self.days.undisturbed(f"goto @{home[0]},{home[1]}")
+        return self.work.undisturbed(f"goto @{home[0]},{home[1]}")
 
     def at_store(self, wanted):
         """At home: walk to where such food or drink stands in the house, each place once a call."""
@@ -136,7 +136,7 @@ class Notes(Part):
         if not home or home[2] != pos[2] or max(abs(home[0] - pos[0]), abs(home[1] - pos[1])) > 25:
             return False
         for spot in ("", f"@{home[0]},{home[1]}"):
-            if spot and not self.days.undisturbed(f"goto {spot}"):
+            if spot and not self.work.undisturbed(f"goto {spot}"):
                 return False
             look = self.game.do("look 12")
             cx, cy, _z = look["center"]
@@ -145,7 +145,7 @@ class Notes(Part):
                 if tile not in self.body.visited and any(
                         w in n and "rotten" not in n for w in wanted for n in i["names"]):
                     self.body.visited.add(tile)
-                    if self.days.undisturbed(f"goto {tile} 1"):
+                    if self.work.undisturbed(f"goto {tile} 1"):
                         return True
         return False
 

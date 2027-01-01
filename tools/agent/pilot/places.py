@@ -121,44 +121,24 @@ class Places(Part):
             f"{score:.2f} {name} ({x - home[0]:+d},{y - home[1]:+d}) {risk:.1f}"
             for score, name, x, y, _d, risk in self.options()[:15]))
 
-    def fit_for_trip(self, hp=4, pain=True):
-        """Sleep and heal at home until it is the time for trips."""
-        dry = -99
-        self.kitchen.serve()
-        for _ in range(48):
-            self.body.needs()
-            s = self.game.state()
-            parched = re.search("dehydr|parched", s["thirst"], re.I)
-            fit = not self.body.unfit(s) and self.body.worst_hp(s) >= 3 and re.search("thirst", s["thirst"], re.I)
-            now = self.sky.hours(s)  # with few jugs it stays low, so once; but with nothing left again and again, also by day
-            if dry < 0 and self.sky.out_hours(s) or now - dry > 2 and (parched or fit and self.water.water_left() < 0.5):
-                dry = now
-                self.water.water_low()
-                continue
-            if not self.sky.dark(s) and self.body.worst_hp(s) >= 2:  # what lies about the house gets up again
-                self.combat.pulp(15)
-            again = self.sky.hours(s) - self.notes.trips.get("back", -99) < 6  # the second trip of a night starts whole
-            night = self.sky.out_hours(s, 1) or self.notes.trips.get("hours") != "day" and self.sky.clock(s) >= 17 and not (self.sky.dusk() and self.sky.clock(s) > 20)  # or soon: whoever goes to bed now misses it
-            if re.search("dead|exhaust|sleep" if night else "tired|exhaust|sleep", s["tiredness"], re.I):
-                self.body.sleep()  # by day if it can wait that long, or the days turn round
-            elif "portal storm" in str(s.get("weather")).lower() or not (self.sky.out_hours(s) and self.sky.out_hours(s, 1)) or self.body.worst_hp(s) < (4.2 if again else hp) or \
-                    min(map(self.body.bars, s["hp"].values())) < 3 or \
-                    pain and re.search("moderate|distract|" + self.body.TOO_SORE, s["pain"], re.I):
-                day = s["date"]
-                if 7 <= self.sky.clock(s) <= 18.5 and self.body.worst_hp(s) >= 4 and self.body.bars(s["stamina"]) >= 4 and \
-                        not self.body.unfit(s) and not re.search("moderate|distract|" + self.body.TOO_SORE, s["pain"], re.I) and self.notes.trips.get("siege", [""])[0] != day + str(int(self.sky.clock(s)) // 2) and \
-                        "storm" not in str(s.get("weather")).lower() and self.body.carried_bandages():
-                    self.notes.trips["siege"] = [day + str(int(self.sky.clock(s)) // 2)]
-                    if not self.combat.thin_out():
-                        self.combat.siege()
-                    continue
-                self.house.to_den()
-                self.days.pass_time(60)
-            else:
-                self.body.rest(60, 4.5, False)
-                self.body.bandages()
-                if self.sky.out_hours(self.game.state(), 1):  # else too late for tonight: on to the next one
-                    break
+    def sore(self, s):
+        return re.search("moderate|distract|" + self.body.TOO_SORE, s["pain"], re.I)
+
+    def unready(self, s):
+        """Why this is not the moment to go on a trip, or None."""
+        again = self.sky.hours(s) - self.notes.trips.get("back", -99) < 6  # the second trip of a night starts whole
+        clock = self.sky.clock(s)  # soon out: whoever goes to bed now sleeps through it
+        soon = self.sky.out_hours(s, 1) or self.notes.trips.get("hours") != "day" and clock >= 17 and not (self.sky.dusk() and clock > 20)
+        return ("tired" if re.search("dead|exhaust|sleep" if soon else "tired|exhaust|sleep", s["tiredness"], re.I) else
+                "a portal storm" if "portal storm" in str(s.get("weather")).lower() else
+                "hurt" if self.body.worst_hp(s) < (4.2 if again else 4) or min(map(self.body.bars, s["hp"].values())) < 3 else
+                "in pain" if self.sore(s) else
+                "not the time for trips" if not (self.sky.out_hours(s) and self.sky.out_hours(s, 1)) else None)
+
+    def pack(self):
+        """The last things before the door: breath, bandages, a weapon, and what cleans a wound on the way."""
+        self.body.rest(60, 4.5, False)
+        self.body.bandages()
         self.gear.arm()
         self.body.festers = False
         if "antiseptic" not in str(self.game.ask("inv")):  # a bite on the way festers before he is back

@@ -88,7 +88,7 @@ class Combat(Part):
                 self.game.say(f"left alone: {foes[0]['name']} {last} m away does not come")
                 self.foes.guarded(s, foes[0])
                 if bags:
-                    self.looting.fetch(bags, bags_at, min(12, last - 1))
+                    self.loose.fetch(bags, bags_at, min(12, last - 1))
                 return "alone"
             if s["wielding"] != "nothing":
                 weapon = weapon or s["wielding"]
@@ -289,7 +289,7 @@ class Combat(Part):
             moves.append(choice)
             if choice == "carry_on":
                 if bags:
-                    self.looting.fetch(bags, bags_at, 5)
+                    self.loose.fetch(bags, bags_at, 5)
                 return "alone"
             done = act[choice]()
             if held and choice in self.walking.WALKS:  # broke loose or tried to, that took the turn, unless the clock stood still
@@ -331,7 +331,7 @@ class Combat(Part):
             if dead and not self.foes.hostiles(self.game.state(), 15):
                 self.search_the_dead()
         if bags:
-            self.looting.fetch(bags, bags_at)
+            self.loose.fetch(bags, bags_at)
 
     def encounter(self, s, foes, options, odds):
         """What to do about those that came into view is for the decider, and when it is unsure for whoever watches, never for
@@ -707,7 +707,7 @@ class Combat(Part):
             r = self.game.do(f"goto @{at[0]},{at[1]}")
             if r["ok"] and "stopped" not in r:
                 self.game.ask("act smash")
-                self.days.activity("act pause")
+                self.work.activity("act pause")
             failed[at] = failed.get(at, 0) + 1
         if failed:
             self.game.say(f"pulped the corpses on {len(failed)} tiles")

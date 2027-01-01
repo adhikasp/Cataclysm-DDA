@@ -38,13 +38,13 @@ class Fire(Part):
         """Put that kind of wood on the hearth up to the amount, and the rest at his feet for the next fire."""
         if kind not in self.BILLETS:
             self.game.ask(f"drop {tile} {kind}")
-            self.days.activity("state")
+            self.work.activity("state")
             return
         self.game.ask(f"drop {tile} {max(1, wood - self.wood_on(tile))} {kind}")
-        self.days.activity("state")
+        self.work.activity("state")
         if self.game.ask(f"inv {kind}").get("inventory"):
             self.game.ask(f"drop {kind}")
-            self.days.activity("state")
+            self.work.activity("state")
         self.notes.note_items(self.game.do("look 2"))
 
     def feed_on(self, tile, wood):
@@ -67,7 +67,7 @@ class Fire(Part):
             if not todo:
                 return False
             _d, x, y, kind = todo[0]
-            self.days.undisturbed(f"goto @{x},{y} 1")
+            self.work.undisturbed(f"goto @{x},{y} 1")
             self.notes.seen.pop(f"{x},{y},{cz}", None)
             self.notes.note_items(self.game.do("look 2"))
             if kind not in str(self.notes.seen.get(f"{x},{y},{cz}")):  # the note was old; what lies in reach may be the burnt rest
@@ -75,7 +75,7 @@ class Fire(Part):
             r = {"ok": False}
             if kind in self.BILLETS:
                 r = self.game.ask(f"take @{x},{y} {kind}")
-                self.days.activity("state")
+                self.work.activity("state")
             if not r["ok"]:  # too long for any bag
                 held = self.game.state()
                 if held["wielding"] != "nothing":
@@ -114,7 +114,7 @@ class Fire(Part):
             _d, dx, dy = near[0]
             if any((f["dx"], f["dy"]) == (dx, dy) for f in look["features"]):
                 break
-            self.days.undisturbed(f"goto @{x + dx},{y + dy} 1")  # in another room
+            self.work.undisturbed(f"goto @{x + dx},{y + dy} 1")  # in another room
             if self.game.state()["pos"][:2] == [x, y]:
                 self.notes.trips["wooden"].pop(f"{x + dx},{y + dy}", None)
         else:
@@ -146,7 +146,7 @@ class Fire(Part):
             r = self.game.ask("use lighter")
             if "Light where" in self.game.question(r):
                 self.game.ask("act " + self.combat.STEPS[hx - x, hy - y])
-            self.days.activity("state")
+            self.work.activity("state")
         raise Stop("the fire does not catch")
 
     def cool_off(self):
@@ -194,7 +194,7 @@ class Fire(Part):
             if "small fire extinguisher" not in str(self.game.ask("inv extinguisher").get("inventory")):
                 self.notes.at_base()
                 self.game.ask("take small fire extinguisher")
-                self.days.activity("state")
+                self.work.activity("state")
                 self.game.ask(f"goto @{x},{y}")
             for _ in range(20):
                 look = self.game.ask("look 9")
@@ -289,16 +289,16 @@ class Fire(Part):
                 break
             goal = max(nearer, key=lambda p: far(p, home)) if at is None else min(nearer, key=lambda p: far(p, at))
             n = piles.pop(goal)
-            if not self.days.undisturbed(f"goto @{goal[0]},{goal[1]}") or self.game.state()["pos"][:2] != list(goal):
+            if not self.work.undisturbed(f"goto @{goal[0]},{goal[1]}") or self.game.state()["pos"][:2] != list(goal):
                 continue
-            if self.game.ask("haul plank")["ok"]:
+            if self.walking.grab("plank", f"@{home[0]},{home[1]}")["ok"]:
                 got, at = got + n, goal
             self.notes.seen.pop(f"{goal[0]},{goal[1]},{z}", None)
         if not got:
             return 0
-        self.days.undisturbed(f"goto @{home[0]},{home[1]}")
+        self.work.undisturbed(f"goto @{home[0]},{home[1]}")
         x, y = self.game.state()["pos"][:2]
-        self.game.do("haul")
+        self.walking.let_go()
         self.notes.note_items(self.game.do("look 12"))
         came = self.fuel(3).get(tuple(home[:2]), {}).get("plank", 0)
         came = came or far((x, y), home) <= 14

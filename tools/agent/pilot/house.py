@@ -359,7 +359,7 @@ class House(Part):
         for tile in dict.fromkeys(f for f, _us in path if f in litter):  # it does not go over loose things
             self.game.do(f"goto @{tile[0]},{tile[1]} 1")
             for _ in range(20):
-                if not self.days.activity(f"take @{tile[0]},{tile[1]} all"):
+                if not self.work.activity(f"take @{tile[0]},{tile[1]} all"):
                     break
             at = self.game.state()["pos"]
             if any((at[0] + i["dx"], at[1] + i["dy"]) == tile for i in self.game.do("look 2")["items"]):  # no room in the bags
@@ -383,7 +383,7 @@ class House(Part):
                         self.game.ask("act grab")
                         self.combat.fight(8)
                         return self.push(f"@{f[0]},{f[1]}", end)
-                    self.days.activity(f"act {self.combat.STEPS[after[0][0] - f[0], after[0][1] - f[1]]}")
+                    self.work.activity(f"act {self.combat.STEPS[after[0][0] - f[0], after[0][1] - f[1]]}")
                     if re.search("collides|in the way", " ".join(self.game.messages[-1:])):
                         self.game.ask("act grab")  # something we did not see from afar: another way then
                         if after[0] == goal or len(full) > 12:
@@ -515,7 +515,7 @@ class House(Part):
             if max(abs(at[0] - home[0]), abs(at[1] - home[1])) <= 12 and all(max(abs(at[0] - a), abs(at[1] - b)) > 3 for a, b in spots):
                 spots.append(at)
         for at in spots[:8]:
-            if self.days.undisturbed(f"goto @{at[0]},{at[1]}", 2):
+            if self.work.undisturbed(f"goto @{at[0]},{at[1]}", 2):
                 s = self.game.state()
                 if s.get("light") != "very dark" and not s["outside"]:
                     self.notes.trips["bright"] = s["pos"][:2]

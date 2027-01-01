@@ -43,12 +43,12 @@ class Water(Part):
             x, y, z = (int(n) for n in at.split(","))
             full = {m[1] for n in names if (m := re.match(r"(?:\d+ x )?([a-z][a-z \d.]*?)\W* > (?:[\d.]+ ?m?L )?(?:clean )?water$", n))}
             if z == bz and full and 1 < max(abs(x - bx), abs(y - by)) <= 14:
-                self.days.undisturbed(f"goto @{x},{y} 1")
-                self.days.undisturbed(f"take @{x},{y} " + ", ".join(sorted(full)))
+                self.work.undisturbed(f"goto @{x},{y} 1")
+                self.work.undisturbed(f"take @{x},{y} " + ", ".join(sorted(full)))
                 self.notes.note_items(self.game.do("look 2"))
                 self.notes.at_base()
                 self.game.ask("drop " + ", ".join(sorted(full)))
-                self.days.activity("state")
+                self.work.activity("state")
                 self.game.say("brought water to the hearth: " + ", ".join(sorted(full)))
 
     def sip(self, tile):
@@ -188,8 +188,8 @@ class Water(Part):
         """What is made to pour needs an empty bottle in hand's reach: he takes one along from the store."""
         home, pos = self.notes.base_tile(), self.game.state()["pos"]
         if home and home[2] == pos[2] and max(abs(home[0] - pos[0]), abs(home[1] - pos[1])) <= 25 and \
-                self.days.undisturbed(f"goto @{home[0]},{home[1]}"):
-            self.days.undisturbed("take 1 empty jar, 1 empty bottle", 1)
+                self.work.undisturbed(f"goto @{home[0]},{home[1]}"):
+            self.work.undisturbed("take 1 empty jar, 1 empty bottle", 1)
 
     def water_known(self):
         """A spring he drew from, or a toilet or a tub that he saw holding some."""
@@ -231,7 +231,7 @@ class Water(Part):
             self.house.home()
             with self.gear.lamp_at_home():
                 self.big_bag()
-                self.days.undisturbed("take " + self.EMPTIES)
+                self.work.undisturbed("take " + self.EMPTIES)
         hx, hy, hz = self.notes.base_tile()
         spots = [(10, *at) for at in self.notes.trips.get("water", [])]  # a spring, for all that is known
         for at, names in self.notes.seen.items():
@@ -301,7 +301,7 @@ class Water(Part):
                     break
         self.gear.stash()
         if self.bagged:  # it hinders in a fight, and is worn for the water alone
-            self.days.undisturbed("takeoff duffel bag")
+            self.work.undisturbed("takeoff duffel bag")
             self.bagged = False
         self.house.to_den()
         self.body.needs()
@@ -311,7 +311,7 @@ class Water(Part):
         names = [n for i in self.game.ask("look 1").get("items", []) for n in i["names"]]
         jugs = sum(int(m[1] or 1) for n in names if (m := re.match(r"(?:(\d+) x )?gallon jug$", n)))
         if jugs > 1 and any(re.search(r"duffel bag$", n) for n in names):
-            self.bagged = bool(self.days.undisturbed("wear duffel bag"))
+            self.bagged = bool(self.work.undisturbed("wear duffel bag"))
         if not self.bagged:  # bottles do not fit into a jumpsuit either
             self.gear.wear_bag()
 

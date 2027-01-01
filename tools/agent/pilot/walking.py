@@ -2,7 +2,9 @@
 import heapq
 import json
 import re
+from contextlib import contextmanager
 
+from .loose import LOAD
 from .part import Part, Stop
 from .skills import skill
 
@@ -18,6 +20,7 @@ class Walking(Part):
     def start(self):
         self.climbs = None  # whether he steps over wire, once that was asked
         self.refused = ""  # why the last walk was not possible
+        self.dragged = None  # (names, where they belong) of what follows him along the floor
 
     def clear_tile(self, x, y, toward):
         """Drag everything on that tile three steps inward: a door does not shut on a heap."""
@@ -28,9 +31,9 @@ class Walking(Part):
             if not here:
                 return True
             word = re.search(r"\w[\w' -]*", re.sub(r"^\d+ x ", "", here[0]["names"][0])).group(0)
-            self.game.ask("haul " + (word if len(here[0]["names"]) < 3 else "a"))
+            self.grab(word if len(here[0]["names"]) < 3 else "a")
             self.game.ask(f"goto @{toward[0]},{toward[1]} 0 3")
-            self.game.ask("haul")
+            self.let_go()
         return False
 
     def steps_to(self, s, pos, steps):
@@ -261,18 +264,50 @@ class Walking(Part):
                  f"{'locked, ' if v['locked'] else ''}controls at {v['controls']}, broken: {', '.join(sorted(set(v['broken'])))}")
         return v
 
+    def grab(self, names, to=None):
+        """From here on these things, underfoot now, follow each step. @p to is where they belong, if they have to get there."""
+        r = self.game.ask("haul " + names)
+        if r.get("ok"):
+            self.dragged = (names, to)
+        return r
+
+    def let_go(self, there=True):
+        """@p there: what was dragged is where it should be, or may as well lie here. Else it is fetched later."""
+        if self.dragged:
+            (names, to), self.dragged = self.dragged, None
+            self.game.ask("haul")
+            if to and not there:
+                self.loose.note(LOAD, [names], to=to)
+
+    @contextmanager
+    def hands_free(self):
+        """Lay down what is dragged along, for a fight; whoever comes back to that tile takes hold of it again."""
+        load, at = self.dragged, self.game.ask("state")["pos"]
+        self.let_go()
+        try:
+            yield
+        finally:
+            if load:
+                if self.game.ask("state")["pos"] == at:
+                    self.grab(*load)
+                elif load[1]:
+                    self.loose.note(LOAD, [load[0]], at=at, to=load[1])
+
+    def unwound(self):
+        self.let_go(there=False)
+
     @skill("haul TILE TILE NAMES...")
     def haul(self, start, end, names):
         """Drag things that fit no bag along the floor from one tile to another, both @x,y."""
         goal = [int(n) for n in end.lstrip("@").split(",")]
-        if not self.days.undisturbed(f"goto {start}"):
+        if not self.work.undisturbed(f"goto {start}"):
             raise Stop(f"cannot get to {start}")
-        r = self.game.ask(f"haul {names}")
+        r = self.grab(names, end)
         if not r["ok"]:
             raise Stop(r["error"])
-        self.days.undisturbed(f"goto {end}")
+        self.work.undisturbed(f"goto {end}")
         there = self.game.state()["pos"][:2] == goal
-        self.game.do("haul")
+        self.let_go(there)
         self.game.say(f"{'hauled' if there else 'did not get there with'} {names}")
 
     def pry(self, at):
@@ -293,7 +328,7 @@ class Walking(Part):
             before = len(self.game.messages)
             r = self.game.ask(f"use {tool}")
             if any("Pry where" in line for w in r.get("windows", []) for line in w["lines"]):
-                self.days.activity("act " + self.combat.STEPS[at[0] - x, at[1] - y])
+                self.work.activity("act " + self.combat.STEPS[at[0] - x, at[1] - y])
             elif not r["ok"]:
                 return False
             if (now := there()) != what or any("pry open" in m for m in self.game.messages[before:]):
@@ -555,7 +590,7 @@ class Walking(Part):
             if not goal:
                 break
             been.append(goal)
-            self.days.undisturbed(f"goto @{goal[0]},{goal[1]} 1")
+            self.work.undisturbed(f"goto @{goal[0]},{goal[1]} 1")
             if self.game.state()["outside"]:  # this is no room
                 self.notes.at_base()
                 continue

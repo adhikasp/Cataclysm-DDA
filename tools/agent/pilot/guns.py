@@ -122,7 +122,7 @@ class Guns(Part):
         if not r.get("ok"):
             return False
         if r.get("category") == "UILIST" or "Choose ammo" in str(r.get("text", r)):
-            return self.days.activity("act CONFIRM")
+            return self.work.activity("act CONFIRM")
         if r.get("category") == "POPUP_WAIT":  # "You have nothing to reload"
             self.game.dismiss()
             return False

@@ -20,7 +20,9 @@ if TYPE_CHECKING:
     from .hunting import Hunting
     from .kitchen import Kitchen
     from .learning import Learning
+    from .loose import Loose
     from .looting import Looting
+    from .machine import Machine
     from .mind import Mind
     from .notes import Notes
     from .people import People
@@ -29,6 +31,7 @@ if TYPE_CHECKING:
     from .walking import Walking
     from .water import Water
     from .wilds import Wilds
+    from .work import Work
 
 
 class Stop(Exception):
@@ -67,7 +70,9 @@ class Part:
     hunting: Hunting
     kitchen: Kitchen
     learning: Learning
+    loose: Loose
     looting: Looting
+    machine: Machine
     mind: Mind
     notes: Notes
     people: People
@@ -76,6 +81,7 @@ class Part:
     walking: Walking
     water: Water
     wilds: Wilds
+    work: Work
 
     def start(self):
         """The state this part begins with, once all the others are there."""

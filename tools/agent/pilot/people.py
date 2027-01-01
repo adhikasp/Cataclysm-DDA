@@ -276,7 +276,7 @@ class People(Part):
                     break
                 _bad, n, part = min(hurt)  # a bandaged part stays on the list, a second one on it is wasted
                 bound.add(part)
-                done = self.days.activity(f"pick {n}", until="INVENTORY")  # the list of items comes up again
+                done = self.work.activity(f"pick {n}", until="INVENTORY")  # the list of items comes up again
                 self.game.close()
                 if not done:
                     break

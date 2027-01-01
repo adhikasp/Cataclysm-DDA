@@ -1,12 +1,12 @@
 """Puts the parts together and runs the skill it is told to."""
 import importlib
 
-from .part import Died, Halt, Interrupted, Part, Stop
+from .part import Died, Halt, Interrupted, Stop
 from .skills import help_text, skills_of
 
 # In this order they are made: notes come first, for the others begin with what was noted.
-PARTS = ("notes", "mind", "game", "sky", "foes", "guard", "gear", "guns", "combat", "body", "care", "walking", "house", "fire", "water",
-         "kitchen", "crafts", "learning", "looting", "wilds", "places", "people", "hunting", "errands", "days")
+PARTS = ("notes", "mind", "game", "sky", "foes", "guard", "loose", "work", "gear", "guns", "combat", "body", "care", "walking", "house", "fire", "water",
+         "kitchen", "crafts", "learning", "looting", "wilds", "places", "people", "hunting", "errands", "machine", "days")
 
 
 class Pilot:
@@ -14,9 +14,7 @@ class Pilot:
         """@p ask sends one line to the game and returns its reply, @p decider picks where the code alone should not."""
         self.parts = {}
         for name in PARTS:
-            module = importlib.import_module(f".{name}", __package__)
-            made = [c for c in vars(module).values() if isinstance(c, type) and issubclass(c, Part) and c.__module__ == module.__name__]
-            self.parts[name] = made[0]()
+            self.parts[name] = getattr(importlib.import_module(f".{name}", __package__), name.capitalize())()
         for part in self.parts.values():
             vars(part).update(self.parts)
         self.notes, self.mind, self.game = self.parts["notes"], self.parts["mind"], self.parts["game"]
@@ -51,8 +49,10 @@ class Pilot:
             game.say(f"STOPPED: {why}")
         except Interrupted as why:
             game.say(f"STOPPED: cut short, {why}")
-            for part in self.parts.values():
-                part.unwound()
+            self.parts["machine"].unwind()
+        for loose_end in self.parts["loose"].open:
+            x, y, _z = loose_end["at"]
+            game.say(f"NOT SETTLED YET: @{x},{y} {self.parts['loose'].told(loose_end)}")
         self.notes.keep_notes()
         with open(self.notes.state_dir / "messages.log", "a") as log:
             log.write(f"--- {' '.join(words)}\n" + "\n".join(game.messages) + "\n")

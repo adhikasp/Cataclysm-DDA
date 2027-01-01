@@ -97,7 +97,7 @@ class Body(Part):
                 best = next((e for word in (("staunch", "emergency bandage", "pressure") if bleeds else ("bandage ", "")) for e in can
                              if word in e.lower()), None)
                 if best:
-                    if self.days.activity(f"pick {best}"):
+                    if self.work.activity(f"pick {best}"):
                         self.game.say(f"treated {part}: {best}")
                     continue
                 self.game.ask("act QUIT")
@@ -159,7 +159,7 @@ class Body(Part):
                 if not parts:
                     break
                 # "a wound here can be treated, do that instead?": no, the bite first
-                self.days.activity("pick " + re.search(r"\d+", parts[0])[0], other="no")
+                self.work.activity("pick " + re.search(r"\d+", parts[0])[0], other="no")
                 self.game.close()  # the game shows its list again afterwards
                 if f"Bite ({bite})" not in str(self.game.state()["effects"]):
                     self.game.say(f"disinfected the bite ({bite}) with {what}" + f", {n + 1}x" * bool(n))
@@ -196,7 +196,7 @@ class Body(Part):
             self.fire.cool_off()
             self.game.ask("act wait")
             self.game.ask("pick Wait a while")  # asked only with a watch
-            self.days.activity("pick 30 minutes")
+            self.work.activity("pick 30 minutes")
 
     @skill("sleep")
     def sleep(self):
@@ -346,7 +346,7 @@ class Body(Part):
                 break
             self.game.ask("act wait")
             self.game.ask("pick Wait a while")
-            if not self.days.activity("pick 30 minutes"):
+            if not self.work.activity("pick 30 minutes"):
                 self.game.do("act pause 30")
         self.gear.arm()
 
@@ -441,7 +441,7 @@ class Body(Part):
                 continue
             for what in options:
                 first = len(self.game.messages)
-                if self.days.activity(f"eat {what}", other="no") and \
+                if self.work.activity(f"eat {what}", other="no") and \
                         re.search("You (eat|drink|consume|swallow|take|slurp|chew)", " ".join(self.game.messages[first:])):
                     self.game.say("had " + what)
                     self.sky.dose_file.write_text(str(self.sky.hours(s)))
@@ -477,7 +477,7 @@ class Body(Part):
         s = self.game.state()
         if self.walking.away(s) and re.search(self.BAD_PAIN, s["pain"], re.I) and self.sky.dose_due(s) and not self.foes.hostiles(s, 8):
             for pill in self.PILLS:
-                if pill in str(self.game.ask("inv").get("inventory")) and self.days.activity(f"eat {pill}", other="no"):
+                if pill in str(self.game.ask("inv").get("inventory")) and self.work.activity(f"eat {pill}", other="no"):
                     self.game.say("had " + pill)
                     self.sky.dose_file.write_text(str(self.sky.hours(s)))
                     return

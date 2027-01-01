@@ -131,12 +131,12 @@ class Kitchen(Part):
                 elif re.search(r"> [\d.]+ ?m?L water" if wet else r"> [\d.]+ ?m?L clean water", n):
                     if wet or not any("bottle" in m or "jar" in m for m in names):  # one is enough for the pot
                         names.append(plain.split(" > ")[0])
-        self.game.ask("haul " + ", ".join(dict.fromkeys(names)))
+        self.walking.grab(", ".join(dict.fromkeys(names)))
         try:
             self.walking.to_floor(at)
-            self.days.undisturbed(f"goto @{at[0]},{at[1]} 1")
+            self.work.undisturbed(f"goto @{at[0]},{at[1]} 1")
             s = self.game.state()
-            self.game.ask("haul")
+            self.walking.let_go()
             if s["pos"][2] != at[2] or max(abs(at[0] - s["pos"][0]), abs(at[1] - s["pos"][1])) != 1:
                 self.game.say("did not get to the fire place with it")
                 return True
@@ -163,17 +163,17 @@ class Kitchen(Part):
         if not at or self.foes.hostiles(self.game.state(), 20):
             return
         self.walking.to_floor(at)
-        self.days.undisturbed(f"goto @{at[0]},{at[1]}")
+        self.work.undisturbed(f"goto @{at[0]},{at[1]}")
         if self.game.state()["pos"] != at:
             return
         here = [n for i in self.game.ask("look 1")["items"] if (i["dx"], i["dy"]) == (0, 0) for n in i["names"]]
         names = [re.sub(r"^\d+ x |^[\d.]+ ?(?:m?L|lbs) ", "", n).split(" > ")[0] for n in here
                  if not re.search(r"splintered wood|plank|wood block|stick$|twig|log$|ash|rock$", n)]
         if names:
-            self.game.ask("haul " + ", ".join(dict.fromkeys(names)))
+            self.walking.grab(", ".join(dict.fromkeys(names)), "@{},{}".format(*self.notes.store_tile()))
             self.walking.to_floor(self.notes.store_tile())
             self.notes.at_base()
-            self.game.ask("haul")
+            self.walking.let_go()
         if self.game.state()["pos"] == self.notes.store_tile() or not names:
             del self.notes.trips["at_fire"]
             self.game.say("brought home from the fire place: " + (", ".join(names) or "nothing"))
@@ -243,7 +243,7 @@ class Kitchen(Part):
                 if not r["ok"]:
                     self.game.close()
                     break
-                self.days.activity("state")
+                self.work.activity("state")
                 done += 1
                 self.notes.at_base()
         self.game.say(f"butchered {done}")
@@ -357,7 +357,7 @@ class Kitchen(Part):
             if r.get("category") != "INVENTORY":
                 r = self.game.ask("act eat")
             first = len(self.game.messages)
-            if self.game.choose(re.escape(name) + r"(?! \(rotten| \(dirty)", r, take=False) and self.days.activity("act CONFIRM", other="no") and re.search(
+            if self.game.choose(re.escape(name) + r"(?! \(rotten| \(dirty)", r, take=False) and self.work.activity("act CONFIRM", other="no") and re.search(
                     "You (eat|drink|consume|swallow|take|slurp|chew)", " ".join(self.game.messages[first:])):
                 if re.search(self.body.ALCOHOL, name, re.I):
                     self.body.tipsy = self.notes.trips["tipsy"] = now

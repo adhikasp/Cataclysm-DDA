@@ -15,19 +15,6 @@ class Looting(Part):
     def start(self):
         self.flashed = None
 
-    def fetch(self, bags, at, clear=12):
-        """Take up the bags again that were put down for a fight; at home they may lie, before a trip one is put on."""
-        if self.notes.base_tile() and not self.walking.away(self.game.ask("state")):
-            return
-        there = [c for c in self.foes.hostiles(self.game.state(), 20) if self.foes.pace(c) >= .3 and  # by the time we are there, so is it
-                 max(abs(at[i] - self.game.state()["pos"][i] - c[d]) for i, d in ((0, "dx"), (1, "dy"))) <= clear]
-        if there or self.foes.hostiles(self.game.state(), clear) or not self.game.do(f"goto @{at[0]},{at[1]}")["ok"] or \
-                self.foes.hostiles(self.game.state(), 4):
-            self.game.say(f"LEFT BEHIND at @{at[0]},{at[1]}: " + ", ".join(bags))
-            return
-        for bag in bags:
-            self.days.activity(f"wear {bag}")
-
     def worth(self, name):
         """What a thing is worth carrying; a wrapper or a dirty box is judged by what is in it."""
         if " > " in name and "corpse" not in name and re.search(RUBBISH, name.split(" > ")[0], re.I):
@@ -73,7 +60,7 @@ class Looting(Part):
             if store and max(abs(store[0] - ax), abs(store[1] - ay)) <= 14 or any(
                     max(abs(s["pos"][0] + c["dx"] - ax), abs(s["pos"][1] + c["dy"] - ay)) <= far + 3 for c in self.foes.hostiles(s)):
                 continue
-            if far <= 1 or self.days.undisturbed(f"goto @{ax},{ay} 1"):
+            if far <= 1 or self.work.undisturbed(f"goto @{ax},{ay} 1"):
                 r = self.pick_up(ax, ay, [self.foes.short(re.sub(r"^\d+ x ", "", n)) for n in fine])
                 if got := [m.split("pick up: ")[1] for m in r.get("messages", []) if "pick up:" in m]:
                     self.game.say("snatched before leaving: " + ", ".join(got))
@@ -266,7 +253,7 @@ class Looting(Part):
                 for name in [n for n in wanted if self.gear.dresses(n, bare)]:
                     wanted.remove(name)
                     part = self.gear.dresses(name, bare)
-                    if part and self.days.activity(f"wear {short(name)}"):
+                    if part and self.work.activity(f"wear {short(name)}"):
                         bare.discard(part)
                         taken.append(short(name))
                         self.game.say(f"wearing the {short(name)}")

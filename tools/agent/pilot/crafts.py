@@ -18,20 +18,20 @@ class Crafts(Part):
         """Walk up to the tile @x,y and build there until it is done."""
         for _ in range(20):  # a cough is enough to interrupt it
             first, at = len(self.game.messages), self.game.do(f"goto {tile} 1").get("pos")
-            if not self.days.undisturbed(f"build {tile} {name}", 1):
+            if not self.work.undisturbed(f"build {tile} {name}", 1):
                 if self.game.state()["pos"] == at:  # no meal and no fight led away from it
                     break
                 continue
             if any("finished construction" in m for m in self.game.messages[first:]):
                 self.game.say(f"built {name} at {tile}")
                 return
-            if self.days.missing and not self.fetch_parts(tile):
+            if self.work.missing and not self.fetch_parts(tile):
                 break
-        self.game.say(f"not built: {self.days.missing or 'interrupted, see `state`'}")
+        self.game.say(f"not built: {self.work.missing or 'interrupted, see `state`'}")
 
     def fetch_parts(self, tile):
         """Drag one missing part of a construction next to it, from the nearest place where it was seen."""
-        short = re.search(r"components are missing: (.*)", self.days.missing)
+        short = re.search(r"components are missing: (.*)", self.work.missing)
         if not short:
             return False
         self.notes.note_items(self.game.do("look 20"))
@@ -85,7 +85,7 @@ class Crafts(Part):
             if found and z == pz and max(abs(x - px), abs(y - py)) <= 15:
                 near.append((max(abs(x - px), abs(y - py)), f"@{x},{y}", found))
         for _far, at, found in sorted(near, key=lambda n: n[:2]):
-            self.days.undisturbed(f"goto {at} 1")
+            self.work.undisturbed(f"goto {at} 1")
             lies = self.game.do(f"look 1 {found[0]}")
             if lies["items"]:
                 return found
@@ -115,7 +115,7 @@ class Crafts(Part):
             self.game.ask("act smash")
             r = self.game.ask(f"act {self.combat.STEPS[x - px, y - py]}")
             if r.get("category") == "YESNO":  # "Keep smashing until destroyed?"
-                self.days.activity("act YES")
+                self.work.activity("act YES")
         left = [n for i in self.game.do("look 2")["items"] if (px + i["dx"], py + i["dy"]) == (x, y) for n in i["names"]
                 if re.search("plank|nail|wood|metal|wire|pipe|glass|sheet", n)]  # what it broke into
         self.game.say(f"{'still standing:' if standing()[1] == what else 'smashed'} {what}, there: {', '.join(left)}")
@@ -131,7 +131,7 @@ class Crafts(Part):
 
         def go_on():
             self.game.do(f"goto @{x},{y}")  # a fight may have led away from it, and from the fire
-            self.days.undisturbed(f"use {half}")
+            self.work.undisturbed(f"use {half}")
 
         with self.gear.lamp_at_home():  # nobody sews in the dark
             if begun():
@@ -144,7 +144,7 @@ class Crafts(Part):
                     raise Stop(f"only rotten things left for {what}")
                 if not r["ok"]:
                     raise Stop(f"cannot make {what}: {r.get('error', '')}")
-                self.days.undisturbed("state", again=f"use {half}")
+                self.work.undisturbed("state", again=f"use {half}")
             for _ in range(4):  # an interruption looks like the end of it
                 if not begun():
                     break
@@ -187,7 +187,7 @@ class Crafts(Part):
                         not get("sharp rock") and get("flaking rock"):
                     self.make("sharp rock")
                     self.game.ask("take sharp rock")  # with something in hand it lies on the ground
-                if self.days.undisturbed(f"goto {cloth[0]}"):
+                if self.work.undisturbed(f"goto {cloth[0]}"):
                     self.apart("flag")
                     self.body.bandages(12)
                     if not any(BAG.search(t.split(" > ")[0]) for t in self.game.ask("gear").get("worn", [])):
@@ -199,7 +199,7 @@ class Crafts(Part):
                 if not planks and (bench := near("features", "^(bench|wooden crate|pallet)$")):
                     self.smash(bench[0])
                     planks = bench
-                if planks and self.days.undisturbed(f"goto {planks[0]} 1"):
+                if planks and self.work.undisturbed(f"goto {planks[0]} 1"):
                     self.make("pointy stick")
                     self.gear.arm()
         except Died:
@@ -220,10 +220,10 @@ class Crafts(Part):
         if r.get("category") != "INVENTORY" or not self.game.choose(rf"\b{name}\b", r):
             self.game.close()
             raise Stop(f"cannot cut up {name}")
-        self.days.activity("state")
+        self.work.activity("state")
 
     @skill("apart NAME...")
     def apart(self, name):
         """Take one apart that lies at hand: a bedsheet gives eleven cotton sheets, each of them a bandage."""
         with self.gear.lamp_at_home():
-            self.days.activity(f"apart {name}")
+            self.work.activity(f"apart {name}")

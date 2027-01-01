@@ -4,7 +4,8 @@ import json
 import re
 from contextlib import contextmanager
 
-from .part import Died, Part, Stop
+from .loose import BAGS, TAKEN_OFF
+from .part import Died, Interrupted, Part, Stop
 from .skills import skill
 from .tables import BAG, CLOTHES, KIT
 
@@ -109,6 +110,7 @@ class Gear(Part):
             if m and re.search(self.BULKY, name) and int(m[2]) >= 3 and but not in (name, m[1]) and name not in names:
                 names.append(name)
         if names:
+            packed = [line.split("]: ", 1)[-1] for line in self.game.ask("inv").get("inventory", []) if any(f"{bag} > " in line for bag in names)]
             if self.notes.base_tile() == list(self.game.state()["pos"]):  # inside a bag nobody counts it, or finds it when thirsty
                 inside = [n for line in self.game.ask("inv").get("inventory", []) for bag in names if f"{bag} > " in line
                           for n in line.split("]: ", 1)[-1].split(", ")]
@@ -117,6 +119,8 @@ class Gear(Part):
                     self.game.do("drop " + ", ".join("20 " + re.sub(r"^\d+ x |⁺", "", n) for n in stock))
             self.game.do("drop " + ", ".join(names))
             self.game.say("put down: " + ", ".join(names))
+            if self.walking.away(self.game.state()):  # at home they lie where they belong
+                self.loose.note(BAGS, names, holds=[n for line in packed for n in line.split(", ")])
         return names
 
     def wear_bag(self):
@@ -127,7 +131,7 @@ class Gear(Part):
         lying = {m[0].lower() for item in self.game.do("look 2")["items"] for name in item["names"]
                  if (m := BAG.search(name.split(" > ")[0]))}
         for bag in BAG.pattern.split("|"):  # in order, the home-made one last
-            if bag in lying and self.days.activity("wear " + bag):
+            if bag in lying and self.work.activity("wear " + bag):
                 return
 
     def protection(self, name):
@@ -161,7 +165,7 @@ class Gear(Part):
                 fitted = self.notes.trips.setdefault("fitted", {})  # asking reads the file anew
                 known = fitted[part] = options.get(picked, "none").split(": ")[0]
                 self.notes.trips_file.write_text(json.dumps(self.notes.trips))
-            if known != "none" and self.days.activity("wear " + known):
+            if known != "none" and self.work.activity("wear " + known):
                 self.game.say(f"wearing the {known}")
 
     def uncovered(self):
@@ -299,6 +303,14 @@ class Gear(Part):
             self.no_lamp = self.notes.trips["no_lamp"] = not lit
         self.torch = on and lit
 
+    def try_lamp(self):
+        """A lamp that was brought home since the last one failed may shine."""
+        if self.no_lamp and "flashlight (off)" in str(self.game.ask("inv flashlight").get("inventory", [])):
+            self.flashlight(True)
+            self.flashlight(False)
+            if not self.no_lamp:
+                self.game.say("there is a working lamp again")
+
     def phone_light(self, on):
         """A phone shines too, when the flashlight is empty."""
         r = self.game.ask("use smartphone" + ("" if on else " - Flashlight"))  # so it is called while it shines
@@ -340,16 +352,22 @@ class Gear(Part):
             for name in names:
                 if self.game.ask(f"takeoff {name}").get("ok"):
                     off.append(name)
+                    self.loose.note(TAKEN_OFF, [name])
                 self.game.close()
             yield
+        except Interrupted:  # no time for that now, and the day begins with it
+            off = []
+            raise
         finally:
             for name in off:
                 self.game.do(f"goto {at}") if at else self.notes.at_base()
-                if not self.days.activity(f"wear {name}"):
+                if not self.work.activity(f"wear {name}"):
                     self.game.close()
                     self.game.do(f"goto {at}") if at else self.notes.at_base()
                     if not (r := self.game.ask(f"wear {name}"))["ok"]:
                         self.game.say(f"NOT PUT BACK ON: {name}: {r.get('error') or r.get('menu')}"[:200])
+                        continue
+                self.loose.done(TAKEN_OFF, name)
 
     @skill("stash")
     def stash(self):

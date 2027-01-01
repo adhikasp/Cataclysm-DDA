@@ -1,0 +1,112 @@
+"""Work that takes its time: it goes on through the game's questions and is taken up again after a danger."""
+import re
+
+from .part import Part, Stop
+
+
+class Work(Part):
+    """Work that takes its time."""
+
+    def start(self):
+        self.missing = ""  # what the last piece of work lacked
+
+    def activity(self, line, other="stop", until="DEFAULTMODE"):
+        """Do something long, going on through its questions unless an enemy is close. It is done when @p until is shown.
+        Any other question is left to the caller, or refused with other="no"."""
+        for _ in range(4):
+            self.disturbed = False
+            done = self.long_work(line, other, until)
+            if done or not self.disturbed or not re.match("wear |takeoff |use in progress ", line):
+                break
+        return done
+
+    def long_work(self, line, other, until):
+        self.body.in_need = self.kitchen.too_full = False
+        self.missing = ""
+        r, no_vessel = self.game.ask(line), False
+        for _ in range(60):
+            self.game.messages += r.get("messages", [])
+            where = r.get("category", "DEFAULTMODE")
+            if where in ("DEFAULTMODE", until):
+                self.missing = " ".join((r.get("cannot_make") or {}).values())
+                return r["ok"]
+            if where == "UILIST":
+                asked = str(r.get("menu", ""))
+                # out of breath, half built already, or a step of a craft
+                for choice in ("Continue after a break", "Resume", "Wait for it to finish",
+                               "Put it down and start working", "Pour into a container",
+                               "Read once", "makeshift bandage", "liquid soap", "soap bar",  # which one to use up
+                               "Pour on the ground"):
+                    if choice == "Pour into a container" and no_vessel:
+                        continue
+                    r = self.game.ask(f"pick {choice}")
+                    if r["ok"]:
+                        break
+                else:
+                    if "Use which" in asked:
+                        r = self.game.ask("pick 0")
+                        continue
+                    if other == "stop" and "hat to do with" in str(r.get("menu", "")):
+                        raise Stop("the game asks where to put it, see `state`")
+                    self.game.ask("act QUIT")
+                    return False
+            elif where == "CANCEL_ACTIVITY_OR_IGNORE_QUERY":
+                # the reply to a question holds no creatures, and what attacks in the dark is not in sight
+                if re.search("hurt|attack|bite|grab", self.game.question(r), re.I) or \
+                        self.guard.threats(self.game.ask("state")):
+                    self.game.ask("act YES")
+                    self.disturbed = True
+                    self.guard.settle(line, {**self.game.ask("state"), "stopped": "you were hurt"})
+                    return False
+                if "before going on" in self.game.question(r):
+                    self.game.ask("act YES")
+                    self.body.in_need = True
+                    return False
+                if self.house.storm_at_work():
+                    self.game.ask("act YES")
+                    return False
+                # never IGNORE: it silences this kind of warning, attacks too, until the activity ends
+                r = self.game.ask("act NO")
+            elif where == "POPUP_WAIT":  # why it cannot go on
+                text = " ".join((r.get("windows") or [{}])[-1].get("lines", []))
+                r = self.game.ask("act ANY_INPUT")
+                no_vessel |= "suitable container" in text
+                if "don't have the required" in text:
+                    raise Stop(re.sub(r"\s+", " ", text).strip())
+            elif where == "YESNO" and re.search("Stop (waiting|resting)", self.game.question(r)):  # tired: go to bed
+                self.game.ask("act YES")
+                return False
+            elif where == "YESNO" and "Stop practicing" in self.game.question(r):  # the next level is another lesson, with a fresh mind
+                r = self.game.ask("act YES")
+            elif where == "YESNO" and "Keep practicing" in self.game.question(r):  # one lesson at a time, or hours go by with a tired mind
+                r = self.game.ask("act NO")
+            elif where == "YESNO" and "continue crafting" in self.game.question(r):  # at hand, or it would not ask
+                r = self.game.ask("act YES")
+            elif where == "YESNO" and "Really step into" in self.game.question(r):
+                r = self.game.step_into(r)
+            elif where == "INVENTORY" and re.search(r"Pour .* into", str(lines := self.game.ask("screen").get("text"))):
+                r = self.water.pour(lines)
+            elif other == "no" and where == "INVENTORY":  # eaten, and back in the menu
+                self.game.close()
+                return True
+            elif other == "no":
+                self.kitchen.too_full = "full already" in self.game.question(r)
+                if not self.game.ask("act NO")["ok"]:
+                    self.game.ask("act QUIT")
+                return False
+            else:
+                self.game.check_alive()
+                raise Stop(f"the game asks something ({where}), see `state`")
+        return False
+
+    def undisturbed(self, line, times=8, again=None):
+        """An activity that is taken up again after each fight, with another command if given."""
+        for _ in range(times):
+            if self.activity(line):
+                return True
+            if self.house.sheltering:
+                return False
+            line = again or line
+            if self.body.in_need:
+                self.body.needs()
+        return False

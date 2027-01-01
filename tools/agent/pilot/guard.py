@@ -75,7 +75,7 @@ class Guard(Part):
             self.rounds = 0
             raise Interrupted("they keep coming")
         stood = r["pos"]
-        with self.off_duty():
+        with self.off_duty(), self.walking.hands_free():
             before = self.body.unfit(r)
             self.drive_off()
             s = self.game.state()

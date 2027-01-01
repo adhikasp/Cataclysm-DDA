@@ -19,7 +19,7 @@ class Care(Part):
         found = self.game.ask(f"look 20 {self.WASHER}").get("items", [])
         held = self.WASHER in str(self.game.ask(f"inv {self.WASHER}").get("inventory", []))
         if not found and not held and "washer" in self.notes.trips:  # where it was used last, a room further
-            if self.days.undisturbed("goto @{},{}".format(*self.notes.trips["washer"]), 2):
+            if self.work.undisturbed("goto @{},{}".format(*self.notes.trips["washer"]), 2):
                 found = self.game.ask(f"look 20 {self.WASHER}").get("items", [])
         if not found and not held:
             if self.WASHER not in self.game.ask(f"recipes {self.WASHER}").get("can_make", {}):
@@ -61,7 +61,7 @@ class Care(Part):
         if not chosen:
             self.game.close()
             return self.game.say("nothing washed: too little water or soap")
-        self.days.activity("act CONFIRM")
+        self.work.activity("act CONFIRM")
         left = filthy()
         self.game.say(f"washed: {len(before) - len(left)} of {len(before)} filthy things worn" + (f", left: {', '.join(left)[:120]}" if left else ""))
 
@@ -78,7 +78,7 @@ class Care(Part):
             treats = [(joy, name) for name, kcal, _quench, joy, _soon in found
                       if joy > 0 and kcal < 50 and not re.search(f"{self.body.ALCOHOL}|{self.kitchen.STIMULANT}|{self.kitchen.TOXIC_RAW}", name, re.I)]
             if treats and self.game.choose(re.escape(max(treats)[1]), r, take=False):
-                self.days.activity("act CONFIRM", other="no")
+                self.work.activity("act CONFIRM", other="no")
                 self.game.say(f"a treat for the mood: {max(treats)[1]}")
             self.game.close()
         s = self.game.state()
