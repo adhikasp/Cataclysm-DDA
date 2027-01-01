@@ -2944,6 +2944,11 @@ std::map<item, int> vpart_position::get_tools( map &here ) const
 
 std::optional<vpart_reference> vpart_position::cargo() const
 {
+    // A fake part only fills the gap a turned vehicle leaves: it is neither saved nor does
+    // removing look there, so what is put in it is copied when taken and lost on saving.
+    if( vehicle().part( part_index() ).is_fake ) {
+        return std::nullopt;
+    }
     return part_with_feature( VPFLAG_CARGO, true );
 }
 
