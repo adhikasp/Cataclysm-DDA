@@ -1964,6 +1964,7 @@ class Autopilot:
             if not shut or self.den_tile() and not self.in_den(self.state()):  # food and drink stand outside of it
                 shut = True
                 self.to_den()
+            self.cool_off()
             self.ask("act wait")
             self.ask("pick Wait a while")  # asked only with a watch
             self.activity("pick 30 minutes")
@@ -5627,6 +5628,7 @@ class Autopilot:
             if re.search("exhaust" if dry else "tired|exhaust", s["tiredness"], re.I):  # sleep heals more than waiting
                 self.sleep()
                 continue
+            self.cool_off()
             self.ask("act wait")
             self.ask("pick Wait a while")
             if not self.activity("pick 1 hour" if minutes >= 60 else "pick 30 minutes"):

@@ -53,7 +53,7 @@ or is cut short. `--json` prints the raw replies.
 | `take [TILE] all\|NAMES` | Pick up there, or from your own tile and those around it; NAMES separated by commas. `goto` it first if it is far. `take empty jug` takes only one with nothing in it |
 | `haul [NAMES]` | Drag things along the ground that fit no bag, such as planks |
 | `drop [@X,Y] NAMES`, `drop [@X,Y] all [but NAMES]` | On your tile or one next to you. A number in front is an amount: `drop 2 nail`. Worn things and what is in hand too |
-| `eat`, `use`, `wear`, `takeoff`, `wield`, `read`, `reload`, `apart` + NAME | With an item on you or in reach. The best fit counts: `water` is not soapy water, `pistol` not the holster with one in it |
+| `eat`, `use`, `wear`, `takeoff`, `wield`, `read`, `reload`, `apart` + [@X,Y] NAME | With an item on you or in reach, or only what lies on that tile. The best fit counts: `water` is not soapy water, `pistol` not the holster with one in it |
 | `recipes [TEXT]` | What can be made here and now, and what is missing for the rest |
 | `make [N] NAME` | Craft it |
 | `build TILE [NAME]` | Build it on that tile next to you, or go on with what is half built; without NAME, what is possible |

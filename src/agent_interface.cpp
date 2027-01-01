@@ -1603,7 +1603,9 @@ bool knows_tile( const tripoint_bub_ms &p )
 }
 
 // Everything on the character and within reach, containers opened up.
-std::vector<item_location> items_in_reach( bool carried_only = false )
+// With @p only, what lies on that one tile.
+std::vector<item_location> items_in_reach( bool carried_only = false,
+        const std::optional<tripoint_bub_ms> &only = std::nullopt )
 {
     avatar &u = get_avatar();
     std::vector<item_location> result;
@@ -1614,15 +1616,17 @@ std::vector<item_location> items_in_reach( bool carried_only = false )
             self( item_location( outer, inside ), self );
         }
     };
-    if( const item_location wielded = u.get_wielded_item() ) {
-        add( wielded, add );
-    }
-    for( const item_location &worn : u.worn.top_items_loc( u ) ) {
-        add( worn, add );
+    if( !only ) {
+        if( const item_location wielded = u.get_wielded_item() ) {
+            add( wielded, add );
+        }
+        for( const item_location &worn : u.worn.top_items_loc( u ) ) {
+            add( worn, add );
+        }
     }
     if( !carried_only ) {
         for( const tripoint_bub_ms &p : get_map().points_in_radius( u.pos_bub(), 1 ) ) {
-            if( get_map().accessible_items( p ) ) {
+            if( ( !only || *only == p ) && get_map().accessible_items( p ) ) {
                 for( const item_location &loc : items_at( p ) ) {
                     add( loc, add );
                 }
@@ -1755,7 +1759,9 @@ wait_result haul( const std::string &line, const std::vector<std::string> &words
 }
 
 // eat, use, wear, wield, read, reload, takeoff, apart: does with the named item what the menu would.
-wait_result use_named( const std::string &how, const std::string &wanted )
+// With @p only, an item on that tile and no other.
+wait_result use_named( const std::string &how, const std::string &wanted,
+                       const std::optional<tripoint_bub_ms> &only = std::nullopt )
 {
     avatar &u = get_avatar();
     std::string why;
@@ -1764,7 +1770,7 @@ wait_result use_named( const std::string &how, const std::string &wanted )
     // "water" is not soapy water, and "pistol" not the holster with one in it.
     // One with charges left goes before the same thing with none, and fresh food before the spoiled.
     int best_rank = 6;
-    for( const item_location &loc : items_in_reach( how == "takeoff" ) ) {
+    for( const item_location &loc : items_in_reach( how == "takeoff", only ) ) {
         const std::string name = plain_name( *loc );
         if( !lcmatch( name, wanted ) ) {
             continue;
@@ -2540,7 +2546,15 @@ wait_result start_command( const std::string &line )
             reply_error( name + " only works on the main map" );
             return wait_result::idle;
         }
-        return name == "drop" ? drop_items( line, words ) : use_named( name, rest_of_line( line, 1 ) );
+        if( name == "drop" ) {
+            return drop_items( line, words );
+        }
+        if( words[1][0] == '@' && words.size() >= 3 ) {
+            size_t at = 1;
+            const tripoint_bub_ms tile = tile_argument( words, at );
+            return use_named( name, rest_of_line( line, at ), tile );
+        }
+        return use_named( name, rest_of_line( line, 1 ) );
     } else if( ( name == "take" || name == "travel" || name == "make" || name == "build" ) &&
                words.size() >= 2 ) {
         if( !in_game() || category() != "DEFAULTMODE" ) {
