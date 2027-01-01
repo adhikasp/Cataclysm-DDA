@@ -817,6 +817,12 @@ class Autopilot:
             if m and re.search(self.BULKY, m[1]) and int(m[2]) >= 3 and m[1] != but:
                 names.append(m[1])
         if names:
+            if self.base_tile() == list(self.state()["pos"]):  # inside a bag nobody counts it, or finds it when thirsty
+                inside = [n for line in self.ask("inv").get("inventory", []) for bag in names if f"{bag} > " in line
+                          for n in line.split("]: ", 1)[-1].split(", ")]
+                wet = [re.sub(r"^\d+ x |⁺", "", n) for n in inside if re.search(r"> .*(water|juice|milk|cola|soda)", n)]
+                if stock := wet + self.food_among([n for n in inside if re.sub(r"^\d+ x |⁺", "", n) not in wet]):
+                    self.do("drop " + ", ".join("20 " + re.sub(r"^\d+ x |⁺", "", n) for n in stock))
             self.do("drop " + ", ".join(names))
             self.say("put down: " + ", ".join(names))
         return names
@@ -2296,7 +2302,7 @@ class Autopilot:
                 [(f"forage_{i + 1}", a) for i, a in enumerate(self.wild_places()[:3])] + \
                 [(f"eggs_{i + 1}", a) for i, a in enumerate(self.egg_rounds())]
         options |= {k: a[0] for k, a in spots}
-        if self.trips.get("water"):
+        if self.water_known():
             options["water"] = "fetch water, and boil it"
         options["go"] = "carry on with the day as it is"
         choice, times = self.handback(
@@ -3651,15 +3657,18 @@ class Autopilot:
         been, lots = self.trips.setdefault("larders", {}), []
         for at, names in self.seen.items():
             x, y, z = map(int, at.split(","))
-            if z == base[2] and 1 < max(abs(x - base[0]), abs(y - base[1])) <= 14 and now - been.get(at, -999) > 48 and \
-                    (good := self.food_among(names)):
-                lots.append((x, y, good))
+            far = max(abs(x - base[0]), abs(y - base[1]))
+            if (1 < far <= 14 if z == base[2] else far <= 24) and now - been.get(at, -999) > 48 and \
+                    (good := self.food_among(names) or [n for n in names if re.search(r"> (?:[\d.]+ ?m?L )?clean water\b", n)]):
+                lots.append((z, x, y, good))
                 been[at] = now
         if not lots:
             return
-        self.say("bringing food to the store: " + "; ".join(n for _, _, g in lots for n in g)[:160])
+        self.say("bringing food to the store: " + "; ".join(n for *_, g in lots for n in g)[:160])
         try:
-            self.gather(lots)
+            for z, x, y, good in sorted(lots, key=lambda a: a[0] != base[2]):  # the other floors last
+                if self.to_floor([x, y, z]):
+                    self.gather([(x, y, good)])
         except Died:
             raise
         except Stop as why:
@@ -3960,7 +3969,7 @@ class Autopilot:
             names = [re.split(r" [(\[]", re.sub(r"^\d+ x |⁺", "", n.split(" > ")[0]))[0].strip() for n in good]
             r = self.do(f"take @{x},{y} " + ", ".join(names))
             self.say("; ".join(m for m in r.get("messages", []) if "pick up" in m)[:200] or f"nothing taken at @{x},{y}")
-            self.seen.pop(f"{x},{y},{self.base_tile()[2]}", None)
+            self.seen.pop(f"{x},{y},{self.state()['pos'][2]}", None)
 
     def fetch_from(self, mx, my, lots):
         base, now, been = self.base_tile(), self.hours(self.state()), self.trips["fetched"]
@@ -4075,6 +4084,7 @@ class Autopilot:
             name = re.sub(r"(?<=[a-z])s$", "", into[1])
             done[name] = done.get(name, 0) + 1
         if done:
+            self.trips.pop("dry_house", None)
             at = stood
             spots = self.trips.setdefault("water", [])
             if drained:  # a toilet or a tub: nothing flows in again
@@ -4114,12 +4124,16 @@ class Autopilot:
                 self.undisturbed(f"goto @{home[0]},{home[1]}"):
             self.undisturbed("take 1 empty jar, 1 empty bottle", 1)
 
+    def water_known(self):
+        """A spring he drew from, or a toilet or a tub that he saw holding some."""
+        return bool(self.trips.get("water")) or any(re.match(r"(?:\d+ x )?water \[[\d.]+ L\]", n) for names in self.seen.values() for n in names)
+
     def water_low(self, least=3):
         """Fetch water while there is still some left: healing takes days, and all of them drink."""
         s = self.state()
         if self.hours(s) - self.trips.get("water_waits", -99) < (1 if s["thirst"] else 5) and not re.search("dehydr|parched", s["thirst"], re.I):
             return  # it was thought over not long ago
-        if self.trips.get("water") and (much := self.water_left()) < least:
+        if self.water_known() and (much := self.water_left()) < least:
             self.say(f"only {much:.1f} L of water left")
             self.water()
 
@@ -4141,7 +4155,7 @@ class Autopilot:
         hx, hy, hz = self.base_tile()
         spots = [(10, *at) for at in self.trips.get("water", [])]  # a spring, for all that is known
         for at, names in self.seen.items():
-            litres = [re.match(r"water \[([\d.]+) L\]", n) for n in names]  # in a toilet or a tub
+            litres = [re.match(r"(?:\d+ x )?water \[([\d.]+) L\]", n) for n in names]  # in a toilet or a tub
             spots += [(float(m[1]), *map(int, at.split(","))) for m in litres if m]
         now, failed = self.hours(self.state()), self.trips.setdefault("no_water", {})
         home = (hx // 24, hy // 24)
@@ -4214,6 +4228,8 @@ class Autopilot:
         jugs = sum(int(m[1] or 1) for n in names if (m := re.match(r"(?:(\d+) x )?gallon jug$", n)))
         if jugs > 1 and any(re.search(r"duffel bag$", n) for n in names):
             self.bagged = bool(self.undisturbed("wear duffel bag"))
+        if not self.bagged:  # bottles do not fit into a jumpsuit either
+            self.wear_bag()
 
     def shut(self, x, y, name):
         """Shut the thing at that tile; answers why not, or nothing if it is shut."""
@@ -4365,7 +4381,7 @@ class Autopilot:
         dying = [w for w in failed - full if re.search("dehydr|parched|starv", w, re.I)]
         if dying and not self.away(s) and now - self.begged > 3:  # he would wait at home until it kills him
             self.begged = now
-            dry = self.trips.get("water") and not re.search("starv", " ".join(dying), re.I)
+            dry = self.water_known() and not re.search("starv", " ".join(dying), re.I)
             if self.handback("dying", f"{', '.join(dying)}, and nothing at home against it",
                              ({"water": "fetch water now"} if dry else {}) | {"go": "carry on"},
                              self.describe(self.state(), []))[0] == "water":
