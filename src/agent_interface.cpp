@@ -2132,7 +2132,7 @@ void write_recipes( JsonOut &json, const std::string &filter )
         json.start_object();
         json.member( "skill", r->skill_used->name() );
         json.member( "difficulty", r->get_difficulty( u ) );
-        json.member( "up_to", r->get_skill_cap() );
+        json.member( "up_to", r->practice_data->skill_limit );
         if( u.can_start_craft( r, recipe_filter_flags::none ) ) {
             json.member( "time", to_string_approx( time_duration::from_moves(
                     u.expected_time_to_craft( *r ) ) ) );
