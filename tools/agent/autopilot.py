@@ -3206,7 +3206,10 @@ class Autopilot:
             if max(abs(x - px), abs(y - py)) <= 55 and pz == z:
                 r = self.do(f"goto @{x},{y}")
             if (not r or not r["ok"]) and far != (0, 0):
-                r = self.travel(f"{far[0]} {far[1]}", s, True)
+                leg = self.past_fences((x // 24, y // 24)) or f"{far[0]} {far[1]}"
+                r = self.travel(leg, s, True)
+                if "cannot reach" in " ".join(r.get("messages", [])) and self.state()["pos"] == s["pos"] and self.fenced(leg):
+                    continue
             if (not r or not r["ok"]) and max(abs(x - px), abs(y - py)) <= 55 and pz == z:
                 # smoke of the own oven lies on the tile: beside it will do, or a few minutes until it is gone
                 r = self.do(f"goto @{x},{y} 1")
@@ -4553,7 +4556,7 @@ class Autopilot:
         for tried in range(4):
             left = sorted((-min(10, much) / (3 + max(abs(x - hx), abs(y - hy)) / 24) / (1 + risk[x, y] / 5), x, y)
                           for much, x, y, z in {s[1:]: s for s in spots}.values()  # the amount seen there, if one was
-                          if z == hz and not self.avoided(x // 24, y // 24)
+                          if z in (0, hz) and not self.avoided(x // 24, y // 24)
                           and not 0 <= now - failed.get(f"{x},{y}", -99) <= (2 if self.desperate else 24))
             if not left:
                 if tried:
@@ -4590,7 +4593,7 @@ class Autopilot:
                 far = (x // 24 - here[0] // 24, y // 24 - here[1] // 24)
                 if far != (0, 0):
                     self.go(f"{far[0]} {far[1]}")
-                self.walk_to([x, y, hz])
+                self.walk_to([x, y, next(z for _much, a, b, z in spots if (a, b) == (x, y))])
                 self.fill()
                 if lots := self.food_seen().get((x // 24, y // 24)):  # the food seen there comes along
                     self.gather(lots)
