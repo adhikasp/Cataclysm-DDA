@@ -4405,9 +4405,20 @@ class Autopilot:
         rows = self.do("overmap 2")["overmap"]
         mid = len(rows) // 2
         woods = [[x + cx - mid, y + cy - mid] for cy, row in enumerate(rows) for cx, c in enumerate(row) if c == "F"]
-        woods = [w for w in woods if w not in walked and not self.avoided(*w) and
+        now = self.hours(self.state())
+        woods = [w for w in woods if w not in walked and not self.avoided(*w) and not self.bare(*w, now) and
                  max(abs(w[0] - walked[0][0]), abs(w[1] - walked[0][1])) <= self.LEASH]  # not ever further into the wild
         return min(woods, key=lambda w: abs(w[0] - x) + abs(w[1] - y), default=None) if len(walked) < most else None
+
+    REGROWS = 240  # hours
+
+    def bare(self, x, y, now):
+        """Was that map tile picked over not long ago?"""
+        return now - self.trips.setdefault("foraged", {}).get(f"{x},{y}", -999) < self.REGROWS
+
+    def bare_beside(self, x, y, now):
+        """How many of the eight map tiles round it were picked over: one sees some way into the next wood."""
+        return sum(self.bare(x + dx, y + dy, now) for dx in (-1, 0, 1) for dy in (-1, 0, 1) if dx or dy)
 
     ROAMER = r"amalgamation|wasp|dog|wolf|runner|hunter"  # fast: met two map tiles further on the next day
 
@@ -4466,7 +4477,7 @@ class Autopilot:
         the gardens of the town again and again, where he died, and not the woods on the other side of the house."""
         self.mark()
         here = [p // 24 for p in self.state()["pos"][:2]]
-        now, been = self.hours(self.state()), self.trips.setdefault("foraged", {})
+        now = self.hours(self.state())
         r = self.do("overmap 15")
         self.built = self.built or [(here[0] + dx, here[1] + dy) for name, dx, dy in r["places"] if first_match(PLACES, name, 3)]
         found = [(name, dx, dy) for name, dx, dy in r["places"]
@@ -4475,7 +4486,7 @@ class Autopilot:
         mid = len(rows) // 2
         # what was picked bare is left out before the thinning, or the fresh wood next to it is never offered
         woods = [(x - mid, y - mid) for y, row in enumerate(rows) for x, c in enumerate(row) if c == "F" and
-                 now - been.get(f"{here[0] + x - mid},{here[1] + y - mid}", -999) >= 240]
+                 not self.bare(here[0] + x - mid, here[1] + y - mid, now)]
         # the edge of the wood is enough, and one of every three tiles to choose from
         for dx, dy in sorted(woods, key=lambda a: max(map(abs, a))):
             if all(max(abs(dx - a), abs(dy - b)) >= 3 for n, a, b in found if n == "forest"):
@@ -4484,15 +4495,17 @@ class Autopilot:
         open_to = []
         for name, dx, dy in found:
             x, y = here[0] + dx, here[1] + dy
-            if now - been.get(f"{x},{y}", -999) < 240 or self.avoided(x, y):
+            if self.bare(x, y, now) or self.avoided(x, y):
                 continue
             if route := self.do(f"route {dx} {dy}").get("route", []):
                 risk = self.met(here, route, now) / 9 + self.deaths(here, route) / 3 + self.town(here, route) / 2
-                open_to.append(((3 + len(route)) * (1 + risk), name, x, y))
+                open_to.append(((3 + len(route)) * (1 + risk) * (1 + self.bare_beside(x, y, now) / 4), name, x, y))
         for _, name, x, y in sorted(open_to):
             if len(out) >= 4:
                 break
             if facts := self.way_facts(x, y, here):
+                if beside := self.bare_beside(x, y, now):
+                    facts += f"; {beside} of the 8 map tiles round it were picked over in the last ten days, so little may be left"
                 out.append((f"pick wild food at the {name}, {facts}", lambda x=x, y=y: self.forage_at(x, y)))
         return out
 
