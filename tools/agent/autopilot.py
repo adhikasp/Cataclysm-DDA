@@ -101,7 +101,7 @@ WORTH = [(GUN, 9),
          (r"pistol|rifle|shotgun|revolver|\bbow\b|crossbow|ammo|\brounds?\b(?! eye)|cartridge|magazine \(|\bshell|"
           r"machete|katana|sword|combat knife|butcher knife|hunting knife|spear|\bbat\b", 8),
          (r"\d+ food\b|\begg\b|\beggs\b|cheese|\bmeal\b|potato|carrot|apple|orange|banana|bread|sausage|bacon|"
-          r"dehydrated|powdered|lentil|pemmican|energy|\bbar\b", 6),
+          r"dehydrated|powdered|lentil|pemmican|energy|(?<!soap )\bbar\b", 6),
          (r"\bcan\b|canned|\bjar\b|\bmre\b|\brice|flour|pasta|spaghetti|macaroni|\boat|cereal|jerky|nuts|"
           r"peanut|granola|protein|chocolate|candy|cracker|chips|sugar|\bsalt\b|honey|soup|beans|tuna|"
           r"sardine|spam|soda|juice|water|milk|cola|coffee|\btea\b|raisin|dried|pickle", 6),
@@ -138,7 +138,7 @@ def edible_names():
         return other if i is None else i.get(key, other)
     names = set()
     for i in raw.values():
-        if "id" in i and get(i, "comestible_type", "") == "FOOD" and get(i, "calories", 0) >= 40 and get(i, "fun", 0) > -10:
+        if "id" in i and get(i, "comestible_type", "") == "FOOD" and get(i, "calories", 0) >= 30 and get(i, "fun", 0) > -10:
             name = get(i, "name", "")
             name = name if isinstance(name, dict) else {"str": name}
             names |= {name[k].lower() for k in ("str", "str_sp", "str_pl") if name.get(k)} | {name.get("str", "").lower() + "s"}
@@ -2400,6 +2400,13 @@ class Autopilot:
             if not 1 <= dist <= 4 or any(max(abs(x - cx), abs(y - cy)) < 1 and now - when < 48
                                          for cx, cy, when in self.trips.get("lured", [])):
                 continue
+            said = "; ".join(self.hazard_text(h, now) for h in self.trips["hazards"] if (h[0], h[1]) == (x, y) and self.left(h, now) > 0)
+            if self.judge("lure", self.house(self.state()) + f" {dist} map tiles from home were met: {said}.",
+                          "Should the survivor walk there now, be seen on purpose and lead them to the door to fight there one by one?",
+                          {"lure": "go and lure them: what is killed makes the next trips safer, but it costs breath, food and wounds, "
+                                   "and what runs faster catches the survivor on the way",
+                           "rest": "stay in the house and heal"}, "rest", grave=True) != "lure":
+                return True  # thought over for these two hours
             self.say(f"--- {self.state()['time']}: luring what roams at ({x - home[0]:+d},{y - home[1]:+d}), danger {-n:.0f}")
             self.trips.setdefault("lured", []).append([x, y, round(now)])
             self.trips_file.write_text(json.dumps(self.trips))
@@ -3369,6 +3376,10 @@ class Autopilot:
         hours = max(0, hours)
         return f"{hours / 24:.0f} days ago" if hours >= 36 else f"{hours:.0f} hours ago" if hours >= 2 else f"{hours * 60:.0f} minutes ago"
 
+    def hazard_text(self, h, now):
+        return (f"{'the survivor died there' if h[4] == 'died here' else h[4]} {self.ago(now - h[3])} ({h[2] / 4.5:.1f} times our strength "
+                f"then, {'it roams far and outruns everyone' if re.search(self.ROAMER, h[4]) else 'perhaps gone since'})")
+
     def way_facts(self, x, y, here=None):
         """What is known about that map tile and the way there, in words; None when no way is known."""
         now, home = self.hours(self.state()), [p // 24 for p in (self.base_tile() or self.state()["pos"])[:2]]
@@ -3386,10 +3397,7 @@ class Autopilot:
         bad = [(n, h) for n, h in bad if n >= .5 and h[:2] != home]  # what was at home is the same for every way
         bad = list({h[4]: (n, h) for n, h in reversed(bad)}.values())[::-1]  # one that walked along is told of once
         text = f"{max(abs(x - home[0]), abs(y - home[1]))} map tiles from home, {len(route)} to walk; "
-        text += ("beside the way were met: " + ", ".join(
-            f"{'the survivor died there' if h[4] == 'died here' else h[4]} {self.ago(now - h[3])} "
-            f"({h[2] / 4.5:.1f} times our strength then, {'it roams far and outruns everyone' if re.search(self.ROAMER, h[4]) else 'perhaps gone since'})"
-            for n, h in bad[:3]) +
+        text += ("beside the way were met: " + ", ".join(self.hazard_text(h, now) for n, h in bad[:3]) +
             (f" and {len(bad) - 3} more" if len(bad) > 3 else "")) if bad else "nothing dangerous is known on the way"
         said = self.trips.setdefault("said", {}).get(f"{x},{y}")
         tries = self.trips.get("tries", {}).get(f"{x},{y}", 0)
@@ -4418,8 +4426,8 @@ class Autopilot:
                     min(map(self.bars, s["hp"].values())) < 3 or \
                     pain and re.search("moderate|distract|" + self.TOO_SORE, s["pain"], re.I):
                 day = s["date"]
-                if 7 <= self.clock(s) <= 18.5 and self.worst_hp(s) >= 3.5 and self.bars(s["stamina"]) >= 4 and \
-                        not self.unfit(s) and self.trips.get("siege", [""])[0] != day + str(int(self.clock(s)) // 2) and \
+                if 7 <= self.clock(s) <= 18.5 and self.worst_hp(s) >= 4 and self.bars(s["stamina"]) >= 4 and \
+                        not self.unfit(s) and not re.search("moderate|distract|" + self.TOO_SORE, s["pain"], re.I) and self.trips.get("siege", [""])[0] != day + str(int(self.clock(s)) // 2) and \
                         "storm" not in str(s.get("weather")).lower() and self.carried_bandages():
                     self.trips["siege"] = [day + str(int(self.clock(s)) // 2)]
                     if not self.thin_out():
