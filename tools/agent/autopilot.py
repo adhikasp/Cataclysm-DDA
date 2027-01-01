@@ -2719,6 +2719,8 @@ class Autopilot:
                                                 lambda x=x, y=y, name=name: (self.keep_save(), self.visit(x, y, name)))
         if not todo:
             return False
+        if self.water_left() < 5 and self.water_known():
+            todo["water"] = self.WATER_TRIP, self.water_trip
         options = {k: a[0] for k, a in todo.items()}
         options["stay"] = "rest and heal in the house" + \
             ("" if self.trips.get("hours") == "day" else " until dark, when houses and shops can be looted unseen")
@@ -2726,8 +2728,8 @@ class Autopilot:
                             "What should the survivor do with this part of the day?", options, "stay", up=True)
         if at := re.fullmatch(r"([+-]?\d+),([+-]?\d+)", choice):  # a place picked by whoever watches
             x, y = (p // 24 + int(d) for p, d in zip(self.base_tile()[:2], at.groups()))
-            options[choice] = "search the place picked by hand at " + choice
-            todo[choice] = (options[choice], lambda: (self.keep_save(), self.visit(x, y, "place picked by hand")))
+            options[choice] = "to the place picked by hand at " + choice
+            todo[choice] = (options[choice], lambda: (self.keep_save(), self.picked_by_hand(x, y)))
         if choice not in todo:
             self.trips["errand"] = now
             return False
@@ -5405,7 +5407,7 @@ class Autopilot:
                 todo |= {f"eggs_{i + 1}": a for i, a in enumerate(self.egg_rounds())}
                 todo |= {f"forage_{i + 1}": a for i, a in enumerate(self.wild_places()[:2])}
             if self.water_left() < 5 and self.water_known():
-                todo["water"] = ("fetch water from where it was drawn before, and boil it", lambda: (self.water(True), self.kitchen()))
+                todo["water"] = self.WATER_TRIP, self.water_trip
             short = ", ".join(f"{k} {self.diet[k]}%" for k in ("iron", "calcium", "vitamin c") if self.diet.get(k, 100) < 60)
             for o in found[:12]:
                 if len(places) < 7 and (facts := self.way_facts(o[2], o[3])):
@@ -5440,7 +5442,23 @@ class Autopilot:
                 raise Stop("nothing tonight that is worth a trip")
             self.say(f"--- {s['date'].split(', ')[-1]} {s['time']}: to the {name}, {dist} map tiles, risk {risk:.1f}")
             self.keep_save()
-            self.visit(x, y, name)
+            if name == "place picked by hand":
+                self.picked_by_hand(x, y)
+            else:
+                self.visit(x, y, name)
+
+    WATER_TRIP = "fetch water from where it was drawn before, and clean it"
+
+    def water_trip(self):
+        self.water(True)
+        self.kitchen()
+
+    def picked_by_hand(self, x, y):
+        """A map tile named by whoever watches: where he drew water before he draws water, anything else is searched."""
+        if any((a // 24, b // 24) == (x, y) for a, b, *_z in self.trips.get("water", [])):
+            self.water_trip()
+        else:
+            self.visit(x, y, "place picked by hand")
 
     def visit(self, x, y, name):
         """Loot that map tile, and remember how it went."""
