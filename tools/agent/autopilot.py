@@ -174,7 +174,7 @@ def danger_of(name):
 
 # What stays in the pockets when the loot is dropped at home.
 KIT = ["glock", "holster", "pistol", "revolver", "ACP", "9x19", "1 hammer", "Halligan", "bread knife", "screwdriver set", "pipe mace", "4 plastic bottle > 500mL", "bandage", "gauze", "first aid", "naproxen", "ibuprofen", "aspirin", "antiseptic", "20 alcohol wipe", "1 lighter", "matches", "1 flashlight", "night vision", "6 light battery",
-       "stun gun", "4 tramadol", "tear gas", "ballistic plate", "smartphone (UPS)", "protein ration", "pocket watch", "whistle", "ear plugs", "inhaler", "4 soap bar"]
+       "stun gun", "4 tramadol", "4 acetaminophen", "4 codeine", "tear gas", "ballistic plate", "smartphone (UPS)", "protein ration", "pocket watch", "whistle", "ear plugs", "inhaler", "4 soap bar"]
 # In the order to try; the plain and the perishable first.
 FOOD = ["soup", "canned", "cheese spread", "protein ration", "jerky", "oatmeal", "fruit", "jam", "cereal", "cracker",
         "chips", "granola", "nuts", "peanut butter", "pastries", "bread", "bacon", "sausage", "cheese", "pickles", "beans",
@@ -871,16 +871,21 @@ class Autopilot:
         return False
 
     def spare(self):
-        """Before a trip: a second weapon that fits a pocket. A spear that snaps in a fight leaves bare hands."""
+        """Before a trip: something against pain, and a second weapon that fits a pocket. A spear that snaps in a
+        fight leaves bare hands."""
+        if not re.search("|".join(self.PILLS), str(self.ask("inv").get("inventory"))):  # pain halves his strength and his pace
+            any(self.ask(f"take 4 {pill}").get("ok") for pill in self.PILLS)
         found = []
         for text in self.ask("gear").get("weapons", []):
             m = re.match(r"(.*) \((wielded|carried|nearby)\): .*Vs. Agile ([\d.]+), .*?(\d+) moves", text)
             if m and m[2] != "wielded" and float(m[3]) >= 1.5 and int(m[4]) <= 90 and not re.search(self.BROKEN, m[1]):
                 if m[2] == "carried":
+                    self.trips["spare"] = m[1]
                     return
                 found.append((float(m[3]), m[1]))
         for _score, weapon in sorted(found, reverse=True)[:4]:
             if self.ask(f"take {weapon}").get("ok"):
+                self.trips["spare"] = weapon
                 self.say("a spare weapon in the pocket: " + weapon)
                 return
 
@@ -3857,7 +3862,7 @@ class Autopilot:
         self.flashlight(False)
         self.goggles(False)
         self.reload("flashlight (off")
-        r = self.do("drop all but " + ", ".join(KIT))
+        r = self.do("drop all but " + ", ".join(KIT + [f"1 {w}" for w in [self.trips.get("spare")] if w]))
         self.say(r.get("note", r.get("error", "")))
         self.lighten()
         self.arm()
@@ -5209,7 +5214,10 @@ class Autopilot:
 
     def keep_save(self):
         """The way back if a trip ends badly: before-trip-1 is the newest of three."""
-        self.sore = self.state()["pain"]
+        s = self.state()
+        self.sore = s["pain"]
+        if self.base_tile() == list(s["pos"]):
+            self.spare()
         r = self.ask("save")
         if not r["ok"]:  # a menu left open by hand
             self.close()
@@ -5396,9 +5404,6 @@ class Autopilot:
         if "antiseptic" not in str(self.ask("inv")):  # a bite on the way festers before he is back
             self.ask("take antiseptic")
             self.ask("take 20 alcohol wipe")
-        if not re.search("|".join(self.PILLS), str(self.ask("inv").get("inventory"))):  # pain halves his strength and his pace
-            any(self.ask(f"take 4 {pill}").get("ok") for pill in self.PILLS)
-        self.spare()
         s = self.state()
         if "soap bar" not in str(self.ask("inv")) and self.ask("take soap bar").get("ok"):  # for wounds on the way
             n = sum(map(int, re.findall(r"(\d+) x soap bar", str(self.ask("inv")))))
