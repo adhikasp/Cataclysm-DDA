@@ -45,7 +45,7 @@ or is cut short. `--json` prints the raw replies.
 | `screen` | All text on the screen, `>` marks the highlighted row; list menus as numbered entries |
 | `actions` | Every action the current screen accepts, with its key and name |
 | `act ID [COUNT]` | Do an action by its ID, for example `act RIGHT 5`, `act pickup`, `act QUIT` |
-| `goto TILE [NEAR] [STEPS]` | Walk to a tile by a safe route, or to within NEAR tiles of it, at most STEPS |
+| `goto TILE [NEAR] [STEPS]` | Walk to a tile by a safe route, or to within NEAR tiles of it, at most STEPS. When only slime trails are in the way it wades through them |
 | `travel DX DY\|NAME [anyway]` | Walk on the overmap, in map tiles of 24x24, or to the nearest place of that name; drive there if you are at the wheel. It goes around places marked as dangerous unless told `anyway` |
 | `route DX DY` | The way `travel` would take, without going |
 | `mark DX DY RADIUS NOTE`, `unmark DX DY` | Put a note on a map tile and mark that many tiles around it as dangerous; remove it |
@@ -109,7 +109,8 @@ lines. You set the goals, it does the steps:
 | `places`, `trip [TIMES]` | Which known places are worth going to, and how risky; pick one, save, loot it, come home |
 | `go NAME\|DX DY\|@X,Y`, `home` | Travel, dealing with what comes up |
 | `search [RADIUS] [TEXT]`, `seen TEXT` | Take what is worth having; where something was noticed |
-| `fight [RADIUS]`, `pulp [RADIUS]` | Until nothing hostile is near, then search the fallen; make corpses stay dead |
+| `fight [RADIUS]`, `pulp [RADIUS]` | Until nothing hostile is near, then search the fallen; make corpses stay dead. With a loaded gun at hand, drawing it and the shots the aiming window offers (time, chance to hit, rounds left) are among the moves |
+| `treasures` | Guns, rounds, armour and the like that were seen and not taken, and the way to them. A search takes these first, and a trip that leaves one behind says so |
 | `hunt DX DY`, `post` | Draw enemies from that side to a doorway and fight them there, one at a time; make this tile that doorway |
 | `campaign HOURS` | Trips by night and healing by day, for that long |
 | `water`, `fill` | By night with all empty bottles to the nearest known water, and back; fill them where he stands |

@@ -94,6 +94,15 @@ HABITS = [("pupating", "armoured and its flesh closes faster than a light weapon
 # What is worth carrying home, and how much. First match counts; 0 means leave it.
 GUN = (r"\bglock|holster|pistol|rifle|shotgun|revolver|carbine|\bsmg\b|submachine|\d rounds\]|\bacp\b|\d ?mm\b.*(jhp|fmj)|"
        r"\.(22|223|308|357|38|40|44|45|50)\b|crossbow|grenade")
+# What is never walked past: it goes first in a search, is named aloud when it has to stay, and is come back for.
+PRECIOUS = re.compile(
+    r"\bglock|desert eagle|\bm4\b|\bm16|\bar-?15|\bak-?\d|remington|mossberg|\b(pistol|rifle|shotgun|revolver|carbine|crossbow|smg)\b"
+    r"(?! (case|magazine pouch|bolts?\b.*broken))|submachine|\bgrenade|\bacp\b|\d ?mm\b|\d x ?\d+mm|\b(00|bird|buck) ?shot|shotgun shell|"
+    r"\.(22|223|30-06|308|357|38|40|44|45|50|300)\b|ballistic vest|ballistic plate|kevlar vest|plate carrier|body armou?r|army helmet|"
+    r"(tactical|ballistic|riot) helmet|night vision|gas mask|load bearing vest|assault pack|military rucksack|"
+    r"\b(katana|machete|combat knife|longsword|broadsword|battle ?axe|nodachi)\b|welder|bionic|\bCBM\b|"
+    r"integrated toolset|suppressor|silencer|\b(red dot|holographic|telescopic) sight|rifle scope", re.I)
+CHEAP = re.compile(r"casing|replica|\btoy\b|\bbb\b|broken|airsoft|magazine pouch|nail gun|paintball|spill|book|\bmap\b|wrench|socket", re.I)
 RUBBISH = r"corpse|rotten|dirty|filthy|broken|used |empty|flyer|newspaper|wrapper|pamphlet"
 # what the next levels of a skill are good for, told to the model that picks the exercise
 UNLOCKS = [
@@ -105,6 +114,9 @@ UNLOCKS = [
     ("health care", "wounds heal faster and bandages do more"),
     ("athletics", "less breath lost in running away"),
     ("throwing", "birds can be hit for meat"),
+    ("pistol|rifle|shotgun|submachine|marksman", "the strong dead and the gangs fall before they reach him"),
+    ("mechanics", "cars can be repaired and plated"),
+    ("electronics", "lamps, radios and batteries can be built"),
     ("tailoring", "clothes are mended and fitted"),
 ]
 
@@ -1356,6 +1368,54 @@ class Autopilot:
             self.ask("act QUIT")
         return weapon.lower() in self.do("state")["wielding"].lower()
 
+    def guns(self):
+        """The guns at hand with rounds in them: [(rounds, name)], the one in hand first, then the fullest."""
+        text = "\n".join(self.ask("inv rounds").get("inventory", []))
+        found = [(text[max(0, m.start() - 1):m.start(1)].strip().endswith("wielding"), int(m[2]), self.plain(m[1].strip()))
+                 for m in re.finditer(r"(?:^ *wielding|^|[>,:]) *([^>,:\[\]\n]+?) \[(\d+)/\d+ rounds\]", text, re.M)]
+        return [(n, name) for _, n, name in sorted(found, reverse=True) if n and not re.search("magazine|speedloader|belt", name)]
+
+    AIMED = {"Current": "FIRE", "Regular": "AIMED_SHOT", "Careful": "CAREFUL_SHOT", "Precise": "PRECISE_SHOT"}
+
+    def aims(self):
+        """What the aiming window says: {mode: (moves it takes, per cent to hit, its own words)}. Looking costs no time.
+        Empty when nothing can be shot at from here."""
+        r = self.ask("act fire")
+        if r.get("category") != "TARGET":
+            if r.get("category") not in ("DEFAULTMODE", None):
+                self.ask("act QUIT")
+            return {}, ""
+        text = "\n".join(line for w in self.ask("screen").get("windows", []) for line in w["lines"])
+        self.ask("act QUIT")
+        target = re.search(r"Target: *([^\n|]+)", text)
+        found = {}
+        for m in re.finditer(r"\] *(\w+) Aim *\| *Moves to fire: *(\d+)[^\n]*\n((?:(?!\[)[^\n]*\n)+)", text):
+            miss = re.search(r"Miss: *(\d+)%", m[3])
+            if miss and m[1] in self.AIMED:
+                found[m[1]] = (int(m[2]), 100 - int(miss[1]), " ".join(re.findall(r"\w+: *\d+%", m[3])))
+        return found, target[1].strip() if target else ""
+
+    def shoot(self, mode):
+        """One shot, aimed as long as the mode asks; broken off when something comes close."""
+        r = self.ask("act fire")
+        if r.get("category") != "TARGET":
+            self.ask("act QUIT")
+            return False
+        r = self.ask("act " + self.AIMED[mode])
+        for _ in range(8):
+            where = r.get("category")
+            if where == "CANCEL_ACTIVITY_OR_IGNORE_QUERY":
+                r = self.ask("act IGNORE")
+            elif where == "TARGET":  # shot, and the window is back for the next one
+                self.ask("act QUIT")
+                break
+            elif where == "DEFAULTMODE":
+                break
+            else:
+                r = self.ask("act QUIT")
+        self.shots += 1
+        return True
+
     @staticmethod
     def plain(name):
         """The name without the marks for wear, which a fight changes."""
@@ -1405,6 +1465,7 @@ class Autopilot:
         lamp = False
         first = len(self.messages)
         moves, useless = [], set()
+        armed = True  # until the bags were searched for a loaded gun
         unarmed = False  # there is no weapon that these hands can hold
         weapon = None
         bags, bags_at = [], None
@@ -1453,7 +1514,7 @@ class Autopilot:
                 bags_at = s["pos"]
                 if bags := self.lighten():
                     continue
-            if foes[0]["dist"] <= 5 and s["wielding"] != "nothing":
+            if foes[0]["dist"] <= 5 and s["wielding"] != "nothing" and not re.search(GUN, s["wielding"], re.I):
                 self.suit(foes)
             near = [c for c in foes if c["dist"] <= 1]
             crawls = any("leg" in k and self.bars(v) == 0 for k, v in s["hp"].items())  # getting up only fails
@@ -1490,7 +1551,26 @@ class Autopilot:
                       ("; they are faster and take hold again at once" if any(self.pace(c) >= 1.25 for c in near) else "") +
                       "; blows are possible while held; held hands can drop the weapon and a held head gets no air",
                       lambda: self.do("act pause")["ok"])
-            if s["wielding"] == "nothing" and not unarmed:
+            guns = self.guns() if armed and foes[0]["dist"] <= 15 else []
+            armed = bool(guns) or foes[0]["dist"] > 15
+            in_hand = bool(guns) and self.plain(guns[0][1]) in self.plain(s["wielding"])
+            aims, aimed_at = self.aims() if in_hand and not crawls else ({}, "")
+            best_aim = max((a[1] for a in aims.values()), default=0)
+            for mode, (cost, chance, words) in sorted(aims.items(), key=lambda a: a[1]):
+                if chance >= 5:
+                    offer(f"shoot_{mode.lower()}", f"fire the {guns[0][1]} at the {aimed_at or foes[0]['name']}, {cost / max(30, s['speed']):.1f} "
+                          f"seconds with the aiming, {chance}% to hit ({words}); {guns[0][0]} rounds left; the bang is heard far around",
+                          lambda mode=mode: self.shoot(mode))
+            if guns and not in_hand and not near and not held and not crawls and foes[0]["dist"] >= 3 and \
+                    (foes[0]["dist"] - 1) / max(.1, self.pace(foes[0])) >= 3:
+                offer("draw_gun", f"take the {guns[0][1]} in hand, {guns[0][0]} rounds in it, to shoot while they come"
+                      f"{'' if s['wielding'] == 'nothing' else '; what is in hand now is put away or laid down here'}", lambda: self.wield(guns[0][1]))
+            if in_hand and weapon and self.plain(weapon) != self.plain(s["wielding"]) and not held and "take_weapon" not in useless and \
+                    self.ask(f"look 1 {self.plain(weapon)}").get("items"):
+                near_by = True
+                offer("take_weapon", f"put the gun away and take up your {weapon}, it lies at your feet: the better one when they are next to "
+                      "you; whoever walks off leaves it behind", lambda: self.wield(self.plain(weapon)))
+            elif s["wielding"] == "nothing" and not unarmed:
                 near_by = bool(weapon and self.ask(f"look 1 {weapon}").get("items"))
                 offer("take_weapon", f"spend a turn to pick up your own {weapon}, it lies at your feet; whoever walks "
                       "off leaves it behind" if near_by else
@@ -1556,7 +1636,7 @@ class Autopilot:
             every = dict(options)
             getting_out = self.LEAVING & set(options)
             for k in list(options):
-                if stance == "leave" and getting_out and re.match("hit|zap|wait|approach|narrow" + (
+                if stance == "leave" and getting_out and re.match("hit|zap|shoot|draw|wait|approach|narrow" + (
                         "" if plods else "|carry_on") + ("" if near_by else "|take_weapon"), k) or \
                         stance == "fight" and k == "carry_on" or stance == "pass_by" and k != "carry_on":
                     del options[k]
@@ -1576,6 +1656,8 @@ class Autopilot:
                     (choked or s["wielding"] == "nothing") else
                     gassed if gassed and odds > .5 else
                     "shut_door" if "shut_door" in options else
+                    self.best_shot(aims, foes, options) if any(k.startswith("shoot") for k in options) and (odds > .6 or not near_by) and best_aim >= 30 and stance != "leave" else
+                    "draw_gun" if "draw_gun" in options and odds > .8 and stance == "fight" else
                     "take_weapon" if near_by and "take_weapon" in options else
                     away if away and stance == "leave" else
                     "take_weapon" if "take_weapon" in options else
@@ -1643,6 +1725,12 @@ class Autopilot:
         if any(re.search(self.SHUT_OUT, m, re.I) for m in dead):
             self.trips.pop("stalked", None)
         self.killed += len(dead)
+        here = self.state()["pos"]
+        names = {m[1] for d in dead for m in [re.search(r"[Tt]he ([a-z ]+?) (?:dies|is destroyed)", d)] if m}
+        gone = [h for h in self.trips["hazards"] if h[4] in names and max(abs(h[i] - here[i] // 24) for i in (0, 1)) <= 2]
+        if gone:  # it was still told as a danger weeks after its death
+            self.trips["hazards"] = [h for h in self.trips["hazards"] if h not in gone]
+            self.trips_file.write_text(json.dumps(self.trips))
         if moves:
             self.say("fight: " + "; ".join(dead[:6]) + " (" + ", ".join(
                 f"{k} {moves.count(k)}x" for k in dict.fromkeys(moves)) + ")")
@@ -1661,8 +1749,16 @@ class Autopilot:
                "pass_by": "take no notice of them and go on with the errand, keeping an eye on them"}
     SHOOTS = "thorny|spitter|shocker|feral|turret|soldier"
     LEAVING = {"over_fence", "walk_away", "run_away", "go_home", "indoors", "shut_door"}
+    shots = 0
     cornered = False
     facing = None  # the encounter that was last decided: who, how strong, and what to do about it
+
+    def best_shot(self, aims, foes, options):
+        """The surest aim there is time for before the first of them arrives."""
+        time = 100 * (foes[0]["dist"] - 1) / max(.1, self.pace(foes[0]))
+        ready = [m for m in aims if f"shoot_{m.lower()}" in options and (aims[m][0] <= time or len(aims) == 1)]
+        ready = ready or [min((m for m in aims if f"shoot_{m.lower()}" in options), key=lambda m: aims[m][0])]
+        return "shoot_" + max(ready, key=lambda m: (aims[m][1], -aims[m][0])).lower()
 
     def encounter(self, s, foes, options, odds):
         """What to do about those that came into view is for the decider, and when it is unsure for whoever watches, never for
@@ -1670,7 +1766,7 @@ class Autopilot:
         As one question of three, for among six moves its voice for leaving was split over three of them.
         Gives back (the stance, whether it was decided just now)."""
         ways = [w for w, yes in (
-            ("fight", any(re.match("hit|zap|wait|approach|narrow", k) for k in options)),
+            ("fight", any(re.match("hit|zap|shoot|draw|wait|approach|narrow", k) for k in options)),
             ("leave", self.LEAVING & set(options)), ("pass_by", "carry_on" in options)) if yes]
         names, hp, now, m = {c["name"] for c in foes[:8]}, self.worst_hp(s), self.hours(s), self.facing
         if m and 0 <= now - m["at"] < .25 and names <= m["names"] and m["stance"] in ways and \
@@ -1684,8 +1780,14 @@ class Autopilot:
         rule = "leave" if odds > 1 and "leave" in ways else "pass_by" if "pass_by" in ways and foes[0]["dist"] > 8 else \
             "fight" if "fight" in ways else ways[0]
         told = {}
+        at_home = not self.away(s)
+        if at_home and odds <= .5 and "fight" in ways and len(foes) <= 2:
+            # he ran for days from a crawler in its cocoon in his own corridor, a tenth of his strength
+            rule, told["fight"] = "fight", "; it is at his own house, much weaker than he is, and it will still be there tomorrow, " \
+                "stronger if it is changing or pupating"
+            told["leave"] = "; there is nowhere better to go than this house"
         if "pass_by" in ways:  # what each of them means for the way he is on
-            told["leave"] = "; the errand waits or is given up"
+            told.setdefault("leave", "; the errand waits or is given up")
             if all(self.pace(c) <= .8 for c in foes):
                 told["pass_by"] = "; all of them are slower than the survivor and fall behind"
             if any(re.search(self.SHOOTS, c["name"], re.I) for c in foes):
@@ -3154,7 +3256,8 @@ class Autopilot:
         if now - self.trips.get("errand", -99) < 3:  # thought over already
             return False
         self.clear_larders()
-        todo = {f"fetch_{i + 1}": a for i, a in enumerate(self.food_spots()[:4])}
+        todo = {f"treasure_{i + 1}": a for i, a in enumerate(self.treasure_trips()[:3])}
+        todo |= {f"fetch_{i + 1}": a for i, a in enumerate(self.food_spots()[:4])}
         todo |= {f"forage_{i + 1}": a for i, a in enumerate(self.wild_places()[:4])}
         todo |= {f"eggs_{i + 1}": a for i, a in enumerate(self.egg_rounds())}
         todo |= {f"wood_{i + 1}": a for i, a in enumerate(self.wood_rounds())}
@@ -3278,6 +3381,74 @@ class Autopilot:
             name = name.split(" > ", 1)[1]
         value = first_match(WORTH, name, None)
         return (6 if edible(name) else 0) if value is None else value
+
+    @staticmethod
+    def precious(name):
+        """Whether it is one of the things no survivor leaves behind; the last name counts, a corpse is not the gun on it."""
+        names = re.sub(r"\[[^\]]* L\]", "", name).split(" > ")  # 31.45 L is no calibre
+        return any(PRECIOUS.search(n) and not CHEAP.search(n) for n in names if not n.lower().startswith("corpse"))
+
+    def treasures(self):
+        """The precious things that were seen and not taken, by map tile: {(x, y, z): [(at, [names])]}. What lies at home is ours."""
+        store, found = self.store_tile() or self.base_tile(), {}
+        for at, names in self.seen.items():
+            x, y, z = map(int, at.split(","))
+            fine = [self.short(re.sub(r"^\d+ x ", "", n)) for n in names if self.precious(n)]
+            if fine and not (store and max(abs(store[0] - x), abs(store[1] - y)) <= 14) and \
+                    f"{x // 24},{y // 24}" not in self.trips.get("owned", {}):
+                found.setdefault((x // 24, y // 24, z), []).append((at, fine))
+        return found
+
+    def left_behind(self, why=""):
+        """Say aloud what good things had to stay: an M4 and a Desert Eagle lay in the notes for a week and nobody was told."""
+        x, y, _z = self.state()["pos"]
+        told = self.trips.setdefault("treasure_told", {})
+        for (tx, ty, _), spots in self.treasures().items():
+            fine = ", ".join(n for _at, names in spots for n in names)
+            if max(abs(tx - x // 24), abs(ty - y // 24)) <= 2 and told.get(f"{tx},{ty}") != fine:
+                told[f"{tx},{ty}"] = fine
+                self.say(f"LEFT BEHIND @{spots[0][0]}: {fine}" + (f" ({why})" if why else "") + "; it is fetched at the next chance")
+
+    def snatch(self, radius):
+        """On the way out: take what is precious and nearer to us than any enemy is to it."""
+        x, y, z = self.state()["pos"]
+        spots = [(max(abs(ax - x), abs(ay - y)), ax, ay, [n for n in names if self.precious(n)]) for at, names in self.seen.items()
+                 for ax, ay, az in [map(int, at.split(","))] if az == z and f"{ax // 24},{ay // 24}" not in self.trips.get("owned", {})]
+        store = self.store_tile()
+        for far, ax, ay, fine in sorted(a for a in spots if a[3] and a[0] <= radius):
+            s = self.state()
+            if store and max(abs(store[0] - ax), abs(store[1] - ay)) <= 14 or any(
+                    max(abs(s["pos"][0] + c["dx"] - ax), abs(s["pos"][1] + c["dy"] - ay)) <= far + 3 for c in self.hostiles(s)):
+                continue
+            if far <= 1 or self.undisturbed(f"goto @{ax},{ay} 1"):
+                r = self.do(f"take @{ax},{ay} " + ", ".join(sorted({self.short(re.sub(r"^\d+ x ", "", n)) for n in fine})))
+                if got := [m.split("pick up: ")[1] for m in r.get("messages", []) if "pick up:" in m]:
+                    self.say("snatched before leaving: " + ", ".join(got))
+                    self.note_items(self.do("look 1"))
+
+    def fetch_treasure(self, tile):
+        """Go there for those things alone, and take them before anything else."""
+        x, y, z = tile
+        key = f"{x},{y}"
+        tries = self.trips.setdefault("treasure_tries", {})
+        tries[key] = [tries.get(key, [0])[0] + 1, self.hours(self.state())]
+        self.trips_file.write_text(json.dumps(self.trips))
+        here = self.state()["pos"]
+        self.loot([x - here[0] // 24, y - here[1] // 24])
+        if tile not in self.treasures():
+            tries.pop(key, None)
+
+    def treasure_trips(self):
+        """[(what it is, how to do it)], the richest first; given a rest after each try that failed."""
+        now, here, out = self.hours(self.state()), self.state()["pos"], []
+        for tile, spots in self.treasures().items():
+            n, when = self.trips.get("treasure_tries", {}).get(f"{tile[0]},{tile[1]}", [0, -99])
+            if tile[2] != here[2] or now - when < 12 * n or not (facts := self.way_facts(*tile[:2])):
+                continue
+            names = [n for _at, names in spots for n in names]
+            out.append((len(names), f"fetch the {', '.join(names[:6])} seen there: weapons and armor like that decide later fights"
+                        + (f"; {n} tries failed" if n else "") + f"; {facts}", lambda tile=tile: self.fetch_treasure(tile)))
+        return [a[1:] for a in sorted(out, key=lambda a: -a[0])]
 
     def note_items(self, look):
         cx, cy, cz = look["center"]
@@ -3428,6 +3599,8 @@ class Autopilot:
             self.search_in(radius, text, haul)
         finally:
             self.flashlight(False)
+            if not text:
+                self.left_behind()
 
     def search_in(self, radius, text, haul):
         """Goals are weighed by worth over distance, from all that was noticed so far."""
@@ -3443,7 +3616,9 @@ class Autopilot:
                 self.soothe()
                 s = self.state()
                 if bad := self.unfit(s):
+                    self.snatch(radius)
                     raise Stop(f"leaving, {bad}: {self.describe(s, [])}")
+                self.snatch(8)
                 self.turn_back_from(s, self.hostiles(s))
                 self.rest(20, 4, False)  # the next one comes soon, and meets us with breath
                 s = self.state()
@@ -3479,8 +3654,10 @@ class Autopilot:
                 if not text:
                     clothes = [n for n in names if self.dresses(n, bare)]
                     wanted += [n for n in clothes if n not in wanted]
+                if not text:  # first of all what is never walked past, from across the house
+                    wanted += [n for n in names if self.precious(n) and n not in wanted]
                 if wanted:
-                    goals.append((sum(9 if text else self.worth(n) or 7 for n in wanted), (x, y), wanted))
+                    goals.append((sum(9 if text else (self.worth(n) or 7) + 40 * self.precious(n) for n in wanted), (x, y), wanted))
             goals = [(value / (3 + max(abs(at[0] - cx), abs(at[1] - cy))), at, wanted)
                      for value, at, wanted in goals if at not in done
                      and max(abs(at[0] - start[0]), abs(at[1] - start[1])) <= radius]
@@ -6433,7 +6610,8 @@ class Autopilot:
             if not self.dark(s, -1) and not self.out_hours(s) and self.hours(s) - self.trips.get("errand", -99) < 3:  # asked and answered: he rests by day
                 raise Stop("nothing now that is worth a trip")
             hx, hy = (p // 24 for p in self.base_tile()[:2])
-            places, todo = {}, {f"fetch_{i + 1}": a for i, a in enumerate(self.food_spots()[:3])}
+            places, todo = {}, {f"treasure_{i + 1}": a for i, a in enumerate(self.treasure_trips()[:3])}
+            todo |= {f"fetch_{i + 1}": a for i, a in enumerate(self.food_spots()[:3])}
             if not self.dark(s, -1):
                 todo |= {f"forage_{i + 1}": a for i, a in enumerate(self.wild_places()[:3])}
                 todo |= {f"eggs_{i + 1}": a for i, a in enumerate(self.egg_rounds())}
@@ -6540,6 +6718,7 @@ class Autopilot:
             raise
         except Stop as why:
             self.say(f"cut short: {why}")
+            self.left_behind("cut short")
             home, pos = self.base_tile(), self.state()["pos"]
             if "too many" in str(why) and home and max(abs(home[0] - pos[0]), abs(home[1] - pos[1])) <= 100:
                 self.doorway()
@@ -6573,6 +6752,9 @@ class Autopilot:
                 self.rest(int(args[0]) if args else 60)
             elif name == "wait":
                 self.pass_time(int(args[0]) if args else 60)
+            elif name == "treasures":  # what good things lie where, and the way there
+                for what, _go in self.treasure_trips():
+                    self.say(what)
             elif name == "seen":
                 self.find_seen(" ".join(args))
             elif name == "water":

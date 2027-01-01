@@ -1127,6 +1127,8 @@ struct running_command {
     std::string category;
     tripoint_abs_ms pos;
     bool moving = false;
+    // Walk on through what only slows, and say yes when the game asks about it.
+    bool wades = false;
     int steps_in_place = 0;
     std::optional<tripoint_abs_ms> target;
     // For goto: said on arrival, when the walk could only go part of the way.
@@ -1146,6 +1148,13 @@ std::optional<running_command> running;
 std::string pending_action;
 bool has_pending_action = false;
 bool gave_action = false;
+
+bool only_sludge( const tripoint_bub_ms &p )
+{
+    const field_entry *const sludge = get_map().field_at( p ).find_field( fd_sludge );
+    const std::vector<std::string> dangers = g->get_dangerous_tile( p, 2 );
+    return sludge && dangers.size() == 1 && dangers.front() == sludge->name();
+}
 
 std::map<const Creature *, int> visible_hostiles()
 {
@@ -2622,6 +2631,20 @@ wait_result start_command( const std::string &line )
         } else {
             why = "the destination is out of sight, and no tile in sight is nearer to it";
         }
+        bool wades = false;
+        if( !route ) {
+            // Sludge only slows: better to wade through it than to stay locked in.
+            const std::vector<tripoint_bub_ms> through = get_map().route( u.pos_bub(),
+                    pathfinding_target{ target, number( at, 0 ) }, u.get_pathfinding_settings(),
+            [&]( const tripoint_bub_ms & p ) {
+                return ( g->is_dangerous_tile( p ) && !only_sludge( p ) ) ||
+                       !( knows_tile( p ) || u.sees( get_map(), p ) );
+            } );
+            if( !through.empty() ) {
+                route = through;
+                wades = true;
+            }
+        }
         if( !route ) {
             reply_error( why.empty() ? "no route" : why );
             return wait_result::idle;
@@ -2666,6 +2689,7 @@ wait_result start_command( const std::string &line )
         cmd.name = name;
         cmd.target = get_map().get_abs( route->empty() ? u.pos_bub() : route->back() );
         cmd.on_arrival = on_arrival;
+        cmd.wades = wades;
         begin( std::move( cmd ) );
         if( !route->empty() ) {
             u.set_destination( *route );
@@ -2827,6 +2851,13 @@ wait_result wait_for_command( int inputdelay )
                 pending_action = action_ident( first );
                 has_pending_action = true;
             }
+            return wait_result::timeout;
+        }
+        if( running->wades && running->done < 5000 && category() == "YESNO" ) {
+            ++running->done;
+            running->timeouts = 0;
+            pending_action = "YES";
+            has_pending_action = true;
             return wait_result::timeout;
         }
         // The game checks for a key between the steps of a walk; that is no reason to stop it.
