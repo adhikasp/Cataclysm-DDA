@@ -4524,8 +4524,11 @@ class Autopilot:
         # an uncleaned bite festers within half a day, and that kills five times in six
         bare = not any(re.search("antiseptic|disinfect", n) for n in [str(self.ask("inv")), *lying])
         # a big building covers several map tiles: given up at one, it is given up at those beside it
-        given_up = [(*map(int, at.split(",")), n[:-len(" (given up)")]) for at, n in self.trips["visited"].items()
-                    if n.endswith(" (given up)") and not re.search("house|home", n)]
+        for at, n in [(a, n) for a, n in self.trips["visited"].items() if n.endswith(" (given up)")]:
+            self.trips.setdefault("later", {})[at] = [n[:-len(" (given up)")], 0]  # noted before they came back
+            del self.trips["visited"][at]
+        later = {at: n for at, (n, until) in self.trips.get("later", {}).items() if until > self.hours(self.state())}
+        given_up = [(*map(int, at.split(",")), n) for at, n in later.items() if not re.search("house|home", n)]
         for gx, gy, n in given_up:  # grows while it is read: from tile to tile through the same building
             given_up += [(x, y, n) for name, x, y in found if name == n and max(abs(x - gx), abs(y - gy)) == 1
                          and (x, y, n) not in given_up]
@@ -4538,7 +4541,7 @@ class Autopilot:
                 worth *= 1.6
             if bare and re.search("pharmac|doctor|clinic|hospital|veterinar|medical", name):
                 worth *= 3
-            if not worth or f"{x},{y}" in self.trips["visited"] or [x, y] == home:
+            if not worth or f"{x},{y}" in self.trips["visited"] or f"{x},{y}" in later or [x, y] == home:
                 continue
             dist = max(abs(x - home[0]), abs(y - home[1]))
             # the way there passes by what was met before
@@ -4893,13 +4896,13 @@ class Autopilot:
         new = self.log_lines[before:]
         if self.no_lamp and self.dark(self.state()) and "took: nothing" in new:
             self.say("nothing was seen there without a light: it stays on the list")
-        elif not any("cut short" in line for line in new):
+        elif not any("cut short" in line or line == "took: nothing" for line in new):
             self.trips["visited"][f"{x},{y}"] = name
-        else:  # a place that cannot be reached is not tried for ever
+        else:  # broken off, or nothing seen: once more, then not before some days have changed what stands in the way
             tries = self.trips.setdefault("tries", {})
             tries[f"{x},{y}"] = tries.get(f"{x},{y}", 0) + 1
             if tries[f"{x},{y}"] >= 2:
-                self.trips["visited"][f"{x},{y}"] = name + " (given up)"
+                self.trips.setdefault("later", {})[f"{x},{y}"] = [name, self.hours(self.state()) + 24 * 5]
         self.trips["back"] = self.hours(self.state())
         self.trips_file.write_text(json.dumps(self.trips))
 
