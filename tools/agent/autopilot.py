@@ -4927,6 +4927,8 @@ class Autopilot:
                 raise Stop("nothing now that is worth a trip")
             hx, hy = (p // 24 for p in self.base_tile()[:2])
             places, todo = {}, {f"fetch_{i + 1}": a for i, a in enumerate(self.food_spots()[:3])}
+            if not self.dark(s, -1):
+                todo |= {f"eggs_{i + 1}": a for i, a in enumerate(self.egg_rounds())}
             for o in found[:12]:
                 if len(places) < 7 and (facts := self.way_facts(o[2], o[3])):
                     near = sum(max(abs(o[2] - bx), abs(o[3] - by)) <= 3 for bx, by in self.built) - 1
