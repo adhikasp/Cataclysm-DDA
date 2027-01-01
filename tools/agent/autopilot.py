@@ -113,7 +113,7 @@ WORTH = [(GUN, 9),
 BEARER = re.compile(r"corpse of .*(cop\b|soldier|swat|guard|survivor|hunter|scientist|technician|bio-op|feral|necro)", re.I)
 
 # Worn as soon as it is found, for the room in it.
-BAG = re.compile(r"backpack|duffel|rucksack|hiking pack|gym bag|messenger bag", re.I)
+BAG = re.compile(r"backpack|duffel|rucksack|hiking pack|gym bag|messenger bag|makeshift sling", re.I)
 
 
 def first_match(table, name, other):
@@ -796,7 +796,7 @@ class Autopilot:
                 return True
         return False
 
-    BULKY = r"bag|pack|purse|respirator|gauntlet"
+    BULKY = r"bag|pack|purse|makeshift sling|respirator|gauntlet|\bheels\b"
 
     def lighten(self, but=None):
         """Put down what is in the way in a fight. @return the names of it."""
@@ -2141,6 +2141,9 @@ class Autopilot:
 
     def campaign(self, hours):
         """Days on its own: sleep, heal, go to quiet places, and thin out what guards the others."""
+        if not self.base_file.exists():  # nearly every errand starts and ends there
+            raise Stop("no base yet: stand in the house to live in, beside what holds a fire, and call `auto base`; then `auto den`"
+                       " in a room with a door and no window, and `auto door @X,Y` for each door to the outside")
         self.one_horde()
         end = self.hours(self.state()) + hours
         self.better = [self.hours(self.state()), self.food_left()]
@@ -3868,6 +3871,13 @@ class Autopilot:
         """Shut the thing at that tile; answers why not, or nothing if it is shut."""
         r = self.ask(f"goto @{x},{y} 1")
         pos = r.get("pos") or self.state()["pos"]
+        if tuple(pos[:2]) == (x, y):  # in the doorway itself: one step on, to the side where he lives
+            s = self.state()
+            inside = next((t for t in (self.den_tile(), self.base_tile()) if t and t[2] == pos[2] and t[:2] != [x, y] and
+                           max(abs(t[0] - x), abs(t[1] - y)) <= 30), None)
+            if not inside or not self.steps_to(s, inside, 1):
+                return "no place to step aside"
+            pos = self.state()["pos"]
         dx, dy = x - pos[0], y - pos[1]
         if (dx, dy) not in self.STEPS:
             return r.get("error", "stopped on the way")
