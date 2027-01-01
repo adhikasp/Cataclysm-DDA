@@ -3186,12 +3186,27 @@ class Autopilot:
                 self.recover(self.plain(weapon))  # a plank takes both hands
                 self.at_base()
 
+    BILLETS = ("splintered wood", "small wood block", "straight stick")  # a fire burns all that lies in it, so these are counted out
+
+    def lay(self, tile, wood, kind):
+        """Put that kind of wood on the hearth up to the amount, and the rest at his feet for the next fire."""
+        if kind not in self.BILLETS:
+            self.ask(f"drop {tile} {kind}")
+            self.activity("state")
+            return
+        self.ask(f"drop {tile} {max(1, wood - self.wood_on(tile))} {kind}")
+        self.activity("state")
+        if self.ask(f"inv {kind}").get("inventory"):
+            self.ask(f"drop {kind}")
+            self.activity("state")
+        self.note_items(self.do("look 2"))
+
     def feed_on(self, tile, wood):
         failed = set()
         self.lamp_check()
-        if self.wood_on(tile) < wood and self.ask("inv small wood block").get("inventory"):  # what he carries comes first
-            self.ask(f"drop {tile} small wood block")
-            self.activity("state")
+        for kind in self.BILLETS:  # what he carries comes first
+            if self.wood_on(tile) < wood and self.ask(f"inv {kind}").get("inventory"):
+                self.lay(tile, wood, kind)
         while (have := self.wood_on(tile)) < wood:
             self.note_items(self.do("look 25"))
             cx, cy, cz = self.state()["pos"]
@@ -3200,7 +3215,7 @@ class Autopilot:
                 x, y, z = (int(n) for n in at.split(","))
                 away = max(abs(x - cx), abs(y - cy))
                 if z == cz and away <= 25 and f"@{x},{y}" != tile and (x, y) not in failed:
-                    todo += [(away, x, y, kind) for kind in ("splintered wood", "small wood block", "plank", "wooden panel")
+                    todo += [(away, x, y, kind) for kind in self.BILLETS + ("plank", "wooden panel")
                              if any(re.match(rf"(\W*\s)?(\d+ x )?{kind}", n) for n in names)]
             todo.sort()
             if not todo:
@@ -3221,8 +3236,7 @@ class Autopilot:
                 r = self.ask(f"take @{x},{y} {kind}")
                 self.activity("state")
             self.at_base()
-            self.ask(f"drop {tile} {kind}")
-            self.activity("state")
+            self.lay(tile, wood, kind)
             if self.wood_on(tile) <= have:
                 failed.add((x, y))
                 self.close()
