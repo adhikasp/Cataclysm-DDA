@@ -2434,6 +2434,11 @@ class Autopilot:
             self.needs()  # nobody decides or walks well on an empty stomach
             s = self.state()
         self.outfit()
+        if self.no_lamp and not self.away(s) and "flashlight (off)" in str(self.ask("inv flashlight").get("inventory", [])):
+            self.flashlight(True)  # one that was brought home since may shine
+            self.flashlight(False)
+            if not self.no_lamp:
+                self.say("there is a working lamp again")
         self.day_report(s, clock)
         self.water_low(2)
         if not self.dark(s, -1) and not (self.dusk() and self.clock(s) >= 17) and self.errand(s, clock):
@@ -4150,6 +4155,10 @@ class Autopilot:
             return  # it was thought over not long ago
         if self.water_known() and (much := self.water_left()) < least:
             self.say(f"only {much:.1f} L of water left")
+            if not self.away(self.state()) and not self.ask("look 1 empty").get("items") and "empty" not in str(self.ask("inv empty").get("inventory", [])):
+                self.say("but every bottle is full: more of them are wanted")
+                self.trips["water_waits"] = self.hours(s)
+                return
             self.water()
 
     def water(self):
