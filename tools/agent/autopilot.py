@@ -2240,8 +2240,9 @@ class Autopilot:
         except Stop as why:
             if "worth a trip" not in str(why):
                 raise
-            self.say(f"{why}: the next daylight is for luring")
+            self.say(f"{why}: staying in")
             self.to_den()
+            self.pass_time(120)  # by day too, or the same question comes back within the minute
             while self.dark(self.state()):
                 self.pass_time(120)
         self.keep_save()
@@ -3439,7 +3440,7 @@ class Autopilot:
     def water_low(self, least=3):
         """Fetch water while there is still some left: healing takes days, and all of them drink."""
         s = self.state()
-        if self.hours(s) - self.trips.get("water_waits", -99) < 5 and not re.search("dehydr|parched", s["thirst"], re.I):
+        if self.hours(s) - self.trips.get("water_waits", -99) < (1 if s["thirst"] else 5) and not re.search("dehydr|parched", s["thirst"], re.I):
             return  # it was thought over not long ago
         if self.trips.get("water") and (much := self.water_left()) < least:
             self.say(f"only {much:.1f} L of water left")
@@ -3458,6 +3459,7 @@ class Autopilot:
         if not self.away(self.state()):  # else he is on the way already, with the jugs
             self.home()
             with self.lamp_at_home():
+                self.big_bag()
                 self.undisturbed("take " + self.EMPTIES)
         hx, hy, hz = self.base_tile()
         spots = [(10, *at) for at in self.trips.get("water", [])]  # a spring, for all that is known
@@ -3521,8 +3523,20 @@ class Autopilot:
                 if chased:
                     break
         self.stash()
+        if self.bagged:  # it hinders in a fight, and is worn for the water alone
+            self.undisturbed("takeoff duffel bag")
+            self.bagged = False
         self.to_den()
         self.needs()
+
+    bagged = False
+
+    def big_bag(self):
+        """Put on a duffel bag from the store for the empty jugs: no pocket holds more than one of them."""
+        names = [n for i in self.ask("look 1").get("items", []) for n in i["names"]]
+        jugs = sum(int(m[1] or 1) for n in names if (m := re.match(r"(?:(\d+) x )?gallon jug$", n)))
+        if jugs > 1 and any(re.search(r"duffel bag$", n) for n in names):
+            self.bagged = bool(self.undisturbed("wear duffel bag"))
 
     def shut(self, x, y, name):
         """Shut the thing at that tile; answers why not, or nothing if it is shut."""
@@ -3565,6 +3579,7 @@ class Autopilot:
     def meet_needs(self):
         failed, full = set(), set()
         self.visited = set()
+        boiled = False
         s = self.state()
         if self.stalked(s) and not self.in_den(s) and not self.away(s):  # food and bandages can wait for a shut door
             self.to_den()
@@ -3616,6 +3631,16 @@ class Autopilot:
                     self.say(f"{why}, but something quick is about: stays behind the door for now")
                     failed.add(why)
                     full.add(why)
+                    continue
+                if options is DRINK and near and not boiled and not self.boiling and not self.hostiles(s, 15) and \
+                        not self.glasses(True) and self.glasses(False) >= 2:
+                    boiled = True  # once a call: without wood or a pot it is drunk as it is
+                    try:
+                        self.cook()
+                    except Died:
+                        raise
+                    except Stop as e:
+                        self.say(f"not boiled: {e}")
                     continue
                 had = self.consume(options is DRINK)
                 if had:
@@ -4076,7 +4101,8 @@ class Autopilot:
                 self.pulp(8)  # or it gets up again, in the house
                 continue
             self.needs()
-            if re.search("tired|exhaust", s["tiredness"], re.I):  # sleep heals more than waiting
+            dry = self.stock is not None and self.stock < .5 and not self.dark(s)  # a day slept away, and he wakes parched
+            if re.search("exhaust" if dry else "tired|exhaust", s["tiredness"], re.I):  # sleep heals more than waiting
                 self.sleep()
                 continue
             self.ask("act wait")
