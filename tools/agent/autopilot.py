@@ -84,6 +84,11 @@ HABITS = [("pupating", "armoured and its flesh closes faster than a light weapon
            "it lurks for a long time; once it has found you, stand in a doorway and strike whenever it is next to you, rest "
            "when it jumps back: one was beaten so at 1.8 times our strength, for a few small bites; in the open it killed us"),
           ("biter", "bites through armour and shrugs off blunt blows, a door between you is the only good answer"),
+          ("^person$", "no human but a thing of the portal storm: it cannot be killed and sees through walls, but walks at a quarter of "
+           "a healthy walker's speed and is gone after some fifteen minutes; its touch brings nightmares for ten days. Keep six steps away "
+           "in a room with two ways out, and walk around it"),
+          ("flatlander|impossible shape", "a thing of the portal storm, gone in three minutes at most; it dazes but hardly hurts: not worth a fight"),
+          ("giant appendage", "a thing of the portal storm, gone in less than a minute; cannot be killed and hits very hard: step out of its reach"),
           ("crawling", "slow"), ("tough", "hits hard, takes many blows")]
 
 # What is worth carrying home, and how much. First match counts; 0 means leave it.
@@ -574,7 +579,8 @@ class Autopilot:
             self.talking = False
         s = self.state()
         for name, so_far in talks.items():
-            self.after_talk(s, name, so_far)
+            if name != "a voice":
+                self.after_talk(s, name, so_far)
         self.welcome(s)
 
     def welcome(self, s):
@@ -622,13 +628,14 @@ class Autopilot:
                     self.ask("act QUIT")
                 continue
             t = r["talk"]
-            if (name := t["with"].split(",")[0]) not in talks:
+            # what speaks out of a portal storm has no name
+            if (name := t["with"].split(",")[0].strip() or "a voice") not in talks:
                 talks[name], refused = [], set()
             so_far = talks[name]
             so_far.append(f"{name.split()[0]}: {t['said']}")
             answers = {f"answer_{i}": a for i, a in enumerate(t["answers"])
                        if a not in refused or len(refused) >= len(t["answers"])}
-            text = (f"{self.about_us(r)}\nTalking with {t['with']}. {t['looks']} What they think of the survivor: {' '.join(t['opinion'].split())}\n"
+            text = (f"{self.about_us(r)}\nTalking with {t['with'].strip() or 'something that is not there'}. {t['looks']} What they think of the survivor: {' '.join(t['opinion'].split())}\n"
                     f"{next((c['mood'] + ', holds ' + (c['wields'] or 'nothing') for c in r.get('creatures', []) if c['name'] == name), '')}. "
                     f"So far: {' / '.join(so_far[-10:])}")
             choice = self.judge("talk", text, "What should the survivor answer? A percentage is the chance that it works. A failed threat or lie "
@@ -901,7 +908,12 @@ class Autopilot:
                 best = n, x, y
         return here, best and (best[0], s["pos"][0] + best[1], s["pos"][1] + best[2])
 
+    fire_side = None  # while he cooks at a fire away from the store, that tile stands for it
+
     def base_tile(self):
+        return self.fire_side or self.store_tile()
+
+    def store_tile(self):
         return json.loads(self.base_file.read_text()) if self.base_file.exists() else None
 
     def den_tile(self):
@@ -2345,6 +2357,9 @@ class Autopilot:
                     self.ask("act YES")
                     self.in_need = True
                     return False
+                if self.storm_at_work():
+                    self.ask("act YES")
+                    return False
                 # never IGNORE: it silences this kind of warning, attacks too, until the activity ends
                 r = self.ask("act NO")
             elif where == "POPUP_WAIT":  # why it cannot go on
@@ -2377,11 +2392,32 @@ class Autopilot:
                 raise Stop(f"the game asks something ({where}), see `state`")
         return False
 
+    sheltering = False
+
+    def storm_at_work(self):
+        """Whether to drop the work under the open sky because a portal storm came up; asked once for each storm."""
+        if self.sheltering or not self.fire_side:
+            return self.sheltering and bool(self.fire_side)
+        s = self.ask("state")
+        now = self.hours(s)
+        if not s.get("outside") or "portal storm" not in str(s.get("weather")).lower() or 0 <= now - self.trips.get("storm_asked", -99) < 1:
+            return False
+        self.trips["storm_asked"] = now
+        self.sheltering = self.judge(
+            "storm", f"{s['time']}, {s['weather']}. {self.describe(s, self.hostiles(s, 60))} The survivor works at a fire outside the door of the home. A portal storm "
+            "passes in an hour or less. While it lasts things out of other worlds appear around whoever is in the open; some daze, some kill. "
+            "Nothing appears beside somebody under a roof, least of all in a cellar. Work left half done keeps, and can be finished later.",
+            "Go on working out there, or leave everything and go in?",
+            {"in": "leave it all and go inside until it is over", "stay": "go on working"}, "in") == "in"
+        return self.sheltering
+
     def undisturbed(self, line, times=8, again=None):
         """An activity that is taken up again after each fight, with another command if given."""
         for _ in range(times):
             if self.activity(line):
                 return True
+            if self.sheltering:
+                return False
             line = again or line
             if self.in_need:
                 self.needs()
@@ -3251,6 +3287,12 @@ class Autopilot:
         for i in look["items"]:
             self.seen[f"{cx + i['dx']},{cy + i['dy']},{cz}"] = i["names"] + i.get("inside", [])
         home, wooden = self.base_tile(), self.trips.setdefault("wooden", {})
+        if (store := self.store_tile()) and abs(store[2] - cz) <= 1:
+            for f in look.get("features", []):
+                x, y = cx + f["dx"], cy + f["dy"]
+                if any(w in f["name"] for w in self.HEARTH) and 1 < max(abs(store[0] - x), abs(store[1] - y)) + abs(store[2] - cz) and \
+                        max(abs(store[0] - x), abs(store[1] - y)) <= 20:
+                    self.trips["hearth"] = [x, y, cz]
         if home and home[2] == cz and max(abs(home[0] - cx), abs(home[1] - cy)) <= 25:
             for at in [a for a in wooden if max(abs(n - c) for n, c in zip(map(int, a.split(",")), (cx, cy))) <= 1]:
                 del wooden[at]
@@ -3786,7 +3828,8 @@ class Autopilot:
         raise Stop("could not get there")
 
     # raw thing, dish, and whether it is worth a fire of its own; what keeps for years waits for one
-    DISHES = [("chunk of poultry", "cooked poultry", True), ("chunk of meat", "cooked meat", True),
+    DISHES = [("large slab of uncut bacon", "uncooked bacon", True), ("uncooked bacon", "bacon", True),
+              ("chunk of poultry", "cooked poultry", True), ("chunk of meat", "cooked meat", True),
               ("fillet of fish", "cooked fish", True), ("chunk of porkbelly", "cooked fatty meat", True),
               ("scrap of meat", "cooked scrap of meat", False), ("scrap of poultry", "cooked scrap of poultry", False),
               ("scrap of fish", "cooked scrap of fish", False), ("wild vegetables", "cooked wild vegetables", True),
@@ -3985,7 +4028,7 @@ class Autopilot:
         sizes = {}
         for line in lines:
             if m := re.match(r"\W*(?:\w )?\W*(?:\d+ )?([a-z].*?)\s{2,}([\d.]+) L", line):
-                if not re.search(r"\bpan|\bpot\b|coffee|organi|duffel", m[1]):
+                if not re.search(r"\bpan|\bpot\b|tin can|coffee|organi|duffel", m[1]):
                     sizes[m[1]] = float(m[2])
         if sizes and self.choose(re.escape(max(sizes, key=sizes.get).removesuffix("s")), self.ask("act DOWN")):
             return self.ask("state")
@@ -4016,6 +4059,8 @@ class Autopilot:
         if "components are missing" in why and f"in progress {name}" not in str(self.ask("look 1 in progress").get("items")):
             raise Stop(f"too little for {dish}, no fire is lit")  # six small eggs make one dish
         for _ in range(8):
+            if self.storm_at_work():
+                return False
             self.light(tile, 3)  # all that lies in a fire burns at the same time, so a small one lasts longer on the same wood
             if self.make(dish):
                 return True
@@ -4030,16 +4075,97 @@ class Autopilot:
             x, y, _z = self.state()["pos"]
             look = [f for word in self.HEARTH for f in self.ask(f"look 1 {word}").get("features", [])]
             self.trips["hearthless"] = not look
-            if not look:
-                return self.purify()
-            tile = f"@{x + look[0]['dx']},{y + look[0]['dy']}"
+            if look:
+                return self.cook_on(f"@{x + look[0]['dx']},{y + look[0]['dy']}")
+        if not self.cook_apart():
+            self.purify()
+
+    POTS = r"(?:\d+ x )?((?:[a-z]+ )*(?:tin can|pot|saucepan|kettle|frying pan))$"  # only an empty one boils
+
+    def cook_apart(self):
+        """The fire may burn elsewhere at home, as outside the door of a cellar: what is to be cooked goes there and comes back.
+        False if there is no such fire, nothing to cook, or this is not the time for it."""
+        at, s, now = self.trips.get("hearth"), self.state(), self.hours(self.state())
+        food = self.to_cook()
+        if not at or not food and self.glasses(False) < 4 or 0 <= now - self.trips.get("cook_later", -99) < 3:
+            return False
+        what = ", ".join(f"{n} {re.sub(r'[(].*?[)]', '', dish)}" for n, _raw, dish, _own in food) or "raw water to boil"
+        if self.hostiles(s, 20) or self.judge(
+                "cook", f"{s['time']}, {s.get('weather')}. {self.describe(s, [])} The fire place is {max(abs(at[0] - s['pos'][0]), abs(at[1] - s['pos'][1]))} steps from the "
+                f"store{', up the stairs' if at[2] > s['pos'][2] else ''}; if it is outdoors, its light and smoke can be seen from far in the dark, "
+                f"and rain puts it out. Ready to eat at home: {self.larder_told()}. Could be cooked: {what}.",
+                "Carry the food to the fire place now and cook there? It takes an hour or two.",
+                {"cook": "take it there, cook, and bring it back", "later": "not now; think of it again in three hours"}, "later") != "cook":
+            self.trips["cook_later"] = now
+            return False
+        names, wet = [], self.glasses(False) >= 1
+        for i in self.ask("look 1")["items"]:
+            for n in i["names"] if (i["dx"], i["dy"]) == (0, 0) else []:
+                plain = re.sub(r"^\d+ x |^[\d.]+ ?(?:m?L|lbs) ", "", n)
+                if re.match(self.POTS, n) or "rotten" not in n and (
+                        any(re.search(r"(?<!cooked )\b" + raw, n) for _n, raw, _dish, _own in food)):
+                    names.append(plain.split(" > ")[0])
+                elif re.search(r"> [\d.]+ ?m?L water" if wet else r"> [\d.]+ ?m?L clean water", n):
+                    if wet or not any("bottle" in m or "jar" in m for m in names):  # one is enough for the pot
+                        names.append(plain.split(" > ")[0])
+        self.ask("haul " + ", ".join(dict.fromkeys(names)))
+        try:
+            self.to_floor(at)
+            self.undisturbed(f"goto @{at[0]},{at[1]} 1")
+            s = self.state()
+            self.ask("haul")
+            if s["pos"][2] != at[2] or max(abs(at[0] - s["pos"][0]), abs(at[1] - s["pos"][1])) != 1:
+                self.say("did not get to the fire place with it")
+                return True
+            self.trips["at_fire"] = self.fire_side = s["pos"]
+            if not any(self.ask(f"look 1 {word}").get("features") for word in self.HEARTH):
+                del self.trips["hearth"]
+                self.say("the fire place is gone")
+                return True
+            self.cook_on(f"@{at[0]},{at[1]}")
+        finally:
+            self.fire_side, fled, self.sheltering = None, self.sheltering, False
+        if fled:  # the food waits out there: an hour later it is fetched, or cooked on
+            self.at_base()
+            self.trips["cook_later"] = now = self.hours(self.state())
+            self.say("went in from the storm, the food stays at the fire for now")
+            self.pass_time(60)
+            self.trips["cook_later"] = now - 2
+        self.from_fire()
+        return True
+
+    def from_fire(self):
+        """Bring home what was carried to the fire place; the wood stays there."""
+        at = self.trips.get("at_fire")
+        if not at or self.hostiles(self.state(), 20):
+            return
+        self.to_floor(at)
+        self.undisturbed(f"goto @{at[0]},{at[1]}")
+        if self.state()["pos"] != at:
+            return
+        here = [n for i in self.ask("look 1")["items"] if (i["dx"], i["dy"]) == (0, 0) for n in i["names"]]
+        names = [re.sub(r"^\d+ x |^[\d.]+ ?(?:m?L|lbs) ", "", n).split(" > ")[0] for n in here
+                 if not re.search(r"splintered wood|plank|wood block|stick$|twig|log$|ash|rock$", n)]
+        if names:
+            self.ask("haul " + ", ".join(dict.fromkeys(names)))
+            self.to_floor(self.store_tile())
+            self.at_base()
+            self.ask("haul")
+        if self.state()["pos"] == self.store_tile() or not names:
+            del self.trips["at_fire"]
+            self.say("brought home from the fire place: " + (", ".join(names) or "nothing"))
+
+    def cook_on(self, tile):
+        """Cook what is raw in reach on the hearth on that tile, and boil water with what is left of the fire."""
+        with self.lamp_at_home(), self.coat_off(self.THICK):
             made = []
             self.sip(tile)
             # a fire that went out leaves the food half done: that comes first, it holds all that went into it
             lying = str(self.ask("look 1 in progress").get("items"))
             for dish in {dish for _raw, dish, _own in self.DISHES if f"in progress {dish}" in lying}:
                 made += [f"the half done {dish}"] * self.roast(tile, dish)
-            for n, raw, dish, _own in self.to_cook():
+            for raw, dish, _own in self.DISHES:
+                n = self.at_hand(raw)  # asked as it comes: the slices come before the frying
                 n = min(n, 4) if dish == "boiled noodles" else min(n, 20) if "berries" in dish else n  # cooked they keep no longer
                 if "nuts" in dish:  # 24 minutes a handful: by day only what is needed now, in the evening until bedtime
                     clock = self.clock(self.state())
@@ -4052,7 +4178,7 @@ class Autopilot:
                     if self.glasses(False):
                         self.boil(tile, 16)
                     n = min(n, self.glasses(True) // need)
-                most = 1 if dish == "flatbread" else 20 if "nuts" in dish or "berries" in dish else 4
+                most = 1 if dish == "flatbread" else 20 if "nuts" in dish or "berries" in dish or dish == "bacon" else 4
                 while n > 0:
                     some = min(n, most)
                     try:
@@ -4272,6 +4398,7 @@ class Autopilot:
     def kitchen(self):
         """Butcher and cook when it pays: fresh meat at once, what keeps only when food or clean water runs short."""
         self.clear_larders()
+        self.from_fire()  # what a fight made him leave there
         self.home()
         self.at_base()
         self.note_items(self.do("look 3"))
@@ -5347,6 +5474,10 @@ class Autopilot:
                 if tried:
                     break
                 raise Stop("no water known, look at toilets, tubs and streams with `search`")
+            ponds = {}  # two tiles of one pond are one choice
+            for one in left:
+                ponds.setdefault((one[1] // 24, one[2] // 24), one)
+            left = list(ponds.values())
             facts = {(x, y): (f"{min(10, much):.0f} L or more in this very house, a minute's work without going outside" if (x // 24, y // 24) == home else
                               f"{min(10, much):.0f} L or more at map tile {x // 24 - home[0]:+d},{y // 24 - home[1]:+d}, {way}") for (_s, x, y) in left[:6]
                      for much, a, b, _z in spots if (a, b) == (x, y) and (way := self.way_facts(x // 24, y // 24))}
