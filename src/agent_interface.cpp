@@ -1413,7 +1413,7 @@ std::string list_items( const std::list<const item *> &items )
 {
     std::vector<std::pair<std::string, int>> names;
     for( const item *it : items ) {
-        std::string name = name_with_volume( *it );
+        std::string name = it->is_gun() ? plain_name( *it ) : name_with_volume( *it );
         const int count = it->made_of( phase_id::LIQUID ) ? 1 : it->count();
         const std::list<const item *> inside = it->all_items_container_top();
         if( inside.size() > 1 ) {
