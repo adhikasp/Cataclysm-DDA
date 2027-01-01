@@ -65,7 +65,9 @@ except (OSError, ValueError):
     RATED = {}
 
 # What a player knows about them, for the decider.
-HABITS = [("feral", "throws stones from afar, so distance does not help, close in or get out of its sight"),
+HABITS = [("pupating", "armoured and its flesh closes faster than a light weapon cuts it: no fight to win, but slow, so "
+           "lead it away or put a door between you"),
+          ("feral", "throws stones from afar, so distance does not help, close in or get out of its sight"),
           ("spitter", "spits acid from afar"), ("boomer", "bursts into bile when killed next to you"),
           ("shocker", "shoots lightning"), ("runner", "fast, cannot be outrun"),
           ("dog", "fast, cannot be outrun"), ("grabber", "grabs and holds"),
@@ -516,7 +518,9 @@ class Autopilot:
                 why = self.shut(x, y, "open")
             s = self.state()  # an empty frame has nothing open in it, and lets everything in
             px, py = s["pos"][:2]
-            if not why and abs(x - px) <= rx and abs(y - py) <= ry and s["map"][y - py + ry][x - px + rx] not in "+F":
+            there = [f["name"] for f in self.ask("look 2").get("features", []) if (px + f["dx"], py + f["dy"]) == (x, y)]
+            if not why and abs(x - px) <= rx and abs(y - py) <= ry and s["map"][y - py + ry][x - px + rx] not in "+F" and \
+                    not any("closed" in n for n in there):  # blood and slime on the map hide the door under them
                 why = "no door left in the frame" + self.block(x, y)
             self.say(f"door to the outside @{x},{y}: {why or 'shut'}")
         if far := self.breach():
@@ -619,13 +623,16 @@ class Autopilot:
         doors = self.ask("look 9 door").get("features", [])
         if (den := self.den_tile()) and den[2] == s["pos"][2]:  # a room of its own, without windows
             at = den[0] - px, den[1] - py
-            frame = [f for f in doors if max(abs(f["dx"] - at[0]), abs(f["dy"] - at[1])) <= 2]
+            frame = [f for f in doors if re.search(r"\bdoor", f["name"]) and max(abs(f["dx"] - at[0]), abs(f["dy"] - at[1])) <= 2]
+            if not frame:  # round a corner or in the dark the door is not seen, but the map remembers it
+                frame = [{"dx": at[0] + x, "dy": at[1] + y, "name": "open"} for x in range(-2, 3) for y in range(-2, 3)
+                         if abs(at[0] + x) <= rx and abs(at[1] + y) <= ry and s["map"][at[1] + y + ry][at[0] + x + rx] in "+'"]
             if 0 < steps.get(at, 99) <= 12 and len(frame) == 1 and \
                     all(max(abs(c["dx"] - at[0]), abs(c["dy"] - at[1])) > 1 for c in s["creatures"]):
                 return steps[at], (px + frame[0]["dx"], py + frame[0]["dy"], frame[0]["name"]), tuple(den[:2])
         for f in doors:
             x, y = f["dx"], f["dy"]
-            if not re.search("door", f["name"], re.I) or re.search("lock|garage|glass|broken|frame", f["name"], re.I):
+            if not re.search(r"\bdoor", f["name"], re.I) or re.search("lock|garage|glass|broken|frame", f["name"], re.I):
                 continue
             for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
                 front, behind = (x + dx, y + dy), (x - dx, y - dy)
@@ -640,7 +647,7 @@ class Autopilot:
         px, py = s["pos"][:2]
         for f in self.ask("look 1 open").get("features", []):
             x, y = f["dx"], f["dy"]
-            if "door" in f["name"] and abs(x) + abs(y) == 1 and \
+            if re.search(r"\bdoor", f["name"]) and abs(x) + abs(y) == 1 and \
                     all((c["dx"], c["dy"]) != (x, y) and c["dx"] * x + c["dy"] * y > 1 for c in foes):
                 return px + x, py + y, f["name"]
         return None
@@ -778,7 +785,17 @@ class Autopilot:
                 if len(times) > 1 else "")
 
     def fight(self, within=20):
+        """Whoever fights indoors in the dark hits little: there the light is on for as long as it lasts."""
+        dark = not self.torch
+        try:
+            return self.fight_on(within)
+        finally:
+            if dark and self.torch:
+                self.flashlight(False)
+
+    def fight_on(self, within):
         """The decider picks every move, out of those that are possible right now."""
+        lamp = False
         first = len(self.messages)
         moves, useless = [], set()
         unarmed = False  # there is no weapon that these hands can hold
@@ -790,6 +807,7 @@ class Autopilot:
         ignored, last = 0, 99  # waits in a row in which nothing came closer
         orders = []  # the next moves, as answered by whoever watches
         asked, asked_hp = -9, None  # the move of the last such question, and the health then
+        self.asked_limb = self.worst_limb(self.state())
         dents = []  # health of the nearest one, turn by turn: blows that change nothing are given up
         for _ in range(400):
             s = self.state()
@@ -800,6 +818,10 @@ class Autopilot:
                 continue
             if not foes or foes[0]["dist"] > within:
                 break
+            if not lamp and not self.torch and not s["outside"] and foes[0]["dist"] <= 6 and self.dark(s, -0.5):
+                lamp = True
+                self.flashlight(True)
+                continue
             lurking, unseen = foes[0]["dist"] <= 4 and self.pace(foes[0]) >= 1.25, 0
             self.stalked(s)
             closer, last, nearest = foes[0]["dist"] < last, foes[0]["dist"], foes[0]["name"]
@@ -881,9 +903,9 @@ class Autopilot:
             # On the move the slow ones fall behind, and the few quick ones are met alone.
             met = len(foes) + sum(bool(re.search(r"\bdies\b|kill|destroy", m)) for m in self.messages[first:])
             swarm = sides > 1 and met >= 4 and 1.5 <= breath <= 3.5
-            dents = (dents + [(foes[0]["name"], self.bars(foes[0]["health"]))])[-15:]
-            futile = len(dents) == 15 and breath < 1.5 and dents[0][0] == dents[-1][0] and dents[-1][1] >= dents[0][1] and \
-                all(m.startswith("hit") for m in moves[-8:-3])
+            dents = (dents + [(foes[0]["name"], self.bars(foes[0]["health"]))])[-11:]
+            futile = len(dents) == 11 and len({d[0] for d in dents}) == 1 and dents[-1][1] >= dents[0][1] and \
+                sum(m.startswith("hit") for m in moves[-10:]) >= 7
             if not crawls and (not pressed or swarm or futile):
                 places = self.way_out(s, slow)
                 home = self.base_tile()
@@ -932,6 +954,9 @@ class Autopilot:
                      f" They can stand on {sides} sides of you; several at once hold and crush.") +
                     (" In the dark only those within a few steps are seen; more of them are coming." if hidden > .3 else "") +
                     self.shied_from(foes) +
+                    (" Your last ten moves have not lowered its health at all: go on like this and you lose." if futile else "") +
+                    (f" An arm or leg is down to {self.worst_limb(s)} of 5; broken, it cannot hold or stand."
+                     if self.worst_limb(s) <= 2 else "") +
                     "\nLast moves: " + (", ".join(moves[-5:]) or "none") + "." +
                     "\nJust happened: " + (" ".join(self.messages[max(first, len(self.messages) - 4):]) or "nothing"))
             choice = self.decider.pick("move", text, "Which move is best for the survivor now? Kill what can be "
@@ -991,16 +1016,23 @@ class Autopilot:
         if bags:
             self.fetch(bags, bags_at)
 
+    def worst_limb(self, s):
+        return min((self.bars(v) for k, v in s["hp"].items() if k not in ("torso", "head")), default=5)
+
     def doubt(self, s, options, rule, odds, breath, moves, asked, asked_hp, futile, away, near):
         """Why this move should not be left to the rule or the small model, or None."""
         since = len(moves) - asked
         hp, d = self.worst_hp(s), self.decider
         if hp <= asked_hp - 1 and since > 1:
             return f"it goes badly: head or torso went from {asked_hp} to {hp} bars, odds {odds:.1f}"
+        limb = self.worst_limb(s)
+        if near and since > 1 and limb <= 1.5 and limb < self.asked_limb:
+            self.asked_limb = limb
+            return f"an arm or leg is about to break: {limb} of 5 bars, odds {odds:.1f}"
         if since < 6:
             return None
-        if futile:
-            return "fifteen moves have not hurt it, and the breath is gone"
+        if futile and since >= 10:
+            return "the last ten moves have not lowered its health at all"
         self.told = self.told if asked >= 0 else 0  # odds at the last hand-back: ask again only when they got worse
         if odds > max(1.3, 1.25 * self.told) and near and not away and \
                 not {"shut_door", "indoors", "narrow_place"} & set(options):
@@ -1111,6 +1143,11 @@ class Autopilot:
                 "in pain" if re.search("unmanag|severe|intense" if self.away(s) else self.TOO_SORE, s["pain"], re.I) else
                 "bitten, with nothing to clean it" if self.festers and "Bite (" in str(s["effects"]) and self.away(s) else None)
 
+    holds = set()  # furniture that did not break
+    larder = []  # the last such list of what there is to eat
+    diet = {}  # what the eating menu last said was eaten, in kcal and in percent of the vitamins needed
+    boiling = False
+
     festers = False  # a bite was found that could not be cleaned
 
     def away(self, s):
@@ -1134,6 +1171,9 @@ class Autopilot:
                 s = self.state()
                 todo = sorted((w for w in s["wounds"] if w["can_treat"] and w["part"] not in failed),
                               key=lambda w: not w.get("bleeding"))
+                if todo and not todo[0].get("bleeding") and self.glasses(True) < 8 and s["thirst"].strip():
+                    self.say("the clean water left is for drinking, not for scratches")  # a wound takes one to three glasses
+                    return
                 if not todo or self.hostiles(s, 6):
                     return
                 part, bleeds = todo[0]["part"], bool(todo[0].get("bleeding"))
@@ -1179,6 +1219,11 @@ class Autopilot:
                 except Died:
                     raise
                 except Stop:
+                    if bleeds and "cloth" not in failed:  # it does not stop by itself: what the house has is fetched
+                        failed.add("cloth")
+                        if self.cotton():
+                            failed.discard("bandages")
+                            continue
                     failed |= {"bandages", part}
                     if bleeds:
                         self.say(f"BLEEDING ({part}) and nothing to stop it with")
@@ -1557,7 +1602,7 @@ class Autopilot:
 
         litter = {(px + i["dx"], py + i["dy"]) for i in self.do("look 20")["items"]
                   if not any("corpse" in n for n in i["names"])}
-        litter -= {(px + f["dx"], py + f["dy"]) for f in self.do("look 20")["features"] if "door" not in f["name"]}
+        litter -= {(px + f["dx"], py + f["dy"]) for f in self.do("look 20")["features"] if not re.search(r"\bdoor", f["name"])}
 
         litter -= set(full)
 
@@ -1666,8 +1711,24 @@ class Autopilot:
             if not done or re.search("can't|cannot|dark|no longer|already|needed to", " ".join(news), re.I):
                 break
 
+    HEAVY = r"sledge ?hammer|Halligan bar|fire axe|wood axe|crowbar|baseball bat|sturdy stick"
+
     def smash(self, tile):
-        """Break what stands on @x,y to pieces: furniture gives planks, nails and firewood."""
+        """Break what stands on @x,y to pieces with the heaviest thing he carries: planks, nails and firewood."""
+        before = self.plain(self.state()["wielding"])
+        mine = "; ".join(w for w in self.ask("gear").get("weapons", []) if "(carried)" in w or "(wielded)" in w)
+        heavy = re.search(self.HEAVY, mine)
+        if not heavy or re.search(self.HEAVY, before):
+            return self.smash_on(tile)
+        self.ask(f"wield {heavy[0]}")
+        self.activity("state")
+        try:
+            return self.smash_on(tile)
+        finally:
+            if before != "nothing":
+                self.recover(before)
+
+    def smash_on(self, tile):
         x, y = (int(n) for n in tile.lstrip("@").split(","))
 
         def standing():
@@ -1923,11 +1984,114 @@ class Autopilot:
         self.handback("no progress", ("infected" if ill else "a day without more food at home") + f", {food} portions left",
                       {"go": "carry on"}, f"{clock}. {self.describe(s, [])} {s['effects']}")
 
+    # what goes wrong over days, each with the words for it from bad to worse
+    AILING = [("weight", r"(underweight)|(emaciated)|(skeletal)"),
+              ("blood loss", r"(mild hypovol)|(moderate hypovol)|(advanced hypovol)|(severe hypovol)"),
+              ("anemia", r"(early anemia)|((?<!early )(?<!severe )anemia)|(severe anemia)"),
+              ("iron", r"(early iron def)|((?<!early )(?<!acute )iron def)|(acute iron def)"),
+              ("scurvy", r"(early scurvy)|((?<!early )(?<!bad )scurvy)|(bad scurvy)"),
+              ("calcium", r"(early hypocalc)|((?<!early )hypocalc)"),
+              ("infection", r"(bite \()|((?<!dis)infected)|(septic)")]
+
+    def ailments(self, s):
+        """Signs of what ruins the health over days: {what: [how bad, in words]}."""
+        said = f"{s.get('weight_feeling', '')}; {'; '.join(map(str, s['effects']))}"
+        bad = {}
+        for what, pattern in self.AILING:
+            for m in re.finditer(pattern, said, re.I):
+                bad[what] = max(bad.get(what, [0, ""]), [m.lastindex, m[0].strip(" (").lower()])
+        now, date = self.hours(s), s["date"]
+        if not self.away(s) and not self.hostiles(s, 15):
+            self.pantry()
+            self.close()
+        if "yesterday" in self.diet:
+            days = self.trips.setdefault("kcal", {})
+            today = datetime.strptime(date.split(", ")[-1][:3] + " " + date.split()[-1] + " 2000", "%b %d %Y").toordinal()
+            days[str(today - 1)] = self.diet["yesterday"]
+            last = [days[k] for k in sorted(days, key=int) if today - 3 <= int(k) < today]
+            if len(last) > 1 and sum(last[-2:]) < 2400:
+                bad["food"] = [1 + (sum(last[-2:]) < 1200), f"only {' and '.join(map(str, last[-2:]))} kcal eaten on the last two days"]
+            elif last and last[-1] < 1000:
+                bad["food"] = [1, f"only {last[-1]} kcal eaten yesterday"]
+            for k in ("iron", "calcium", "vitamin c"):
+                if self.diet.get(k, 100) < 65:
+                    bad.setdefault(k, [1 + (self.diet[k] < 30), f"{k} intake {self.diet[k]}% of the need"])
+        wounds = self.trips.setdefault("wounds", {})
+        open_now = {f"{w['part']} {w['name']}" for w in s["wounds"] if not re.search("bruis|scratch", w["name"])}
+        for w in set(wounds) - open_now:
+            del wounds[w]
+        for w in open_now:
+            if now - wounds.setdefault(w, now) > 48:
+                bad["wound"] = [1 + (now - min(wounds.values()) > 120), f"{w} open for {(now - wounds[w]) / 24:.0f} days"]
+        for k, v in s["hp"].items():
+            if self.bars(v) <= 1.5:
+                bad[k] = [1 + (self.bars(v) == 0), f"{k} at {self.bars(v)} of 5"]
+        return bad
+
+    def health_watch(self, s, clock):
+        """Long-term health is no matter for the autopilot: what is new or worse goes up at once, the rest once a day."""
+        now, old = self.hours(s), self.trips.get("ailing", {"at": -99, "seen": {}})
+        if not self.breaker or now - self.trips.get("examined", -99) < 2 or self.hostiles(s, 15):
+            return
+        self.trips["examined"] = now
+        bad = self.ailments(s)
+        worse = [k for k, v in bad.items() if v[0] > old["seen"].get(k, 0)]
+        if not bad or not worse and now - old["at"] < 24:
+            self.trips["ailing"] = {**old, "seen": {k: min(v, bad[k][0]) for k, v in old["seen"].items() if k in bad}}
+            return
+        self.trips["ailing"] = {"at": now, "seen": {k: v[0] for k, v in bad.items()}}
+        home, d = not self.away(s), self.diet
+        stock = ", ".join(f"{name} {kcal} kcal" for name, kcal, *_ in sorted(self.larder, key=lambda a: -a[1])[:8]) if home else ""
+        raw = ", ".join(f"{n} {re.sub(r'[(].*?[)]', '', what)}" for n, what, *_ in self.to_cook()) if home else ""
+        options = {"eat": "eat at home until full", "cook": "cook what is raw and boil water, then eat until full",
+                   "treat": "see to the wounds", "rest": "stay in for two hours, xN for longer"}
+        spots = [(f"fetch_{i + 1}", a) for i, a in enumerate(self.food_spots()[:4])] + \
+                [(f"forage_{i + 1}", a) for i, a in enumerate(self.wild_places()[:3])]
+        options |= {k: a[0] for k, a in spots}
+        options["go"] = "carry on with the day as it is"
+        choice, times = self.handback(
+            "health", "; ".join(f"{k}: {v[1]}" + (" (new or worse)" if k in worse else "") for k, v in bad.items()), options,
+            f"{clock}. {self.describe(s, [])} All parts: " + ", ".join(f"{k} {self.bars(v)}" for k, v in s["hp"].items()) +
+            f". {s['hunger']}, {s['thirst']}, {s['tiredness']}. Eaten: {d}. At home {self.food_left()} portions, "
+            f"{self.glasses(True)} glasses of clean and {self.glasses(False)} of raw water. Ready to eat: {stock or 'nothing'}. "
+            f"To cook: {raw or 'nothing'}.", "go")
+        if choice == "rest":
+            self.to_den()
+            self.pass_time(120 * times)
+        elif choice == "treat":
+            self.home()
+            self.at_base()
+            self.treat()
+        elif choice in ("eat", "cook"):
+            self.home()
+            self.at_base()
+            if choice == "cook":
+                self.cook()
+            self.eat_up()
+        elif choice in dict(spots):
+            dict(spots)[choice][1]()
+
+    def eat_up(self):
+        """Eat and drink what is at hand until the stomach is full."""
+        self.at_base()
+        had = []
+        for _ in range(12):
+            s = self.state()
+            drink = bool(re.search("thirst|dehydr|parched", s["thirst"], re.I))
+            if self.hostiles(s, 15) or re.search("full|engorged", s["hunger"], re.I):
+                break
+            if not (got := self.consume(drink) or drink and self.consume(False)):
+                break
+            had.append(got)
+        self.say("ate up: " + (", ".join(had) or "nothing at hand"))
+
     def campaign_step(self):
         """One rest, errand or trip; False when there is nothing left to do."""
         s = self.state()
         clock = f"{s['date'].split(', ')[-1]} {s['time']}"
         self.no_progress(s, clock)
+        self.health_watch(s, clock)
+        s = self.state()
         if self.worst_hp(s) >= 3 and (bad := self.unfit(s)):
             self.say(f"--- {clock}: resting, {bad}")
             dry = re.search("dehydr|parched", s["thirst"], re.I)
@@ -1975,7 +2139,8 @@ class Autopilot:
                 f"{'dark: most enemies see only 3 tiles far' if self.dark(s) else 'daylight: enemies see 40 tiles far in the open'}"
                 f", {s.get('weather')}. The locked house is safe and holds {self.food_left()} portions of food "
                 f"(three to four are eaten a day) and {self.water_left():.0f} L of water. "
-                f"Bandages in the pocket: {self.carried_bandages()}.")
+                f"Bandages in the pocket: {self.carried_bandages()}."
+                + (f" Body weight: {s['weight_feeling']}." if s.get("weight_feeling") else ""))
 
     def errand(self, s, clock):
         """By day: fetch food that was seen, or what grows wild, or rather stay in. @return whether he went."""
@@ -2079,8 +2244,21 @@ class Autopilot:
 
     def note_items(self, look):
         cx, cy, cz = look["center"]
+        for dx in (-1, 0, 1):  # what lay within reach and is not listed any more has been taken or burned
+            for dy in (-1, 0, 1):
+                self.seen.pop(f"{cx + dx},{cy + dy},{cz}", None)
         for i in look["items"]:
             self.seen[f"{cx + i['dx']},{cy + i['dy']},{cz}"] = i["names"] + i.get("inside", [])
+        home, wooden = self.base_tile(), self.trips.setdefault("wooden", {})
+        if home and home[2] == cz and max(abs(home[0] - cx), abs(home[1] - cy)) <= 25:
+            for at in [a for a in wooden if max(abs(n - c) for n, c in zip(map(int, a.split(",")), (cx, cy))) <= 1]:
+                del wooden[at]
+            for f in look.get("features", []):
+                x, y = cx + f["dx"], cy + f["dy"]
+                if re.search(self.WOODEN, f["name"]) and max(abs(home[0] - x), abs(home[1] - y)) <= 14:
+                    wooden[f"{x},{y}"] = f["name"]
+
+    WOODEN = r"wooden chair|^(coffee )?table|desk|dresser|bookcase|wardrobe|stool|bed frame"
 
     GOGGLES = "night vision goggles"
 
@@ -2109,10 +2287,23 @@ class Autopilot:
         if r.get("category") == "UILIST":  # some lamps have a menu
             r = self.ask("pick Turn o" + ("n" if on else "ff"))
         lit = " on" in str(r.get("messages")).lower() and "0 charges" not in str(r.get("messages"))
+        if not lit if on else self.torch == "phone":
+            lit = self.phone_light(on) and "phone"
         if on and not lit and not self.no_lamp:
             self.no_lamp = True
             self.say("no working lamp")
         self.torch = on and lit
+
+    def phone_light(self, on):
+        """A phone shines too, when the flashlight is empty."""
+        r = self.ask("use smartphone" + ("" if on else " - Flashlight"))  # so it is called while it shines
+        entry = next((e for e in r.get("menu", {}).get("entries", []) if f"Turn {'on' if on else 'off'} flashlight" in e
+                      and "(disabled)" not in e), None)
+        if not entry:
+            self.close()
+            return False
+        r = self.ask("pick " + re.search(r"\d+", entry)[0])
+        return "flashlight app" in str(r.get("messages"))
 
     def reload(self, name):
         """Load it with the first that fits; answers whether that worked."""
@@ -2221,7 +2412,7 @@ class Autopilot:
                     continue
                 if self.WAY_IN.search(f["name"]):
                     shut.add(at)
-                if "door" in f["name"] and "open" not in f["name"] and "locked" not in f["name"]:
+                if re.search(r"\bdoor", f["name"]) and "open" not in f["name"] and "locked" not in f["name"]:
                     doors.add(at)
                 elif CONTAINER.search(f["name"]) and f"{at[0]},{at[1]},{z}" not in self.seen:
                     hidden.add(at)
@@ -2420,6 +2611,9 @@ class Autopilot:
     def feed_on(self, tile, wood):
         failed = set()
         self.lamp_check()
+        if self.wood_on(tile) < wood and self.ask("inv small wood block").get("inventory"):  # what he carries comes first
+            self.ask(f"drop {tile} small wood block")
+            self.activity("state")
         while (have := self.wood_on(tile)) < wood:
             self.note_items(self.do("look 25"))
             cx, cy, cz = self.state()["pos"]
@@ -2429,7 +2623,7 @@ class Autopilot:
                 away = max(abs(x - cx), abs(y - cy))
                 if z == cz and away <= 25 and f"@{x},{y}" != tile and (x, y) not in failed:
                     todo += [(away, x, y, kind) for kind in ("splintered wood", "small wood block", "plank", "wooden panel")
-                             if any(re.match(rf"(\d+ x )?{kind}", n) for n in names)]
+                             if any(re.match(rf"(\W*\s)?(\d+ x )?{kind}", n) for n in names)]
             todo.sort()
             if not todo:
                 return False
@@ -2468,20 +2662,56 @@ class Autopilot:
         return "nearby fire" not in str(r.get("cannot_make", {}).get("cooked meat", ""))
 
     def firewood(self):
-        """Break up the nearest wooden furniture in sight; false if there is none or it holds."""
-        look = self.do("look 15")
-        near = sorted((max(abs(f["dx"]), abs(f["dy"])), f["dx"], f["dy"]) for f in look["features"]
-                      if re.search(r"wooden chair|^(coffee )?table|desk|dresser|bookcase|wardrobe|stool|bed frame", f["name"]))
-        if not near:
+        """Break up the nearest wooden furniture known in the house; false if there is none or it holds."""
+        self.lamp_check()
+        for _ in range(9):
+            look = self.do("look 15")
+            self.note_items(look)
+            x, y, _z = look["center"]
+            near = sorted((max(abs(a - x), abs(b - y)), a - x, b - y)
+                          for a, b in (map(int, k.split(",")) for k in self.trips.get("wooden", {}))
+                          if (a, b) not in self.holds)
+            if not near:
+                if self.walk_rooms():
+                    continue
+                return False
+            _d, dx, dy = near[0]
+            if any((f["dx"], f["dy"]) == (dx, dy) for f in look["features"]):
+                break
+            self.undisturbed(f"goto @{x + dx},{y + dy} 1")  # in another room
+            if self.state()["pos"][:2] == [x, y]:
+                self.trips["wooden"].pop(f"{x + dx},{y + dy}", None)
+        else:
             return False
-        _d, dx, dy = near[0]
-        x, y, _z = look["center"]
         self.smash(f"@{x + dx},{y + dy}")
         self.note_items(self.do("look 8"))
         gone = not any((f["dx"] + x, f["dy"] + y) == (x + dx, y + dy) and "center" not in f
                        for f in self.do("look 15")["features"]) or self.state()["pos"][:2] != [x, y]
+        if not gone:
+            self.holds.add((x + dx, y + dy))
         self.at_base()
-        return gone
+        return gone or any((a, b) not in self.holds for a, b in (map(int, k.split(",")) for k in self.trips["wooden"]))
+
+    def walk_rooms(self):
+        """Look into the rooms of the house for wooden furniture, once in six hours; whether some is known now."""
+        home, now = self.base_tile(), self.hours(self.state())
+        if not home or 0 <= now - self.trips.get("rooms", -99) < 6:
+            return False
+        self.trips["rooms"] = now
+        tiles = [(x, y) for x, y, z in (map(int, k.split(",")) for k in self.seen)
+                 if z == home[2] and max(abs(x - home[0]), abs(y - home[1])) <= 14]
+        been = [tuple(home[:2])]
+        while tiles and len(been) < 6 and not self.trips.get("wooden"):
+            far = lambda t: min(max(abs(t[0] - a), abs(t[1] - b)) for a, b in been)
+            goal = min((t for t in tiles if far(t) >= 6), default=None, key=lambda t: max(abs(t[0] - home[0]), abs(t[1] - home[1])))
+            if not goal:
+                break
+            been.append(goal)
+            self.undisturbed(f"goto @{goal[0]},{goal[1]} 1")
+            self.note_items(self.do("look 10"))
+        self.keep_notes()
+        self.at_base()
+        return bool(self.trips.get("wooden"))
 
     def light(self, tile, wood=4):
         """A fire on the hearth with that much wood."""
@@ -2558,7 +2788,7 @@ class Autopilot:
     def glasses(self, clean):
         """How many glasses of clean or else of raw water he can cook with: what stands in reach, and what he carries."""
         mine = [n for line in self.ask("inv water").get("inventory", []) for n in re.split(r", |: ", line)]
-        found = [re.search(r"^(?:(\d+) x )?[^>]*> (?:([\d.]+) ?(m?)L )?(clean )?water$", n) for n in mine]
+        found = [re.search(r"^(?:(\d+) x )?[^>]*> (?:([\d.]+) ?(m?)L )?(clean )?water(?: \([a-z ]+\))*$", n) for n in mine]
         return self.at_hand("clean water" if clean else self.RAW_WATER) + sum(
             int(m[1] or 1) * int(float(m[2] or .25) / (250 if m[3] else .25)) for m in found if m and bool(m[4]) == clean)
 
@@ -2623,12 +2853,15 @@ class Autopilot:
         if not self.glasses(False):
             raise Stop("no raw water to boil")  # before any wood is burned for it
         self.light(tile, 4)
-        for some in range(portions, 0, -2):  # as much as there is
+        for some in (*range(portions, 1, -2), 1):  # as much as there is
+            self.boiling = True  # nobody drinks out of a pond while the clean water is on the fire
             try:
                 return self.make(f"{some} clean water")
             except Stop as e:
-                if some <= 2 or "missing" not in str(e):
+                if some <= 1 or "missing" not in str(e):
                     raise
+            finally:
+                self.boiling = False
 
     def butcher(self):
         """Cut up the fresh game that lies beside the store, or was brought along."""
@@ -2944,16 +3177,19 @@ class Autopilot:
             menu = r.get("menu", {})
             if "water" not in menu.get("title", "") or not any("Pour into" in str(e) for e in menu.get("entries", [])):
                 self.close()
-                if done:  # drawn to the last drop
+                if done:  # drawn to the last drop, or so it seems
+                    self.say("no more to draw: " + (menu.get("title") or " ".join(r.get("messages", [])[-2:]) or str(r.get("windows"))[:150]))
                     break
                 raise Stop("no water to draw here: " + (menu.get("title") or " ".join(r.get("messages", [])[-2:]) or "nothing to examine"))
             r = self.ask("pick Pour into")
             into = re.search(r"(?:\d+ )?(\S.*?)\s\s+[\d.]+ L", " ".join(r.get("highlighted", [])))
             if r.get("category") != "INVENTORY" or not into:
+                self.say("nothing to pour into: " + str(r.get("highlighted") or r.get("messages") or r.get("windows"))[:150])
                 self.close()
                 break
             r = self.ask("act CONFIRM")
             if r.get("category", "DEFAULTMODE") != "DEFAULTMODE":
+                self.say("the pouring asks: " + str(r.get("windows") or r.get("menu"))[:200])
                 self.close()
                 break
             name = re.sub(r"(?<=[a-z])s$", "", into[1])
@@ -3121,6 +3357,9 @@ class Autopilot:
                 if self.ask(f"eat {pill}").get("ok"):
                     self.trips["vitamins"] = now
                 self.close()
+        if near and not 0 <= now - self.trips.get("bandaged", -99) < 12 and not self.hostiles(s, 15):
+            self.trips["bandaged"] = now  # made in peace: with a wound that bleeds it is too late to look for cloth
+            self.bandages(6)
         for _ in range(12):
             s = self.state()
             if self.hostiles(s, 15) and self.fight() != "alone":
@@ -3209,6 +3448,9 @@ class Autopilot:
         r = self.ask("act eat")
         lines = (r.get("text") or []) if r.get("category") == "INVENTORY" else []
         today = int((re.search(r"Today: (\d+) kcal", "\n".join(lines)) or [0, 0])[1])
+        if m := re.search(r"Yesterday: (\d+) kcal", "\n".join(lines)):
+            self.diet = {"today": today, "yesterday": int(m[1]),
+                         **{k.lower(): int(n) for k, n in re.findall(r"(Iron|Calcium|Vitamin C): (-?\d+)%", "\n".join(lines))}}
         found, ends = [], None
         for line in lines:
             if "CALORIES" in line and "QUENCH" in line:
@@ -3220,6 +3462,7 @@ class Autopilot:
                 cut = [line[a:b] for a, b in zip([len(name)] + ends, ends)]
                 kcal, quench, joy = (int((re.search(r"[+-]\d+", c) or ["0"])[0]) for c in cut[:3])
                 found.append((name, kcal, quench, joy, bool(re.search(r"day|\b[1-4] week", cut[4]))))
+        self.larder = found
         return found, today, r
 
     # one keeps awake, five slow to a crawl for hours
@@ -3241,6 +3484,8 @@ class Autopilot:
                 continue
             if drink and quench >= 10:
                 raw = bool(re.match(r"water\b", name))  # out of a pond: only when there is nothing else
+                if raw and self.boiling:
+                    continue
                 best.append((quench / 5 + joy - 60 * strong - 30 * awake - 20 * raw, name))
             elif not drink and kcal >= 50 and quench < 40 and not strong:
                 best.append((kcal / 25 + joy + 10 * soon + min(quench, 0) / 4, name))
@@ -3440,8 +3685,26 @@ class Autopilot:
         with self.lamp_at_home():
             self.activity(f"apart {name}")
 
+    def cotton(self):
+        """Fetch the sheets of cotton that were seen near here; answers whether there were any."""
+        x, y, z = self.state()["pos"]
+        near = []
+        for at, names in self.seen.items():
+            ax, ay, az = map(int, at.split(","))
+            far = max(abs(ax - x), abs(ay - y))
+            if az == z and far <= 20 and any(re.search(r"\bcotton sheet", n) for n in names):
+                near.append((far, ax, ay, at))
+        for _far, ax, ay, at in sorted(near)[:3]:
+            if self.do(f"goto @{ax},{ay} 1").get("ok") and self.ask(f"take @{ax},{ay} cotton sheet").get("ok"):
+                self.say(f"fetched cotton sheets @{ax},{ay}")
+                return True
+            self.seen[at] = [n for n in self.seen[at] if "cotton sheet" not in n]
+        return False
+
     def cloth(self):
         """Fetch a bedsheet from somewhere in the house and take it apart."""
+        if self.cotton():
+            return
         look = self.ask("look 25 sheet")
         cx, cy, _z = look["center"]
         found = sorted((max(abs(i["dx"]), abs(i["dy"])), i["dx"], i["dy"]) for i in look["items"]
@@ -3664,6 +3927,8 @@ class Autopilot:
             if name == "go":
                 self.go(" ".join(args))
             elif name == "fight":
+                self.breaker = "alone" not in args
+                args = [a for a in args if a != "alone"]
                 self.fight(int(args[0]) if args else 20)
             elif name == "pulp":
                 self.pulp(int(args[0]) if args else 12)
