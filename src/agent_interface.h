@@ -81,6 +81,31 @@ class menu_scope
         uilist *previous;
 };
 
+/** Lets `state` read what the other one said and `pick` choose an answer, for as long as it exists. */
+class talk_scope
+{
+    public:
+        struct answer {
+            std::string text;
+            bool enabled = true;
+        };
+        /** @p selected is the answer the game takes on CONFIRM. */
+        talk_scope( std::string with, std::string looks, std::string opinion, std::string said,
+                    std::vector<answer> answers, int &selected );
+        ~talk_scope();
+        talk_scope( const talk_scope & ) = delete;
+        talk_scope &operator=( const talk_scope & ) = delete;
+
+        std::string with;
+        std::string looks;
+        std::string opinion;
+        std::string said;
+        std::vector<answer> answers;
+        int &selected;
+    private:
+        talk_scope *previous;
+};
+
 /** An action the agent asked for by name, or nullptr. Cleared by the call. */
 const std::string *take_action();
 /** Whether the last input was such an action, so that no key event goes with it. */

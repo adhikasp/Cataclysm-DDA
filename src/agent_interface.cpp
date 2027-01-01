@@ -552,6 +552,13 @@ void write_creatures( JsonOut &json )
                          std::round( 10.0 * mon->speed_rating() * 100.0 / ours ) / 10.0 );
             json.member( "harm", std::round( 10.0 * harm_done( wielded ? *wielded : bare, *mon ) ) / 10.0 );
         }
+        if( const npc *const person = c.as_npc() ) {
+            json.member( "person", true );
+            json.member( "follows", person->is_player_ally() );
+            json.member( "mood", npc_attitude_name( person->get_attitude() ) );
+            const item_location held = person->get_wielded_item();
+            json.member( "wields", held ? remove_color_tags( held->tname() ) : "" );
+        }
         json.end_object();
     }
     json.end_array();
@@ -1052,6 +1059,7 @@ void write_overmap( JsonOut &json, int radius )
 
 const reading_context *context = nullptr;
 uilist *menu = nullptr;
+talk_scope *talk = nullptr;
 
 // The walkable tile in sight that is nearest to a place out of sight, if that is any
 // nearer than here.
@@ -1148,6 +1156,21 @@ void write_input( JsonOut &json )
                                        static_cast<int>( i ), remove_color_tags( e.txt ),
                                        e.ctxt.empty() ? "" : "  | " + remove_color_tags( e.ctxt ),
                                        e.enabled ? "" : "  (disabled)" ) );
+        }
+        json.end_array();
+        json.end_object();
+    }
+    if( talk ) {
+        json.member( "talk" );
+        json.start_object();
+        json.member( "with", remove_color_tags( talk->with ) );
+        json.member( "looks", remove_color_tags( talk->looks ) );
+        json.member( "opinion", remove_color_tags( talk->opinion ) );
+        json.member( "said", remove_color_tags( talk->said ) );
+        json.member( "answers" );
+        json.start_array();
+        for( const talk_scope::answer &a : talk->answers ) {
+            json.write( remove_color_tags( a.text ) + ( a.enabled ? "" : "  (disabled)" ) );
         }
         json.end_array();
         json.end_object();
@@ -2393,6 +2416,27 @@ wait_result start_command( const std::string &line )
         }
         cmd.steps_are_keys = true;
         begin( std::move( cmd ) );
+    } else if( name == "pick" && words.size() >= 2 && !menu && talk && category() == "DIALOGUE" ) {
+        const std::vector<talk_scope::answer> &answers = talk->answers;
+        int wanted = -1;
+        if( words.size() == 2 && words[1].find_first_not_of( "0123456789" ) == std::string::npos ) {
+            wanted = number( 1, 0 );
+        } else {
+            for( size_t i = 0; i < answers.size() && wanted < 0; ++i ) {
+                if( answers[i].enabled && lcmatch( remove_color_tags( answers[i].text ), line.substr( 5 ) ) ) {
+                    wanted = static_cast<int>( i );
+                }
+            }
+        }
+        if( wanted < 0 || wanted >= static_cast<int>( answers.size() ) || !answers[wanted].enabled ) {
+            reply_error( "there is no such answer to give" );
+            return wait_result::idle;
+        }
+        talk->selected = wanted;
+        running_command cmd;
+        cmd.name = name;
+        cmd.steps.emplace_back( "CONFIRM" );
+        begin( std::move( cmd ) );
     } else if( name == "pick" && words.size() >= 2 ) {
         if( !menu ) {
             reply_error( "no list menu is open" );
@@ -2804,6 +2848,19 @@ context_scope::~context_scope()
     context = previous;
 }
 
+talk_scope::talk_scope( std::string with, std::string looks, std::string opinion, std::string said,
+                        std::vector<answer> answers, int &selected ) :
+    with( std::move( with ) ), looks( std::move( looks ) ), opinion( std::move( opinion ) ),
+    said( std::move( said ) ), answers( std::move( answers ) ), selected( selected ), previous( talk )
+{
+    talk = this;
+}
+
+talk_scope::~talk_scope()
+{
+    talk = previous;
+}
+
 menu_scope::menu_scope( uilist &m ) : previous( menu )
 {
     menu = &m;
@@ -2910,6 +2967,10 @@ context_scope::context_scope( input_context &ctxt, const std::string &category,
 context_scope::~context_scope() = default;
 menu_scope::menu_scope( uilist & ) : previous( nullptr ) {}
 menu_scope::~menu_scope() = default;
+
+talk_scope::talk_scope( std::string, std::string, std::string, std::string, std::vector<answer>,
+                        int &selected ) : selected( selected ), previous( nullptr ) {}
+talk_scope::~talk_scope() = default;
 void record_window( const catacurses::window & ) {}
 
 #endif // CATA_AGENT_INTERFACE

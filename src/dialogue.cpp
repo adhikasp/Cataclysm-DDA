@@ -17,6 +17,7 @@
 #include <utility>
 #include <vector>
 
+#include "agent_interface.h"
 #include "auto_pickup.h"
 #include "avatar.h"
 #include "calendar.h"
@@ -1171,6 +1172,14 @@ talk_topic dialogue::opt_imgui( dialogue_imgui_impl &d_img, const talk_topic &to
     // Re-init everytime we get here (new topic, new selections, don't try to preserve old selection)
     d_img.sel_response = 0;
     size_t response_ind = response_hotkeys.size();
+    std::vector<agent::talk_scope::answer> readable;
+    for( size_t i = 0; i < response_lines.size(); i++ ) {
+        readable.push_back( { response_lines[i].text,
+                              !response_condition_exists[i] || response_condition_eval[i] } );
+    }
+    std::optional<agent::talk_scope> reading;
+    reading.emplace( actor( true )->disp_name(), actor( true )->short_description(),
+                     actor( true )->opinion_text(), challenge, std::move( readable ), d_img.sel_response );
     bool okay;
     do {
         std::string action;
@@ -1260,6 +1269,8 @@ talk_topic dialogue::opt_imgui( dialogue_imgui_impl &d_img, const talk_topic &to
             okay = query_yn( _( "You'll be helpless!  Proceed?" ) );
         }
     } while( !okay );
+    // trading and the like come next, with windows of their own
+    reading.reset();
 
     d_img.add_to_history( response_lines[response_ind].text, _( "You" ), c_light_blue );
 

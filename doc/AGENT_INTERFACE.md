@@ -35,7 +35,7 @@ or is cut short. `--json` prints the raw replies.
 
 | Command | What it does |
 |---|---|
-| `state` | Date, hours since the start (`since_start`, in seconds), health, wounds, needs, visible creatures, map around you, new messages |
+| `state` | Date, hours since the start (`since_start`, in seconds), health, wounds, needs, visible creatures (people with `person`, `mood`, `wields`, `follows`), map around you, new messages |
 | `look [RADIUS] [TEXT]` | Visible items, furniture, doors, stairs and vehicles with offsets, or only those with TEXT in their name. Fire, smoke and the like come first, as DANGER |
 | `inv` | What you carry, bag by bag |
 | `gear` | What is worn, with its encumbrance and weight, and every weapon in reach with the damage per second the game shows for it |
@@ -59,7 +59,7 @@ or is cut short. `--json` prints the raw replies.
 | `build TILE [NAME]` | Build it on that tile next to you, or go on with what is half built; without NAME, what is possible |
 | `treat [PART]` | Look after a wound: the game's list of what can be done for it |
 | `save` | Save the game now |
-| `pick N\|TEXT` | Choose an entry of the open list menu, by number or by part of its name |
+| `pick N\|TEXT` | Choose an entry of the open list menu, by number or by part of its name; in a talk, the answer. `state` then has `talk`: who it is, what they wear and think of you, what they said, and the answers with their chances. `act chat` starts one. In a trade `key LETTER RIGHT` marks an item, `key TAB` changes sides and `act CONFIRM` offers the deal |
 | `find TEXT` | Move down a list, in screens that are not list menus, until TEXT is highlighted |
 | `key KEY...` | Press keys: `a`, `A`, `ENTER`, `ESC`, `TAB`, `UP`, `F1`, `CTRL+A` |
 | `type TEXT` | Type text into a text field |

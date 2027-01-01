@@ -171,6 +171,8 @@ def show(r, seen=None):
     for c in r.get("creatures", []):
         health = "unhurt" if c["health"] == "|||||" else f"health {c['health']}"
         text = f"{c['name']} {c['attitude']} {health}" + (f", {c['speed']}" if "speed" in c else "")
+        if c.get("person"):
+            text += f", a person{', follows you' if c['follows'] else ''}, holding {c['wields'] or 'nothing'}, {c['mood']}"
         # far away, a crowd is one line; close by, every one of them counts
         groups.setdefault(text if c["dist"] > 15 else (text, c["glyph"]), []).append((c, text))
     for members in groups.values():
@@ -192,9 +194,15 @@ def show(r, seen=None):
     if "menu" in r:
         add("MENU " + r["menu"]["title"])
         out.extend("  " + e for e in r["menu"]["entries"])
+    if "talk" in r:
+        t = r["talk"]
+        add(f"TALK with {t['with']}: {t['looks']}")
+        add("  " + " ".join(t["opinion"].split()))
+        add(f"  says {t['said']}")
+        out.extend(f"  {i}: {a}" for i, a in enumerate(t["answers"]))
     for w in r.get("windows", []):
         # the menu's own window, already listed above
-        if "menu" in r and w["name"].startswith("UILIST"):
+        if "talk" in r or "menu" in r and w["name"].startswith("UILIST"):
             continue
         block(w["name"], tidy(w["lines"]))
     text = tidy(r.get("text", []))

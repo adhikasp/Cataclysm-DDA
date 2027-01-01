@@ -17,6 +17,7 @@
   forage [DX DY [HOURS]]  pick cattails, lotus, berries and what the underbrush hides, here or that many map tiles off
   hunt DX DY              draw what roams there, in steps from the store, to the doorway and fight it there
   post                    make this tile that doorway
+  meet                    speak to the survivors in sight: invite, trade, help or keep away; `campaign` does it too
   campaign [HOURS]        all of it by itself for that long (24): sleep, heal, hunt what guards the good places,
                           and trips to those that are quiet; saves after each round.
                           What is safe or wise (where to go, whether to turn back, what to do with the day) the decision
@@ -308,6 +309,11 @@ class Autopilot:
             self.ask("act QUIT")
             r = self.ask(line)
         r = self.theirs(r)
+        if self.talking:  # converse() answers what comes up
+            return r
+        if r.get("category") == "DIALOGUE":  # strangers walk up and begin to talk on their own
+            self.converse()
+            r = {**self.ask("state"), "stopped": "somebody came to talk"}
         # a question or a window in the way is for the caller to answer
         if r.get("category", "DEFAULTMODE") != "DEFAULTMODE":
             self.check_alive()
@@ -422,6 +428,12 @@ class Autopilot:
             if re.search(r"^(chicken|domestic (duck|goose|turkey))$", c["name"]) and not c.get("dz"):
                 self.trips.setdefault("hens", {})[f"{(s['pos'][0] + c['dx']) // 24},{(s['pos'][1] + c['dy']) // 24}"] = self.hours(s)
         self.far_off(s)
+        known = self.trips.setdefault("people", {})
+        for c in s.get("creatures", []):
+            if c.get("person"):
+                x, y, z = s["pos"]
+                known.setdefault(c["name"], {"follower": False, "stands": ""}).update(
+                    at=[x + c["dx"], y + c["dy"], z + c.get("dz", 0)], seen=round(self.hours(s), 2))
         return s
 
     def far_off(self, s):
@@ -437,7 +449,7 @@ class Autopilot:
 
     def hostiles(self, s, within=60):
         return [c for c in s.get("creatures", []) if c["dist"] <= within and not c.get("dz") and
-                (c["attitude"] == "hostile" or c["attitude"] == "neutral" and
+                (c["attitude"] == "hostile" or c["attitude"] == "neutral" and not c.get("person") and
                  # one that stands right here in between bites blocks the way just the same
                  (c["name"] in self.enemies or c["dist"] <= 2 and first_match(DANGER, c["name"], None) is not None))]
 
@@ -457,11 +469,155 @@ class Autopilot:
         return (f"Health (5 bars is full): head {self.bars(s['hp'].get('head', ''))}, torso "
                 f"{self.bars(s['hp']['torso'])}. Stamina {self.bars(s['stamina'])} of 5. "
                 f"{s['pain'] or 'No pain'}. Weapon: {s['wielding']}.{self.weakness(s)}\nEnemies: " +
-                ("; ".join(f"{c['name']} {c['dist']} m away, health {self.bars(c['health'])} of 5"
+                ("; ".join(f"{c['name']}{' (a human with ' + (c['wields'] or 'empty hands') + ')' if c.get('person') else ''} "
+                           f"{c['dist']} m away, health {self.bars(c['health'])} of 5"
                            for c in sorted(foes, key=lambda c: c["dist"])[:8]) or "none") +
                 (f"; and {len(foes) - 8} more behind them" if len(foes) > 8 else "") + "." +
                 "".join(f" A {c['name']}: {habit}." for name, c in {c["name"]: c for c in foes}.items()
                         if (habit := first_match(HABITS, name, ""))))
+
+    # --- people
+
+    def strangers(self, s, within=24):
+        """People on this floor who neither attack nor follow."""
+        return [c for c in s.get("creatures", []) if c.get("person") and not c["follows"] and c["attitude"] != "hostile" and
+                c["dist"] <= within and not c.get("dz")]
+
+    def about_us(self, s):
+        """What a stranger and a companion would mean now."""
+        food, with_us = self.food_left(), sum(p["follower"] for p in self.trips["people"].values())
+        return (f"{self.describe(s, self.hostiles(s))} Food at home: {food} portions, {food / 3.5:.0f} days for one, {food / 3.5 / (with_us + 2):.0f} "
+                f"with one companion more{f'; water {self.stock:.0f} L' if self.stock else ''}. Companions now: {with_us or 'none, the survivor is lonely'}.")
+
+    def meet(self, s):
+        """Somebody who is no enemy is in sight: whether to speak to them. @return whether there was a talk."""
+        now = self.hours(s)
+        self.welcome(s)
+        for c in self.strangers(s):
+            known = self.trips["people"][c["name"]]
+            if now - known.get("met", -99) < 6 or self.hostiles(s, 12):  # they think it over for six hours themselves
+                continue
+            known["met"] = now
+            if "flee" in c["mood"].lower():  # no word gets through for a day
+                known["stands"] = "Was afraid of the survivor and ran."
+                self.say(f"{c['name']} is afraid and will not talk today")
+                continue
+            # to lay the weapon down first would not help: they made up their mind when they came into this world
+            options = {"talk": "speak to them from here", "leave": "say nothing and carry on with what the survivor was doing"}
+            if not self.away(s) or s["pos"][2] == 0:
+                options["retreat"] = "keep away from them: go home, or stay behind the locked door there"
+            choice = self.judge("meet", f"{self.about_us(s)}\n{c['name']}, a stranger, {c['dist']} m away, holds {c['wields'] or 'nothing'}, "
+                                f"{c['attitude']}, {c['mood']}, health {self.bars(c['health'])} of 5. {known['stands']}".strip(),
+                                "Another survivor is in sight. They may become a companion, who helps to fight, carry and work and eats as much "
+                                "as the survivor does; they may trade, ask for help, or rob and kill. What to do?", options, "leave")
+            self.say(f"met {c['name']}, who holds {c['wields'] or 'nothing'}: {choice}")
+            if choice == "retreat":
+                if self.away(s):
+                    raise Stop(f"keeping away from {c['name']}")
+                continue
+            if choice == "leave":
+                continue
+            self.speak_to(c["name"])
+            return True
+        return False
+
+    def speak_to(self, name):
+        r = self.ask("act chat")
+        for _ in range(2):  # straight to them if nobody else is near, or "Talk to NAME", or "Talk to" and then a list of names
+            if not r.get("menu") or r.get("category") == "DIALOGUE":
+                break
+            entries = r["menu"]["entries"]
+            n = next((i for i, e in enumerate(entries) if name in e), next((i for i, e in enumerate(entries) if "Talk to" in e), None))
+            if n is None:
+                break
+            r = self.ask(f"pick {n}")
+        if r.get("category") == "DIALOGUE":
+            self.converse(name)
+            return
+        for _ in range(3):
+            if self.ask("state").get("category", "DEFAULTMODE") == "DEFAULTMODE":
+                break
+            self.ask("act QUIT")
+        why = " ".join(m for m in r.get("messages", []) if name.split()[0] in m)
+        self.trips["people"][name]["stands"] = f"Would not talk last time: {why or 'no answer'}"
+        self.say(f"{name} does not talk: {why or 'no answer'}")
+
+    talking = False
+
+    def converse(self, name=None):
+        """The talk that is open, to its end; every answer is the model's choice."""
+        self.talking = True
+        try:
+            talks = self.answers(name)
+        finally:
+            self.talking = False
+        s = self.state()
+        for name, so_far in talks.items():
+            self.after_talk(s, name, so_far)
+        self.welcome(s)
+
+    def welcome(self, s):
+        """Take note of those who follow since the last look, whoever did the talking."""
+        for c in s.get("creatures", []):
+            known = self.trips["people"].get(c["name"])
+            if known and c.get("follows") and not known["follower"]:
+                known["follower"] = True
+                self.say(f"{c['name']} comes along from now on")
+                self.joined(c["name"])
+
+    def after_talk(self, s, name, so_far):
+        known = self.trips["people"].setdefault(name, {"follower": False, "stands": "", "at": s["pos"]})
+        known.update(met=self.hours(s), stands=f"Spoken to before, the end of it: {' / '.join(so_far[-4:])}")
+
+    def answers(self, name):
+        """@return what was said, by name: when one is done the next may step up at once."""
+        talks, so_far, self.again, refused = {}, [], 1, set()
+        for _ in range(30):
+            r = self.ask("state")
+            self.messages += r.get("messages", [])
+            where = r.get("category", "DEFAULTMODE")
+            if where == "DEFAULTMODE":
+                break
+            if where == "YESNO":
+                asked = re.sub(r"\s+", " ", " ".join(re.findall(r"[\w',.!?-]+", self.question(r))))
+                asked = re.sub(r"^.*'lines' | ?Case Sensitive.*$", "", asked)
+                sure = self.judge("talk", f"{self.about_us(r)}\nSo far: {' / '.join(so_far[-8:])}", f"The game asks about the answer just given: {asked}",
+                                  {"yes": "go through with it", "no": "rather not"}, "no")
+                self.ask("act YES" if sure == "yes" else "act NO")
+                if sure == "no" and so_far:
+                    refused.add(so_far[-1].removeprefix("survivor: "))
+                    so_far[-1] += " (thought better of it, not said)"
+                continue
+            if "talk" not in r:  # a trade, or a list to choose from
+                picked, _n = self.handback("talk", f"a window opened while talking to {name}. Read it with `screen`. In a trade `key LETTER RIGHT` marks "
+                                           "an item, `key TAB` changes sides, `act CONFIRM` and `act YES` close the deal", {"go": "it is done by hand, carry on"}, rule="close")
+                if picked == "close":
+                    self.ask("act QUIT")
+                continue
+            t = r["talk"]
+            if (name := t["with"].split(",")[0]) not in talks:
+                talks[name], refused = [], set()
+            so_far = talks[name]
+            so_far.append(f"{name.split()[0]}: {t['said']}")
+            answers = {f"answer_{i}": a for i, a in enumerate(t["answers"])
+                       if a not in refused or len(refused) >= len(t["answers"])}
+            text = (f"{self.about_us(r)}\nTalking with {t['with']}. {t['looks']} What they think of the survivor: {' '.join(t['opinion'].split())}\n"
+                    f"{next((c['mood'] + ', holds ' + (c['wields'] or 'nothing') for c in r.get('creatures', []) if c['name'] == name), '')}. "
+                    f"So far: {' / '.join(so_far[-10:])}")
+            choice = self.judge("talk", text, "What should the survivor answer? A percentage is the chance that it works. A failed threat or lie "
+                                "can turn them into an enemy. Who demands weapons and raised hands is a robber, and attacks if the talk ends "
+                                "without that. A companion who agrees comes along, helps and eats.", answers, list(answers)[-1])
+            if self.ask("state").get("talk") != t:  # played on by hand meanwhile
+                continue
+            so_far.append(f"survivor: {answers[choice]}")
+            self.say("  " + " -> ".join(so_far[-2:]))
+            self.ask(f"pick {choice.split('_')[1]}")
+        else:
+            self.handback("talk", f"the talk with {name} does not end", {"go": "it is ended by hand, carry on"})
+        return talks
+
+    def joined(self, name):
+        """Somebody new follows the survivor."""
 
     # --- skills
 
@@ -1807,6 +1963,8 @@ class Autopilot:
                 s = self.state()
             ahead = self.hostiles(s)
             self.turn_back_from(s, ahead)
+            if self.meet(s):
+                continue
             if goal:
                 target = " ".join(str(g - p // size) for g, p in zip(goal, self.state()["pos"]))
                 if target == "0 0":
@@ -2737,6 +2895,7 @@ class Autopilot:
             if not self.no_lamp:
                 self.say("there is a working lamp again")
         self.day_report(s, clock)
+        self.meet(self.state())
         self.water_low(2)
         if not self.dark(s, -1) and not (self.dusk() and self.clock(s) >= 17) and self.errand(s, clock):
             self.keep_save()
@@ -5841,6 +6000,10 @@ class Autopilot:
                 self.cut(" ".join(args))
             elif name == "make":
                 self.make(" ".join(args))
+            elif name == "meet":  # whoever is in sight, also if spoken to lately
+                for known in self.trips.setdefault("people", {}).values():
+                    known.pop("met", None)
+                self.meet(self.state())
             elif name == "recover":
                 self.recover(" ".join(args))
             elif name == "haul":
