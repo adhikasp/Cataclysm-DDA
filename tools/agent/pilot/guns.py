@@ -10,6 +10,10 @@ class Guns(Part):
 
     AFAR = re.compile("boomer|bloated|gas|acid|spitter|corrosive|shocker|necro|hulk|brute|grabber|grappler|smoker|feral|soldier|turret", re.I)
     QUIET = re.compile(r"bow\b", re.I)
+    LONG = re.compile(r"\b(carbine|rifle|shotgun|submachine gun|SMG)\b(?! (magazine|scope|bipod|stock))", re.I)
+    SHORT = re.compile(r"\b(pistol|revolver|glock|desert eagle)\b", re.I)
+    TOY = re.compile("toy|airsoft|BB gun|nail gun|paint|broken|holster$", re.I)
+    JAM = re.compile(r"Your .*?(?:malfunctions|misfires)", re.I)
     AIMED = {"Current": "FIRE", "Regular": "AIMED_SHOT", "Careful": "CAREFUL_SHOT", "Precise": "PRECISE_SHOT"}
 
     def start(self):
@@ -24,6 +28,33 @@ class Guns(Part):
             arrows = re.findall(rf"(\d+) x [^,>\n]*{'bolt' if m[3] else 'arrow'}", text)
             found.append((bool(m[1]), sum(int(n) for n in arrows), self.plain(m[2].strip())))
         return [(n, name) for _, n, name in sorted(found, reverse=True) if n and not re.search("magazine|speedloader|belt", name)]
+
+    def arm(self):
+        """Before a trip: the best gun from the store that has rounds, one for the shoulder and one for the pocket, loaded,
+        with every magazine and all the rounds that fit."""
+        for kind in (self.LONG, self.SHORT):
+            things = {name for item in self.game.ask("look 1").get("items", []) for name in item["names"]}
+            ready = {name for _n, name in self.at_hand() if kind.search(name)}
+            stored = {self.foes.short(part) for name in things for part in name.split(" > ") if kind.search(part) and not self.TOY.search(name)}
+            for gun in sorted(ready) or sorted(stored):
+                fits = sorted((n for n in self.feeds(gun) if any(n.lower() in name.lower() for name in things)), key=lambda n: "magazine" not in n)
+                if gun not in ready and not (fits and self.game.ask(f"take {gun}").get("ok")):
+                    continue
+                for n in fits:
+                    self.game.ask(f"take {n}")
+                self.fill()
+                loaded = self.reload(gun) or any(self.plain(name) == gun for _n, name in self.at_hand())
+                if fits or not loaded:
+                    self.game.say(f"{'armed with' if loaded else 'could not load'} the {gun}: {', '.join(fits)}")
+                if loaded:
+                    break
+
+    def fill(self):
+        """Every magazine at hand full: changing one is quick in a fight, pressing rounds into one is not."""
+        for name in dict.fromkeys(n for _rounds, gun in self.at_hand() for n in self.feeds(gun) if "magazine" in n):  # by its name: "magazine" alone finds one without rounds first
+            for _ in range(6):
+                if not self.reload(name):
+                    break
 
     def armoury(self):
         """What belongs to the guns that can shoot: an empty one is dead weight until rounds for it are found."""
@@ -78,7 +109,7 @@ class Guns(Part):
             if r.get("category") not in ("DEFAULTMODE", None):
                 self.game.ask("act QUIT")
             return {}, ""
-        text = "\n".join(line for w in self.game.ask("screen").get("windows", []) for line in w["lines"])
+        text = self.at_nearest()[0]
         self.game.ask("act QUIT")
         target = re.search(r"Target: *([^\n|]+)", text)
         found = {}
@@ -94,6 +125,7 @@ class Guns(Part):
         if r.get("category") != "TARGET":
             self.game.ask("act QUIT")
             return False
+        self.at_nearest()
         r = self.game.ask("act " + self.AIMED[mode])
         for _ in range(8):
             where = r.get("category")
@@ -108,6 +140,83 @@ class Guns(Part):
                 r = self.game.ask("act QUIT")
         self.shots += 1
         return True
+
+    # Per cent to hit that is worth a shot; the later rounds of a burst stray, and a last chance is taken with less.
+    SURE, BURST, LAST = 60, 75, 40
+
+    def window(self):
+        """The aiming window in words, and how far off the one aimed at is."""
+        text = "\n".join(line for w in self.game.ask("screen").get("windows", []) for line in w["lines"])
+        at = re.search(r"Range: *(\d+)", text)
+        return text, int(at[1]) if at else None
+
+    def at_nearest(self):
+        """Aims at the nearest of them: the window opens on whomever it likes."""
+        nearest = min((c["dist"] for c in self.foes.hostiles(self.game.ask("state"))), default=None)
+        text, far = self.window()
+        several = re.search(r"Targets: *(\d+)", text)
+        for _ in range(int(several[1]) - 1 if several else 0):
+            if nearest is None or far is None or far <= nearest:
+                break
+            self.game.ask("act NEXT_TARGET")
+            text, far = self.window()
+        return text, far
+
+    def firing_mode(self, burst, text):
+        """A burst for what is strong, single shots else; one that the gun does not have changes nothing."""
+        now = re.search(r"Firing mode: *(\S+)", text)
+        if not now or (now[1] != "semi-auto") == burst:
+            return
+        r = self.game.ask("act SWITCH_MODE")
+        rows = [str(row) for row in r.get("text") or []]
+        want = r"(?<!-)\b(?:auto|burst|\d+ rd)" if burst else r"semi-auto"
+        row = next((m[1] for line in rows for m in [re.search(rf"(\d+)\W+{want}", line)] if m), None)
+        if r.get("category") == "UILIST":
+            self.game.ask(f"pick {row}" if row else "act QUIT")
+
+    def hold(self, burst, pace=1):
+        """Keeps the sights on the nearest while it comes, and fires once as soon as the chance to hit is good: that chance
+        knows the hand's skill, the weapon, its sights and the distance, so a practised one fires from far off and a beginner
+        when it is almost beside him. Wasted rounds only call more of them. Answers whether a shot was fired."""
+        last = max(2, round(2 * pace))  # metres: a quick one is there before the next look down the sights
+        if self.game.ask("act fire").get("category") != "TARGET":
+            self.game.ask("act QUIT")
+            return False
+        text, _far = self.at_nearest()
+        self.firing_mode(burst, text)
+        fired = False
+        for _ in range(30):
+            text, far = self.window()
+            miss = re.search(r"Miss: *(\d+)%", text)
+            if "gnore this" in text:
+                self.game.ask("act IGNORE")
+                continue
+            if far is None or not miss:  # it went out of sight, or something else came up
+                break
+            if 100 - int(miss[1]) >= (self.LAST if far <= last else self.BURST if burst else self.SURE):
+                self.game.ask("act FIRE")
+                self.shots += 1
+                fired = True
+                break
+            self.game.ask("act AIM")
+        for _ in range(3):
+            if self.game.ask("state").get("category") == "DEFAULTMODE":
+                break
+            self.game.ask("act QUIT")
+        return fired
+
+    def unjam(self, name):
+        """With nobody near: pull the trigger until the round that is stuck comes out. Answers whether it did."""
+        for _ in range(30):
+            r = self.game.ask("act fire")
+            if r.get("category") == "TARGET":
+                self.game.ask("act QUIT")
+                self.game.say(f"the {name} shoots again")
+                return True
+            if r.get("category") != "DEFAULTMODE" or not r.get("messages") or self.foes.hostiles(self.game.state(), 25):
+                break
+        self.game.close()
+        return False
 
     @staticmethod
     def plain(name):
@@ -137,13 +246,26 @@ class Guns(Part):
         return self.game.do("act " + self.combat.STEPS[foe["dx"], foe["dy"]])["ok"]
 
     def reload(self, name):
-        """Load it with the first that fits; answers whether that worked."""
+        """Load it, with the fullest magazine at hand, else with the first that fits; answers whether that worked."""
         r = self.game.ask("reload " + name)
         if not r.get("ok"):
             return False
         if r.get("category") == "UILIST" or "Choose ammo" in str(r.get("text", r)):
+            self.fullest(r)
             return self.work.activity("act CONFIRM")
         if r.get("category") == "POPUP_WAIT":  # "You have nothing to reload"
             self.game.dismiss()
             return False
         return r.get("category") == "DEFAULTMODE"
+
+    def fullest(self, r):
+        """Moves the mark to the fullest magazine on the list, or to the biggest pile of loose rounds if there is none."""
+        rows = [str(row) for row in r.get("text") or [] if "Reload " not in str(row)]
+        for mark in (r"magazine \((\d+)/", r"\((\d+)\)"):
+            most = max((int(n) for row in rows for n in re.findall(mark, row)), default=0)
+            if most:
+                break
+        for _ in range(len(rows) if most else 0):
+            if str(most) in re.findall(mark, str(r.get("highlighted"))):
+                break
+            r = self.game.ask("act UP")

@@ -38,10 +38,12 @@ class Hunting(Part):
         """How many throwing rocks are carried."""
         return sum(int(n or 1) for n in re.findall(r"(?:(\d+) x |[:>,\"] ?)rock\b", json.dumps(self.game.ask("inv"))))
 
-    def bring_rocks(self):
-        """The rocks that lie at home come along: where the birds are, there may lie none."""
+    def bring_rocks(self, most=7):
+        """The rocks that lie at home come along: where the birds are, there may lie none. More than @p most stay at home."""
+        if (spare := self.rocks() - most) > 0:
+            self.game.ask(f"drop {spare} rock")
         for i in self.game.ask("look 9 rock").get("items", []):
-            if self.rocks() < 7 and any(re.fullmatch(r"(\d+ x )?rock", n) for n in i["names"]) and \
+            if self.rocks() < most and any(re.fullmatch(r"(\d+ x )?rock", n) for n in i["names"]) and \
                     self.game.ask(f"goto {i['dx']} {i['dy']}")["ok"]:
                 self.game.ask("take rock")
                 break

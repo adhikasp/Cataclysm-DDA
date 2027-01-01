@@ -141,6 +141,8 @@ class Places(Part):
         self.body.bandages()
         self.gear.arm()
         self.body.festers = False
+        self.gear.wear_bag()
+        self.guns.arm()
         self.inventory.pack()
         s = self.game.state()
         if self.body.worst_hp(s) < 3 or not self.sky.out_hours(s, 1):

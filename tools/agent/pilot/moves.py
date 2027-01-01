@@ -40,7 +40,7 @@ def stab(f, t):
 def spray(f, t):
     for i, c in enumerate(t.near if f.gas else []):
         if re.search(f.foes.BREATHES, c["name"], re.I) and len(f.moves) - f.sprayed.get(c["name"], -9) > 5:
-            yield f"spray_{i + 1}", f"tear gas in the face of the {c['name']}: it loses five seconds and may go blind, for two seconds of yours", \
+            yield f"spray_{i + 1}", f"tear gas in the face of the {c['name']}: for two seconds of yours it is stunned and mostly blind, often for a minute", \
                 lambda c=c: f.guns.spray(c)
 
 
@@ -77,9 +77,20 @@ def shoot(f, t):
 
 
 @move
+def hold_fire(f, t):
+    if t.aims and not t.near and not t.held and not t.crawls and seconds_off(f, t) <= 20 and not f.guns.QUIET.search(t.guns[0][1]):
+        burst = t.guns[0][0] >= 4 and (t.odds > .8 or len([c for c in t.foes if c["dist"] <= 5]) > 1)
+        want = f.guns.BURST if burst else f.guns.SURE
+        yield "hold_fire", f"keep the {t.guns[0][1]} on the nearest and fire only when at least {want} of 100 rounds would hit " \
+            f"(now {max(a[1] for a in t.aims.values())} at {t.foes[0]['dist']} m, and better with every step it comes nearer): " \
+            f"{'a burst' if burst else 'one shot'}, so few rounds and few bangs", lambda: f.guns.hold(burst, f.foes.pace(t.foes[0]))
+
+
+@move
 def draw_gun(f, t):
-    if t.guns and not t.in_hand and not t.near and not t.held and not t.crawls and t.foes[0]["dist"] >= 3 and seconds_off(f, t) >= 3:
-        rounds, gun = t.guns[0]
+    ready = [g for g in t.guns if f.guns.plain(g[1]) not in f.guns.plain(t.s["wielding"])] if t.in_hand or t.jammed else t.guns
+    if ready and (not t.in_hand or t.jammed) and not t.near and not t.held and not t.crawls and t.foes[0]["dist"] >= 2 and seconds_off(f, t) >= 2:
+        rounds, gun = ready[0]
         yield "draw_gun", f"take the {gun} in hand, {rounds} rounds in it, to shoot while they come" \
             f"{'' if t.s['wielding'] == 'nothing' else '; what is in hand now is put away or laid down here'}", lambda: f.gear.wield(gun)
 

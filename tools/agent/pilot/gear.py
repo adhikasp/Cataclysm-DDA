@@ -133,10 +133,11 @@ class Gear(Part):
         self.armour()
         if any(BAG.search(text.split(" > ")[0]) for text in self.game.ask("gear").get("worn", [])):
             return
-        lying = {m[0].lower() for item in self.game.do("look 2")["items"] for name in item["names"]
-                 if (m := BAG.search(name.split(" > ")[0]))}
-        for bag in BAG.pattern.split("|"):  # in order, the home-made one last
-            if bag in lying and self.work.activity("wear " + bag):
+        lying = {name for item in self.game.do("look 2")["items"] for name in item["names"]
+                 if BAG.search(head := name.split(" > ")[0]) and "filthy" not in head}
+        order = BAG.pattern.split("|")  # the home-made one last; but the bag that holds the rifle before all
+        for name in sorted(lying, key=lambda n: (not self.guns.LONG.search(n), order.index(BAG.search(n)[0].lower()), n)):
+            if self.work.activity("wear " + self.foes.short(name)):
                 return
 
     def protection(self, name):

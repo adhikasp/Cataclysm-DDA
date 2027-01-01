@@ -50,6 +50,15 @@ class Fight(Part):
         """The game's messages since it began."""
         return self.game.messages[self.first:]
 
+    def jammed(self, gun):
+        """Whether that gun stopped in this fight and has not fired since."""
+        last = next((m for m in reversed(self.news()) if self.guns.JAM.search(m) or re.search(r"^You (?:fire|shoot)", m)), "")
+        return bool(self.guns.JAM.search(last)) and self.stopped_gun(last, gun)
+
+    def stopped_gun(self, message, gun):
+        """The message names the gun without its marks for wear and mods."""
+        return re.sub(r"\+\d+.*", "", self.guns.plain(gun)).lower() in message.lower()
+
     def run(self):
         """@return "alone" if they were left alone, or None."""
         for _ in range(400):
@@ -163,14 +172,18 @@ class Fight(Part):
         t.guns = self.guns.at_hand() if self.armed and foes[0]["dist"] <= 15 else []
         self.armed = bool(t.guns) or foes[0]["dist"] > 15
         t.in_hand = bool(t.guns) and self.guns.plain(t.guns[0][1]) in self.guns.plain(s["wielding"])
-        t.odds = self.foes.odds(s, foes, t.sides <= 1, loaded=t.in_hand) + t.hidden
-        t.aims, t.aimed_at = self.guns.aims() if t.in_hand and not t.crawls else ({}, "")
+        t.jammed = t.in_hand and self.jammed(s["wielding"])
+        t.odds = self.foes.odds(s, foes, t.sides <= 1, loaded=t.in_hand and not t.jammed) + t.hidden
+        t.aims, t.aimed_at = self.guns.aims() if t.in_hand and not t.jammed and not t.crawls else ({}, "")
         # nobody outruns the quick ones, but they can be led away from the rest and fought alone
         t.slow = [c for c in foes if self.foes.pace(c) < 1.25] or foes
         # noise in the open draws ever more of them; whoever stands there until the breath is gone is held and dies.
         # On the move the slow ones fall behind, and the few quick ones are met alone.
         killed = sum(bool(self.DEAD.search(m)) for m in self.news())
-        t.swarm = t.sides > 1 and len(foes) + killed >= 4 and 1.5 <= t.breath <= 3.5
+        # And once two or three have hold of him no hand is free any more: he goes while they are still a few steps off.
+        loud = sum(m.startswith(("shoot", "hold")) for m in self.moves) >= 2 and len(foes) >= 3
+        t.crowd = t.sides > 1 and t.breath >= 1.5 and (loud or len(t.near) >= 2 and t.odds > .8)
+        t.swarm = t.crowd or t.sides > 1 and len(foes) + killed >= 4 and 1.5 <= t.breath <= 3.5
         self.dents = (self.dents + [((foes[0]["name"], killed), self.body.bars(foes[0]["health"]))])[-11:]  # the next of its kind is another one
         t.futile = len(self.dents) == 11 and len({d[0] for d in self.dents}) == 1 and self.dents[-1][1] >= self.dents[0][1] and \
             sum(m.startswith(("hit", "stab")) for m in self.moves[-10:]) >= 7
@@ -180,7 +193,7 @@ class Fight(Part):
     def keep_to(self, t):
         """Only the moves that carry out what was decided for this encounter. Whoever is held gets away by a blow or a shot too."""
         getting_out = self.combat.LEAVING & set(t.options)
-        fighting = "hit|stab|zap|shoot|draw|wait|approach|narrow" + ("" if t.plods else "|carry_on") + ("" if t.near_by else "|take_weapon")
+        fighting = "hit|stab|zap|shoot|hold|draw|wait|approach|narrow" + ("" if t.plods else "|carry_on") + ("" if t.near_by else "|take_weapon")
         for k in list(t.options):
             if t.stance == "leave" and getting_out and not t.held and re.match(fighting, k) or \
                     t.stance == "fight" and k == "carry_on" or t.stance == "pass_by" and k != "carry_on":
@@ -196,7 +209,13 @@ class Fight(Part):
         yield can("break_free", self.moves[-2:] != ["break_free"] * 2 and (t.choked or t.s["wielding"] == "nothing"))
         yield next((k for k in o if k.startswith("spray") and odds > .5), None)
         yield can("shut_door")
-        if any(k.startswith("shoot") for k in o) and (odds > .6 or afar or "take_weapon" not in o) and max(a[1] for a in t.aims.values()) >= 30 and (t.stance != "leave" or t.held):
+        yield t.away if t.crowd and not t.held and self.moves[-3:] != [t.away] * 3 else None
+        gun = (odds > .6 or afar or "take_weapon" not in o) and (t.stance != "leave" or t.held)
+        sure = max((t.aims[m][1] for m in t.aims if f"shoot_{m.lower()}" in o), default=0) if gun else 0
+        if sure >= (30 if afar else self.guns.SURE):
+            yield self.guns.best_shot(t.aims, t.foes, o)
+        yield can("hold_fire", gun and self.moves[-2:] != ["hold_fire"] * 2)
+        if sure >= 30:
             yield self.guns.best_shot(t.aims, t.foes, o)
         yield can("draw_gun", (odds > .8 or afar) and t.stance == "fight")
         yield can("take_weapon", t.near_by)
@@ -321,7 +340,12 @@ class Fight(Part):
             if self.weapon and not re.search(self.gear.BROKEN, held) and self.guns.plain(held) != self.guns.plain(self.weapon):
                 self.gear.recover(self.weapon)
                 self.gear.against = None
+            stuck = next((name for _n, name in self.guns.at_hand() if self.jammed(name)), None) if any(map(self.guns.JAM.search, self.news())) else None
             self.body.treat()
+            if stuck and not self.foes.hostiles(self.game.state(), 25) and self.gear.wield(stuck):
+                self.guns.unjam(stuck)
+                if self.weapon:
+                    self.gear.wield(self.weapon)
             if dead and not self.foes.hostiles(self.game.state(), 15):
                 self.combat.search_the_dead()
         if self.bags:

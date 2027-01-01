@@ -53,7 +53,7 @@ class Combat(Part):
         As one question of three, for among six moves its voice for leaving was split over three of them.
         Gives back (the stance, whether it was decided just now)."""
         ways = [w for w, yes in (
-            ("fight", any(re.match("hit|stab|zap|shoot|draw|wait|approach|narrow", k) for k in options)),
+            ("fight", any(re.match("hit|stab|zap|shoot|hold|draw|wait|approach|narrow", k) for k in options)),
             ("leave", self.LEAVING & set(options)), ("pass_by", "carry_on" in options)) if yes]
         names, hp, now, m = {c["name"] for c in foes[:8]}, self.body.worst_hp(s), self.sky.hours(s), self.facing
         if m and 0 <= now - m["at"] < .25 and names <= m["names"] and m["stance"] in ways and \
@@ -187,9 +187,11 @@ class Combat(Part):
         choice = self.mind.judge("way", f"{self.foes.describe(s, foes)} Together they are {odds:.1f} times as strong as the survivor "
                             f"in the open (1 is an even fight). Faster than the survivor: {', '.join(fast) or 'none of them'}. "
                             f"{'It is dark, few see farther than 3 tiles.' if self.sky.dark(s) else 'It is light, they see far.'} "
+                            f"{'The quick ones cannot be left behind once they have seen him, and shots at them call every one of the dead around. ' if fast else ''}"
                             f"Food at home: {self.kitchen.food_left()} portions.",
                             "Enemies near the way. What should the survivor do to come home alive and not with empty hands?",
-                            options, "turn_back" if odds > self.body.TOO_MANY else "walk_on", grave=odds > 2 * self.body.TOO_MANY)
+                            options, "turn_back" if odds > self.body.TOO_MANY or fast and odds > 1 and "go_around" not in options else
+                            "go_around" if fast and odds > 1 else "walk_on", grave=odds > 2 * self.body.TOO_MANY)
         self.weighed, self.weighed_at = odds, near["dist"]
         if choice in ("walk_on", "go_around"):  # decided: not asked again as an encounter at the next step
             self.facing = {"names": {c["name"] for c in foes}, "odds": odds, "hp": self.body.worst_hp(s), "at": self.sky.hours(s), "stance": "pass_by"}

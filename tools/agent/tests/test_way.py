@@ -26,6 +26,13 @@ class NearTheWay(unittest.TestCase):
         self.meet(2.9, 54)
         self.assertEqual(2, self.meet(5, 54))
 
+    def test_the_quick_are_gone_around(self):
+        ruled = []
+        self.p.mind.judge = lambda _kind, _text, _ask, options, rule, **_k: ruled.append((rule, list(options))) or rule
+        self.p.foes.pace = lambda _c: 1.5
+        self.meet(1.1, 30)
+        self.assertEqual("go_around", ruled[0][0])
+
     def test_few_are_no_question(self):
         self.assertEqual(0, self.meet(.5, 10))
 

@@ -1694,7 +1694,8 @@ wait_result take_items( const std::string &line, const std::vector<std::string> 
         // Then what is in open containers there, and in those within them: the bandages of the kit in a toolbox.
         for( size_t i = 0; i < pile.size(); ++i ) {
             item_location outer = pile[i];
-            if( !outer->any_pockets_sealed() ) {
+            // but not the rounds out of a magazine, which would come home empty
+            if( !outer->any_pockets_sealed() && !outer->is_magazine() && !outer->is_gun() ) {
                 for( item *inside : outer->all_items_container_top() ) {
                     pile.emplace_back( outer, inside );
                 }
@@ -1971,7 +1972,8 @@ wait_result use_named( const std::string &how, const std::string &wanted,
         } else if( how == "use" ) {
             fits = loc->type->has_use() || loc->is_medical_tool();
         } else if( how == "reload" ) {
-            fits = u.can_reload( *loc );
+            // the next magazine, when the first of them is full
+            fits = u.can_reload( *loc ) && !( loc->is_magazine() && loc->remaining_ammo_capacity() == 0 );
         } else if( how == "apart" ) {
             const ret_val<void> can = u.can_disassemble( *loc, u.crafting_inventory() );
             fits = can.success() && !u.is_worn( *loc );

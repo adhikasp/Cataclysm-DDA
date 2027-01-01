@@ -152,6 +152,54 @@ class AFight(unittest.TestCase):
         fight, t = self.turn({"dist": 1, "dx": 1}, effects=[])
         self.assertNotIn("shoot_regular", t.options)
 
+    def with_rifle(self, chance, *foes, rounds=30, said=(), moves=(), **state):
+        self.p.guns.at_hand = lambda: [(rounds, "M4 carbine+1"), (2, "Glock carry pistol")]
+        self.p.guns.aims = lambda: ({"Regular": (100, chance, f"Good: {chance}%")}, "zombie")
+        self.p.gear.carried = lambda _name: True
+        make, made = Fight.__init__, []
+
+        def begin(fight, *args):
+            make(fight, *args)
+            self.p.game.messages.extend(said)
+            fight.moves, fight.weapon = list(moves), "crowbar"
+            made.append(fight)
+        Fight.__init__ = begin
+        try:
+            return self.turn(*foes, **{"wielding": "M4 carbine+1", "outside": True, **state})
+        finally:
+            Fight.__init__ = make
+
+    def test_fire_is_held_until_they_are_near(self):
+        self.odds = .9
+        fight, t = self.with_rifle(35, {"dist": 9, "dx": 9})
+        self.assertEqual("hold_fire", self.rule(fight, t))
+        fight, t = self.with_rifle(80, {"dist": 9, "dx": 9})
+        self.assertEqual("shoot_regular", self.rule(fight, t))
+        fight, t = self.with_rifle(35, {"dist": 1, "dx": 1})
+        self.assertEqual("shoot_regular", self.rule(fight, t))  # beside him there is nothing to wait for
+
+    def test_a_jammed_rifle_is_a_club(self):
+        self.odds, jam = .9, "Your M4 carbine malfunctions!"
+        fight, t = self.with_rifle(80, {"dist": 1, "dx": 1}, said=[jam])
+        self.assertTrue(t.jammed)
+        self.assertFalse([k for k in t.options if k.startswith(("shoot", "hold"))])
+        self.assertIn("take_weapon", t.options)
+        fight, t = self.with_rifle(80, {"dist": 9, "dx": 9}, said=[jam])
+        self.assertEqual("draw_gun", self.rule(fight, t))  # the pistol, not the rifle again
+        self.assertIn("Glock", t.options["draw_gun"])
+        _fight, t = self.with_rifle(80, {"dist": 9, "dx": 9}, said=[jam, "You shoot your M4 carbine.  Blam!"])
+        self.assertFalse(t.jammed)
+
+    def test_after_shots_he_goes_before_the_crowd_is_there(self):
+        self.odds = .9
+        foes = [{"dist": d, "dx": d} for d in (5, 7, 9)]
+        self.p.house.way_out = lambda *_a: [(5, 0, 0)]
+        fight, t = self.with_rifle(80, *foes, moves=["shoot_regular"] * 2)
+        self.assertEqual(t.away, self.rule(fight, t))
+        self.assertTrue(t.away)
+        fight, t = self.with_rifle(80, *foes)
+        self.assertEqual("shoot_regular", self.rule(fight, t))
+
     def doubt(self, foes, moves=10, said=None, sure=0, asked_hp=5, **state):
         fight, t = self.turn(*foes, **state)
         fight.moves, fight.asked_hp, self.p.mind.decider.said, self.p.mind.decider.sure = ["hit_1"] * moves, asked_hp, said, sure

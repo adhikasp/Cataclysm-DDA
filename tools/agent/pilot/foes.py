@@ -12,7 +12,7 @@ class Foes(Part):
     HEARD = re.compile(r"You hear .*(moan|groan|grunt|wheez|gasp|shuffl|growl|shriek)", re.I)
     ARMOURED = r"\bcop\b|hazmat|fireman|firefighter|soldier|swat|guard|skelet|armou?red|hulk|brute|riot|armor|bio-op|pupating"
     SHOOTS = "thorny|spitter|shocker|feral|turret|soldier"
-    BREATHES = r"feral|maniac|murderer|scientist|survivalist|militia|bandit"  # the dead do not mind the gas
+    BREATHES = r"^(?!.*(?:zombi|skelet)).*(?:feral|maniac|murderer|scientist|survivalist|militia|bandit|raptor|wolf|coyote|cougar|bear|moose)"  # the dead do not mind the gas
     ARMORED = r"amalgamation|soldier|armou?red|kevlar|skeletal juggernaut|riot|swat"
     PREY = r"^(\w+ chick$|chick$|chicken|rooster|duck|goose|turkey|pheasant|grouse|quail|pigeon|rabbit|hare|cottontail|squirrel|groundhog|woodchuck)"
 
@@ -24,7 +24,7 @@ class Foes(Part):
         return [c for c in s.get("creatures", []) if c["dist"] <= within and not c.get("dz") and
                 (c["attitude"] == "hostile" or c["attitude"] == "neutral" and not c.get("person") and
                  # one that stands right here in between bites blocks the way just the same
-                 (c["name"] in self.enemies or c["dist"] <= 2 and first_match(DANGER, c["name"], None) is not None))]
+                 (c["name"] in self.enemies or c["dist"] <= 25 and "raptor" in c["name"] or c["dist"] <= 2 and first_match(DANGER, c["name"], None) is not None))]
 
     def danger(self, creatures):
         """Those near count fully, those far hardly."""

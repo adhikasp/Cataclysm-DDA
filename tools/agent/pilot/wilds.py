@@ -246,7 +246,7 @@ class Wilds(Part):
     def forage_at(self, x, y):
         here = [p // 24 for p in self.game.state()["pos"][:2]]
         self.notes.trips["foraged"][f"{x},{y}"] = self.sky.hours(self.game.state())
-        self.hunting.bring_rocks()
+        self.hunting.bring_rocks(3)
         self.notes.trips_file.write_text(json.dumps(self.notes.trips))
         self.notes.keep_save()
         try:
