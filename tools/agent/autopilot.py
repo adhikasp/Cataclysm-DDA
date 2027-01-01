@@ -1214,6 +1214,13 @@ class Autopilot:
                 told["pass_by"] = "; all of them are slower than the survivor and fall behind"
             if any(re.search(self.SHOOTS, c["name"], re.I) for c in foes):
                 told["pass_by"] = "; no way to be left alone: one of them hits from afar whoever it sees"
+        quick = [c for c in foes if self.pace(c) > 1.05 and c["dist"] <= 25 and danger_of(c["name"]) >= .3]
+        if quick and "leave" in ways:  # two raptors bit him in the back all the way home, while the crowd had long fallen behind
+            who = " and ".join(sorted({c["name"] for c in quick}))
+            slow = min((c["dist"] for c in foes if c not in quick), default=99)
+            told["leave"] = told.get("leave", "") + f"; the {who} is faster than the survivor and bites from behind all the way"
+            told["fight"] = f"; the {who} alone would be {self.odds(s, quick):.1f} times as strong as the survivor" + \
+                (f", the others are {slow} m off" if slow < 99 else "")
         stance = self.judge(
             "encounter", self.describe(s, foes) + f"\nBy strength, health and breath together the enemies are {odds:.1f} times "
             "as strong as the survivor." + self.shied_from(foes) + (f" The errand: {self.aim}." if "pass_by" in ways else "") +
@@ -3080,7 +3087,9 @@ class Autopilot:
               (r"(?<!boiled )(?<!fried )(?<!scrambled )(?:(?!boiled |fried |scrambled )[a-z]+ ){0,2}egg\b(?! carton)", "boiled egg", True),
               ("uncooked TV dinner", "cooked TV dinner", True), ("raw (?:macaroni|spaghetti)", "boiled noodles", False),
               ("raw potato", "boiled potato", True), ("dried lentils", "cooked lentils", False),
-              ("bread flour", "flatbread", True), (r"(?<!bread )flour", "flatbread", True)]
+              ("bread flour", "flatbread", True), (r"(?<!bread )flour", "flatbread", True),
+              ("Handful of shelled hickory nuts", "Handful of roasted hickory nuts", True)]
+    NUT, NUTS = 30, r"(?<!shelled )(?<!roasted )hickory nuts?\b"  # grams in a handful; those still in the shell
     FLOUR = 12.5  # grams in a spoon
     HEARTH = "oven", "fireplace", "wood stove", "brazier", "fire ring"
 
@@ -3093,6 +3102,8 @@ class Autopilot:
                     much = float(m[2]) / (250 if m[3] else .25) if m[2] else int(m[1] or 1)  # a portion is 250 mL
                     if m[4] and "flour" in pattern:
                         much = float(m[4]) * 453.6 / self.FLOUR
+                    elif m[4] and "nuts" in pattern:
+                        much = round(float(m[4]) * 453.6 / self.NUT)
                     n += int(much) * ("rotten" not in m[5])
         return n
 
@@ -3286,6 +3297,8 @@ class Autopilot:
             self.sip(tile)
             for n, raw, dish, _own in self.to_cook():
                 n = min(n, 4) if dish == "boiled noodles" else n
+                if "nuts" in dish and 6 <= self.clock(self.state()) < 17:  # 24 minutes a handful: by day only what is needed now
+                    n = min(n, 3) if self.food_left() < 1 else 0
                 if dish == "flatbread":  # 11 spoons and two glasses each
                     n = min(n // 11, 3)
                 need = {"boiled noodles": 1, "flatbread": 2}.get(dish, 0)  # glasses for each
@@ -3293,7 +3306,7 @@ class Autopilot:
                     if self.glasses(False):
                         self.boil(tile, 16)
                     n = min(n, self.glasses(True) // need)
-                most = 1 if dish == "flatbread" else 4
+                most = 1 if dish == "flatbread" else 20 if "nuts" in dish else 4
                 while n > 0:
                     some = min(n, most)
                     self.light(tile, 5)
@@ -3464,6 +3477,25 @@ class Autopilot:
                 self.at_base()
         self.say(f"butchered {done}")
 
+    def crack_nuts(self):
+        """Nuts in the shell feed nobody: twenty at a time are cracked on a large rock."""
+        self.trips["anvil"] = bool(self.at_hand("large rock"))
+        while (n := self.at_hand(self.NUTS)) >= 20 and self.at_hand("large rock"):
+            try:
+                self.make("Handful of shelled hickory nuts")
+            except Stop as e:
+                self.say(str(e))
+                break
+            if self.at_hand(self.NUTS) >= n:
+                break
+
+    def rock_wanted(self):
+        """An anvil for the nuts: one large rock, if none lies at home or is carried."""
+        base = self.base_tile()
+        return bool(base) and not self.trips.get("anvil") and not any("large rock" in str(names) for at, names in self.seen.items()
+                                      if max(abs(a - b) for a, b in zip(map(int, at.split(",")), base)) <= 2) and \
+            "large rock" not in str(self.ask("inv large rock").get("inventory"))
+
     def kitchen(self):
         """Butcher and cook when it pays: fresh meat at once, what keeps only when food or clean water runs short."""
         self.clear_larders()
@@ -3473,6 +3505,7 @@ class Autopilot:
         try:
             if self.at_hand("corpse of a " + self.PREY[1:]) or re.search("corpse of a " + self.PREY[1:], str(self.ask("inv"))):
                 self.butcher()
+            self.crack_nuts()
             wet = self.glasses(True) + self.glasses(False)
             todo = [d for d in self.to_cook() if d[2] not in ("flatbread", "boiled noodles") or wet >= 2]
             if any(own and (n >= 11 or dish != "flatbread") for n, _raw, dish, own in todo) or todo and self.food_left() < 4 or \
@@ -3591,6 +3624,14 @@ class Autopilot:
                           key=lambda a: a[0])
             lying = [(x, y, good) for i in look["items"] if max(abs(i["dx"]), abs(i["dy"])) <= 24 and
                      (x := cx + i["dx"], y := cy + i["dy"]) not in tried and (good := self.food_among(i["names"]))]
+            if where and not lying and (rocks := [(x, y) for i in look["items"] if "large rock" in str(i["names"]) and
+                                                  max(abs(i["dx"]), abs(i["dy"])) <= 24 and
+                                                  (x := cx + i["dx"], y := cy + i["dy"]) not in tried]) and self.rock_wanted():
+                at = min(rocks, key=lambda a: max(abs(a[0] - cx), abs(a[1] - cy)))
+                tried.add(at)
+                self.say("a large rock to crack nuts on")
+                self.gather([(*at, ["large rock"])])
+                continue
             if lying and where:  # dropped there before, or fallen from a tree
                 tried.update(lot[:2] for lot in lying)
                 self.say("food lies there: " + ", ".join(n for lot in lying for n in lot[2])[:200])
@@ -3678,6 +3719,10 @@ class Autopilot:
         text = f"{max(abs(x - home[0]), abs(y - home[1]))} map tiles from home, {len(route)} to walk; "
         text += ("beside the way were met: " + ", ".join(self.hazard_text(h, now) for n, h in bad[:3]) +
             (f" and {len(bad) - 3} more" if len(bad) > 3 else "")) if bad else "nothing dangerous is known on the way"
+        if route:
+            died, town = self.deaths(here, route), self.town(here, route)
+            text += (f"; died {died} times near this way before" if died else "") + \
+                (f"; {town:.0%} of the way leads through streets, where crowds of the dead stand" if town >= .2 else "")
         said = self.trips.setdefault("said", {}).get(f"{x},{y}")
         tries = self.trips.get("tries", {}).get(f"{x},{y}", 0)
         text += "" if around else "; no way around the places marked as dangerous is known"
@@ -3697,11 +3742,13 @@ class Autopilot:
         return self.trips.setdefault("said", {}).get(f"{x},{y}", [""])[0] == "avoid"
 
     def wild_places(self):
-        """Where something to eat may grow, as (facts, what to call), nearest first."""
+        """Where something to eat may grow, as (facts, what to call), the nearest and quietest first: by distance alone it was
+        the gardens of the town again and again, where he died, and not the woods on the other side of the house."""
         self.mark()
         here = [p // 24 for p in self.state()["pos"][:2]]
         now, been = self.hours(self.state()), self.trips.setdefault("foraged", {})
-        r = self.do("overmap 12")
+        r = self.do("overmap 15")
+        self.built = self.built or [(here[0] + dx, here[1] + dy) for name, dx, dy in r["places"] if first_match(PLACES, name, 3)]
         found = [(name, dx, dy) for name, dx, dy in r["places"]
                  if re.search(r"\bpond|spring|swamp|lake shore|river bank|farm|garden", name)]
         rows = r["overmap"]
@@ -3712,10 +3759,17 @@ class Autopilot:
             if all(max(abs(dx - a), abs(dy - b)) >= 3 for n, a, b in found if n == "forest"):
                 found.append(("forest", dx, dy))
         out = []
-        for name, dx, dy in sorted(found, key=lambda a: max(abs(a[1]), abs(a[2]))):
+        open_to = []
+        for name, dx, dy in found:
             x, y = here[0] + dx, here[1] + dy
-            if now - been.get(f"{x},{y}", -999) < 240 or self.avoided(x, y) or len(out) >= 4:
+            if now - been.get(f"{x},{y}", -999) < 240 or self.avoided(x, y):
                 continue
+            if route := self.do(f"route {dx} {dy}").get("route", []):
+                risk = self.met(here, route, now) / 9 + self.deaths(here, route) / 3 + self.town(here, route) / 2
+                open_to.append(((3 + len(route)) * (1 + risk), name, x, y))
+        for _, name, x, y in sorted(open_to):
+            if len(out) >= 4:
+                break
             if facts := self.way_facts(x, y, here):
                 out.append((f"pick wild food at the {name}, {facts}", lambda x=x, y=y: self.forage_at(x, y)))
         return out
@@ -4634,6 +4688,17 @@ class Autopilot:
         """How much of what was met before stands along that way, from map tile @p here."""
         return sum(self.left(h, now) for h in self.trips["hazards"]
                    if min([max(abs(h[0] - here[0] - wx), abs(h[1] - here[1] - wy)) for wx, wy in route] or [9]) <= 1)
+
+    def deaths(self, here, route):
+        """How often he died near that way, however long ago: that kind of place stays what it is."""
+        home = [p // 24 for p in (self.base_tile() or [0, 0])[:2]]  # that lies on every way
+        return sum(h[4] == "died here" and h[:2] != home and min(max(abs(h[0] - here[0] - wx), abs(h[1] - here[1] - wy)) for wx, wy in route) <= 2
+                   for h in self.trips["hazards"])
+
+    def town(self, here, route):
+        """The part of that way that lies in streets, where the dead stand in crowds."""
+        return sum(sum(max(abs(here[0] + wx - bx), abs(here[1] + wy - by)) <= 2 for bx, by in self.built) >= 6
+                   for wx, wy in route) / max(1, len(route))
 
     def options(self):
         """Places worth looting as (score, name, x, y, distance, risk), best first, x and y in map tiles."""
