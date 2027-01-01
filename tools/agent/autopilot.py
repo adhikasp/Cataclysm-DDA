@@ -4468,7 +4468,7 @@ class Autopilot:
             if r.get("category") != "INVENTORY":
                 r = self.ask("act eat")
             first = len(self.messages)
-            if self.choose(re.escape(name), r, take=False) and self.activity("act CONFIRM", other="no") and re.search(
+            if self.choose(re.escape(name) + r"(?! \(rotten| \(dirty)", r, take=False) and self.activity("act CONFIRM", other="no") and re.search(
                     "You (eat|drink|consume|swallow|take|slurp|chew)", " ".join(self.messages[first:])):
                 if re.search(self.ALCOHOL, name, re.I):
                     self.tipsy = self.trips["tipsy"] = now
