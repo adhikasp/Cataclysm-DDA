@@ -685,6 +685,7 @@ void write_status( JsonOut &json )
     json.member( "thirst", text( display::thirst_text_color( u ) ) );
     json.member( "tiredness", text( display::sleepiness_text_color( u ) ) );
     json.member( "warmth", text( display::temp_text_color( u) ) );
+    json.member( "weight_feeling", text( display::weight_text_color( u ) ) );
     json.member( "carry", text( display::carry_weight_text_color( u ) ) );
     json.member( "move_mode", u.current_movement_mode()->name() );
     const item_location weapon = u.get_wielded_item();
@@ -1044,7 +1045,14 @@ std::map<const Creature *, int> visible_hostiles()
 
 std::string category()
 {
-    return context ? *context->category : "";
+    if( !context ) {
+        return "";
+    }
+    // "Light where?" and the like borrow the main map's category: there a step would answer the question.
+    if( *context->category == "DEFAULTMODE" && !context->ctxt->is_registered_action( "smash" ) ) {
+        return "DIRECTION";
+    }
+    return *context->category;
 }
 
 void write_input( JsonOut &json )
@@ -1782,13 +1790,16 @@ wait_result travel( const std::string &line, const std::vector<std::string> &wor
     } );
 }
 
-// The map tiles that travel would pass, from here on.
-void write_route( JsonOut &json, const tripoint_rel_omt &to )
+// The map tiles that travel would pass, from here on; with anyway also through places marked as dangerous.
+void write_route( JsonOut &json, const tripoint_rel_omt &to, const bool anyway )
 {
     const avatar &u = get_avatar();
     const tripoint_abs_omt from = u.pos_abs_omt();
-    std::vector<tripoint_abs_omt> path = overmap_ui::get_overmap_path_to( from + to,
-                                         u.in_vehicle && u.controlling_vehicle );
+    const bool driving = u.in_vehicle && u.controlling_vehicle;
+    std::vector<tripoint_abs_omt> path = overmap_ui::get_overmap_path_to( from + to, driving );
+    if( path.empty() && anyway ) {
+        path = overmap_ui::get_overmap_path_to( from + to, driving, true, true );
+    }
     std::reverse( path.begin(), path.end() );
     json.member( "route" );
     json.start_array();
@@ -2144,7 +2155,7 @@ wait_result start_command( const std::string &line )
         }
         reply( [&]( JsonOut & json ) {
             if( name == "route" ) {
-                write_route( json, to );
+                write_route( json, to, words.back() == "anyway" );
             }
         } );
     } else if( name == "car" && words.size() >= 2 ) {

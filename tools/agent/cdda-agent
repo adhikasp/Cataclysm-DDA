@@ -284,8 +284,9 @@ def answer(words):
     question = STATE / "breaker.json"
     if not question.exists() or not pilot_alive():
         sys.exit("nothing was asked")
-    options = json.loads(question.read_text())["options"]
-    if words[0] not in options and not ("DX,DY" in options and re.fullmatch(r"[+-]?\d+,[+-]?\d+", words[0])):
+    q = json.loads(question.read_text())
+    options = q["options"]
+    if words[0] not in options and not (("DX,DY" in options or q["kind"] == "trip") and re.fullmatch(r"[+-]?\d+,[+-]?\d+", words[0])):
         sys.exit("not one of: " + ", ".join(options))
     times = int(words.pop(1)[1:]) if len(words) > 1 and re.fullmatch(r"x\d+", words[1]) else 1
     new = STATE / "breaker-answer.new"

@@ -113,9 +113,11 @@ lines. You set the goals, it does the steps:
 | `hunt DX DY`, `post` | Draw enemies from that side to a doorway and fight them there, one at a time; make this tile that doorway |
 | `campaign HOURS` | Trips by night and healing by day, for that long |
 | `water`, `fill` | By night with all empty bottles to the nearest known water, and back; fill them where he stands |
+| `forage [DX DY]` | Pick what grows there: bushes, fruit trees, cattails, chicory and sunflowers in gardens |
+| `judge DX DY avoid\|risky\|fine [NOTE]` | Your own word on a place, which then counts for every trip |
 | `door @X,Y`, `lock_up` | Remember a door to the outside; clear and shut all of them (done whenever he goes to the den) |
 | `apart NAME` | Take one apart with the lamp on: a bedsheet gives 11 bandages |
-| `treat`, `bandages`, `recover NAME` | Stop bleeding, clean bites with antiseptic and other wounds with soapy water, bandage; make bandages; fetch a lost weapon |
+| `treat`, `bandages`, `recover NAME` | Stop bleeding, clean bites with antiseptic and other wounds with soapy water, bandage, or press a hand on it without one; make bandages; fetch a lost weapon |
 | `base`, `den` | Make this tile the store, or the place to rest and sleep |
 | `stash`, `needs` | Drop the loot at the store; eat, drink and take painkillers, from there too |
 | `cook` | light the oven beside the store, cook what is raw there, and boil water on the rest of the fire |
@@ -129,9 +131,19 @@ lines. You set the goals, it does the steps:
 | `smash @X,Y` | Break furniture for planks and nails |
 | `make [N] NAME`, `build @X,Y NAME`, `haul @X,Y @X,Y NAMES` | As above, taken up again after each fight |
 
-Code does the walking and the chores. In a fight every move is a choice between
+Who decides depends on how hard it is to judge:
+
+1. **Code** does what has one right answer: walking, doors, lamps, eating, bandages, cooking, sorting, remembering.
+2. **A small decision model** judges from the facts that the code lays out for it: each move in a fight, whether a way is
+   too dangerous, which water to walk to, what to do with the night (loot, fetch food, forage, stay), whether to turn back.
+   A way that turned the survivor back three times is given up.
+   No fixed rule says what is safe; the facts name who died where, how long ago and how strong the enemies there were.
+3. **You** get what is left: the model is unsure, or much is at stake (the circuit breaker, below).
+
+In a fight every move is a choice between
 those that are possible right now (strike, wait, approach, walk away, run, go
-home, take up a weapon, tear gas for those that breathe), made by a small decision model through OpenRouter if
+home, take up a weapon, tear gas for those that breathe, or
+`carry_on`: take no further notice of something far off), made by a small decision model through OpenRouter if
 `OPENROUTER_API_KEY` is set, and by a plain rule if not or if it does not answer.
 Only free models are used, a second one when the first is busy, unless `CDDA_DECIDER_PAID=1`. The model says how
 sure it is; below 35% the rule stands. `decisions.jsonl` in the state directory has every choice, what
@@ -144,7 +156,7 @@ late. `CDDA_QUIET=1` gives the normal game, which is also what a game without th
 
 `campaign` has a circuit breaker. When rule and model disagree and the model is unsure while much is at stake, when a
 fight goes badly or does not end, when there is no way out, no place worth a trip, a day without more food, a bite with
-nothing to clean it, thirst or hunger that will kill and nothing at home against it, a question from the game or a plain
+nothing to clean it, a walk held up for the eighth time, thirst or hunger that will kill and nothing at home against it, a question from the game or a plain
 mistake in the code, it stops and waits. `cdda-agent watch`
 sleeps until then and shows what happened, the choices and the map. Now one can play by hand, with single commands or
 other skills, and then `cdda-agent answer CHOICE [xTIMES] [NOTE]` lets it go on; `answer stop` ends it. The answers are
@@ -152,8 +164,8 @@ kept in `breaker.jsonl`, to make better rules from. `campaign HOURS alone` asks 
 
 A skill turns back when the survivor is badly hurt, in strong pain, unarmed or
 bleeding, or when the enemies ahead are more than 1.2 times as strong. Before a
-fight it takes up the weapon that suits the enemy: a blade is quick and cheap in
-breath but does nothing to armour, there a heavy bar is better. By night it
+fight it takes up the weapon with the strongest blows against that enemy, and out
+of breath a light one: a blade does nothing to armour. By night it
 counts on more of them than it sees, and after one trip it goes out again the
 same night only if he is whole. With no water left and the throat parched he takes
 any known way to it, by day as well. An enemy that comes no closer for 20 turns is left alone. He gets up for hunger and thirst about every
@@ -166,6 +178,9 @@ the overmap; back home before health or breath is low. Sleep by day and travel a
 little that hinders: breath and encumbrance decide most fights. Keep fires 6 tiles from
 anything made of wood. Try a new dish with one portion. Copy the save folder before
 every trip that could go wrong.
+
+Fire: a light is only struck from beside the hearth, and flames seen in the base
+outside it are put out with the extinguisher (or handed over, see above).
 
 ## What it shows, and what not
 
@@ -184,6 +199,10 @@ same things in full for the current screen.
 One command per line, one JSON object per line back. `ok` is false with an
 `error` if the command could not be done; `stopped` says why it ended early.
 One client at a time.
+
+`category` names what has the input. `DEFAULTMODE` is the main map; `DIRECTION`
+is an open question such as "Light where?". Commands that walk or work are
+refused there, because their first step would answer it.
 
 ## How it works
 
