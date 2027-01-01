@@ -292,8 +292,9 @@ def answer(words):
     new = STATE / "breaker-answer.new"
     new.write_text(json.dumps([words[0], times, " ".join(words[1:])]))
     new.rename(STATE / "breaker-answer.json")  # whole at once, as it is being waited for
-    while question.exists() and pilot_alive():
+    while (STATE / "breaker-answer.json").exists() and pilot_alive():  # the next question may come at once
         time.sleep(.1)
+    time.sleep(.3)  # the answered question is taken away right after
     watch()
 
 

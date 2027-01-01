@@ -952,6 +952,15 @@ class Autopilot:
                           "costs breath", lambda: self.leave(s, fast, True))
             if self.aim and foes[0]["dist"] > 6 and not held and not crawls:
                 offer("carry_on", f"take no further notice of them and go on {self.aim}", lambda: True)
+            stance, fresh = self.encounter(s, foes, options, odds) if options else (None, False)
+            if fresh:  # the answer may have taken a while, and moves by hand
+                continue
+            every = dict(options)
+            getting_out = self.LEAVING & set(options)
+            for k in list(options):
+                if stance == "leave" and getting_out and re.match("hit|wait|approach|narrow|take_weapon|carry_on", k) or \
+                        stance == "fight" and k == "carry_on" or stance == "pass_by" and k != "carry_on":
+                    del options[k]
             if not options and self.breaker:
                 self.handback("fight", "no move left that has not just failed", {"go": "look again, all moves are open"},
                               self.describe(s, foes))
@@ -967,10 +976,11 @@ class Autopilot:
                     (choked or s["wielding"] == "nothing") else
                     gassed if gassed and odds > .5 else
                     "shut_door" if "shut_door" in options else
+                    away if away and stance == "leave" else
                     "take_weapon" if "take_weapon" in options else
                     "indoors" if "indoors" in options and odds > 1 else
                     "narrow_place" if "narrow_place" in options and len(foes) > 1 and odds > .5 else
-                    away if away and (futile or odds > 1 or swarm and moves[-3:] != [away] * 3 or (breath < 2 and not near)) else
+                    away if away and (futile or odds > 1 and stance != "fight" or swarm and moves[-3:] != [away] * 3 or (breath < 2 and not near)) else
                     "carry_on" if "carry_on" in options and foes[0]["dist"] > 8 and (odds <= 1 or self.shied_from(foes)) else
                     weakest or next(k for k in ("wait", "approach", away, *options) if k in options))
             text = (self.describe(s, foes) + (" A leg is broken: you lie on the ground and can only strike." if crawls else
@@ -985,21 +995,22 @@ class Autopilot:
                     (" Your last ten moves have not lowered its health at all: go on like this and you lose." if futile else "") +
                     (f" An arm or leg is down to {self.worst_limb(s)} of 5; broken, it cannot hold or stand."
                      if self.worst_limb(s) <= 2 else "") +
+                    (f"\nDecided for this encounter: {self.STANCES[stance]}." if stance else "") +
                     "\nLast moves: " + (", ".join(moves[-5:]) or "none") + "." +
                     "\nJust happened: " + (" ".join(self.messages[max(first, len(self.messages) - 4):]) or "nothing"))
             choice = self.decider.pick("move", text, "Which move is best for the survivor now? Kill what can be "
                                        "beaten without much harm, and get away before it turns bad.", options, rule)
             if asked_hp is None:
                 asked_hp = self.worst_hp(s)
-            if orders and orders[0] in options:
+            if orders and orders[0] in every:
                 choice = orders.pop(0)
             elif why := self.doubt(s, options, rule, odds, breath, moves, asked, asked_hp, futile, away, near):
-                picked, times = self.handback("fight", why, {**options, "go": "look again: played by hand meanwhile"}, text, rule)
+                picked, times = self.handback("fight", why, {**every, "go": "look again: played by hand meanwhile"}, text, rule)
                 asked, asked_hp = len(moves), self.worst_hp(self.state())
                 if picked == "go":
                     useless.clear()
                     continue
-                if picked in options:  # else there was nobody to ask
+                if picked in every:  # else there was nobody to ask
                     choice, orders = picked, [picked] * (times - 1)
             if choice.startswith("spray"):
                 sprayed[near[int(choice[6:]) - 1]["name"]] = len(moves)
@@ -1043,6 +1054,43 @@ class Autopilot:
                 self.search_the_dead()
         if bags:
             self.fetch(bags, bags_at)
+
+    STANCES = {"fight": "stand and fight them here, until they are dead or it turns bad",
+               "leave": "no fight: get away from them, or put a door or distance between",
+               "pass_by": "take no notice of them and go on with the errand, keeping an eye on them"}
+    LEAVING = {"walk_away", "run_away", "go_home", "indoors", "shut_door"}
+    met = None  # the encounter that was last decided: who, how strong, and what to do about it
+
+    def encounter(self, s, foes, options, odds):
+        """What to do about those that came into view is for the decider, and when it is unsure for whoever watches, never for
+        a rule; the moves after that only carry it out. Asked again when others turn up, or when it gets worse.
+        As one question of three, for among six moves its voice for leaving was split over three of them.
+        Gives back (the stance, whether it was decided just now)."""
+        ways = [w for w, yes in (
+            ("fight", any(re.match("hit|wait|approach|narrow", k) for k in options)),
+            ("leave", self.LEAVING & set(options)), ("pass_by", "carry_on" in options)) if yes]
+        names, hp, now, m = {c["name"] for c in foes[:8]}, self.worst_hp(s), self.hours(s), self.met
+        if m and 0 <= now - m["at"] < .25 and names <= m["names"] and m["stance"] in ways and \
+                odds <= max(.5, 1.3 * m["odds"]) and hp > m["hp"] - 1:
+            m["at"] = now
+            return m["stance"], False
+        if len(ways) < 2:
+            return (ways or [None])[0], False
+        rule = "leave" if odds > 1 and "leave" in ways else "pass_by" if "pass_by" in ways and foes[0]["dist"] > 8 else \
+            "fight" if "fight" in ways else ways[0]
+        stance = self.judge(
+            "encounter", self.describe(s, foes) + f"\nBy strength, health and breath together the enemies are {odds:.1f} times "
+            "as strong as the survivor." + self.shied_from(foes) + (f" The errand: {self.aim}." if "pass_by" in ways else "") +
+            (f" An arm or leg is down to {self.worst_limb(s)} of 5; broken, it cannot hold or stand." if self.worst_limb(s) <= 2 else "") +
+            "\nJust happened: " + (" ".join(self.messages[-3:]) or "nothing"),
+            "An encounter: what should the survivor do about these enemies? Fight what can be beaten without much harm, leave "
+            "before what is too strong, and do not spend breath on what is no threat to the errand.",
+            {w: self.STANCES[w] for w in ways}, rule)
+        s = self.state()
+        self.met = {"names": names | {c["name"] for c in self.hostiles(s)}, "odds": odds, "hp": self.worst_hp(s), "at": self.hours(s), "stance": stance}
+        self.say(f"encounter: {', '.join(sorted(names))}, {foes[0]['dist']} m, odds {odds:.1f}: {stance} "
+                 f"(model {self.decider.said} {self.decider.sure:.0%})")
+        return stance, True
 
     def worst_limb(self, s):
         return min((self.bars(v) for k, v in s["hp"].items() if k not in ("torso", "head")), default=5)
@@ -2305,7 +2353,8 @@ class Autopilot:
                 if re.search(self.WOODEN, f["name"]) and max(abs(home[0] - x), abs(home[1] - y)) <= 14:
                     wooden[f"{x},{y}"] = f["name"]
 
-    WOODEN = r"wooden chair|^(coffee )?table|desk|dresser|bookcase|wardrobe|stool|bed frame"
+    WOODEN = r"wooden chair|^(coffee |pool )?table|desk|dresser|bookcase|wardrobe|stool|^bed( frame)?$|sofa|entertainment|" \
+             r"^bench|crate|cupboard|^counter|glass front cabinet|speaker cabinet"  # what they hold stays on the floor
 
     GOGGLES = "night vision goggles"
 
@@ -2795,10 +2844,26 @@ class Autopilot:
             r = self.ask("pick Pour into a container")
         return self.ask("act CONFIRM") if r.get("category") == "INVENTORY" else r  # it lists only what can hold it
 
+    def bring_water(self):
+        """Water put down elsewhere in the house, as behind the door of the den, is carried to the hearth."""
+        bx, by, bz = self.base_tile()
+        for at, names in list(self.seen.items()):
+            x, y, z = (int(n) for n in at.split(","))
+            full = {m[1] for n in names if (m := re.match(r"(?:\d+ x )?([a-z][a-z \d.]*?)\W* > (?:[\d.]+ ?m?L )?(?:clean )?water$", n))}
+            if z == bz and full and 1 < max(abs(x - bx), abs(y - by)) <= 14:
+                self.undisturbed(f"goto @{x},{y} 1")
+                self.undisturbed(f"take @{x},{y} " + ", ".join(sorted(full)))
+                self.note_items(self.do("look 2"))
+                self.at_base()
+                self.ask("drop " + ", ".join(sorted(full)))
+                self.activity("state")
+                self.say("brought water to the hearth: " + ", ".join(sorted(full)))
+
     def cook(self):
         """Light the hearth beside the store, cook what is raw there, and boil water with what is left of the fire."""
         self.home()
-        with self.lamp_at_home():
+        with self.lamp_at_home(), self.coat_off():
+            self.bring_water()
             self.at_base()
             x, y, _z = self.state()["pos"]
             look = [f for word in self.HEARTH for f in self.ask(f"look 1 {word}").get("features", [])]
@@ -2806,6 +2871,7 @@ class Autopilot:
                 raise Stop("nothing beside the store that holds a fire")
             tile = f"@{x + look[0]['dx']},{y + look[0]['dy']}"
             made = []
+            self.sip(tile)
             for n, raw, dish, _own in self.to_cook():
                 n = min(n, 4) if dish == "boiled noodles" else n
                 if dish == "flatbread":  # 11 spoons and two glasses each
@@ -2829,6 +2895,33 @@ class Autopilot:
                 self.boil(tile, 16)
             self.arm()
         self.say("cooked: " + (", ".join(made) or "nothing"))
+
+    @contextmanager
+    def coat_off(self):
+        """Firefighter's clothes beside a fire halve the speed from heat; they come back on even if the cooking fails."""
+        off = []
+        try:
+            for name in ("turnout coat", "flame-resistant hood", "flame-resistant gloves"):
+                if self.ask(f"takeoff {name}").get("ok"):
+                    off.append(name)
+                self.close()
+            yield
+        finally:
+            for name in off:
+                self.at_base()
+                if not self.activity(f"wear {name}"):
+                    self.say(f"NOT PUT BACK ON: {name}")
+
+    def sip(self, tile):
+        """Thirst comes before the dough, which takes all the clean water there is."""
+        for _ in range(4):
+            if not re.search("thirst|dehydr|parched", self.state()["thirst"], re.I):
+                return
+            if not self.glasses(True) and self.glasses(False):
+                self.boil(tile, 16)
+            if not self.ask("eat clean water").get("ok"):
+                self.close()
+                return
 
     RAW_WATER = r"(?<!clean )(?<!soapy )(?<!salt )water\b(?! purif)"
 
@@ -3328,7 +3421,8 @@ class Autopilot:
             names = {f"water_{i + 1}": at for i, at in enumerate(facts)}
             state = self.state()
             wait = (f"go home, and wait with it: {self.water_left():.1f} L are left there and about 2 L are drunk a day" if tried else
-                    f"wait with it, {self.water_left():.1f} L are left and about 2 L are drunk a day")
+                    f"wait with it, {self.water_left():.1f} L of clean water are left, {self.glasses(False) / 4:.1f} L of raw water "
+                    "wait to be boiled, and about 2 L are drunk a day")
             first = self.judge("water", self.house(state), "Where should the survivor fetch water now?" +
                                (" The last place gave none, and the survivor is still out there." if tried else ""),
                                {k: "fetch water there: " + facts[at] for k, at in names.items()} | {"wait": wait},
