@@ -3,8 +3,8 @@ import json
 import re
 
 from .part import Part, Stop
-from .tables import plain_name, vitamin_table
 from .skills import skill
+from .tables import plain_name, vitamin_table
 
 
 class Kitchen(Part):
@@ -57,7 +57,7 @@ class Kitchen(Part):
         look, n = self.game.ask(f"look {radius}"), 0
         for i in look["items"]:
             for text in i["names"] + i.get("inside", []):
-                for m in re.finditer(rf"(?:(\d+) (?:x )?|([\d.]+)(m?)L |([\d.]+)lbs )?(?<!cooked )(?:\b{pattern})([^,>]*)", text):
+                for m in re.finditer(rf"(?:(\d+) (?:x )?|([\d.]+)(m?)L |([\d.]+)lbs )?(?<!cooked )(?<!in progress )(?:\b{pattern})([^,>]*)", text):
                     much = float(m[2]) / (250 if m[3] else .25) if m[2] else int(m[1] or 1)  # a portion is 250 mL
                     if m[4] and "flour" in pattern:
                         much = float(m[4]) * 453.6 / self.FLOUR
@@ -93,6 +93,10 @@ class Kitchen(Part):
         return False
 
     @skill("cook")
+    def cook_now(self):
+        """Asked for by hand it is the time for it, whatever was put off."""
+        self.cook(told=True)
+
     def cook(self, told=False):
         """Light the hearth beside the store, cook what is raw there, and boil water with what is left of the fire."""
         self.house.home()

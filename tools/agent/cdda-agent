@@ -5,7 +5,7 @@
   cdda-agent stop                                            end the process, unsaved
   cdda-agent [--json] COMMAND [ARGS]                         one command
   cdda-agent [--json] -                                      commands from stdin, one per line
-  cdda-agent auto SKILL [ARGS]                               many turns at once, see autopilot.py
+  cdda-agent auto SKILL [ARGS]                               many turns at once, see pilot/README.md
   cdda-agent watch [SECONDS]                                 until `auto campaign` hands something back, or ends
   cdda-agent answer CHOICE [xTIMES] [NOTE]                   answer that, and watch on
 

@@ -1001,7 +1001,9 @@ void write_surroundings( JsonOut &json, int radius, const std::string &filter )
             // on the map it looks like a wall; asked for, all of it, to find a place where it can be climbed
             fence = !filter.empty() && here.has_flag( ter_furn_flag::TFLAG_CLIMBABLE, p );
             if( glyph != '+' && glyph != '\'' && glyph != '<' && glyph != '>' && glyph != '"' &&
-                !fence && !can_forage( p ) ) {
+                !fence && !can_forage( p ) &&
+                // asked for by name, also what is plain on the map: young trees for firewood
+                ( filter.empty() || !lcmatch( t.name(), filter ) ) ) {
                 continue;
             }
             name = t.name();

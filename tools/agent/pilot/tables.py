@@ -29,8 +29,8 @@ HABITS = [("pupating", "armoured and its flesh closes faster than a light weapon
           ("shocker", "shoots lightning"), ("runner", "fast, cannot be outrun"),
           ("dog", "fast, cannot be outrun"), ("grabber", "grabs and holds"),
           ("wasp", "flies much faster than anyone runs and its sting takes the breath, get behind a door"),
-          ("amalgamation", "much faster than anyone runs, bites and jumps back, again and again; running only "
-           "costs breath, and six of ten blows do not even scratch it: keep out of its sight, behind a shut door, where "
+          ("amalgamation", "faster than anyone walks, bites and jumps back, again and again; whoever runs with "
+           "full breath before it is near has outrun one, tired nobody does; six of ten blows do not even scratch it: keep out of its sight, behind a shut door, where "
            "it lurks for a long time; once it has found you, stand in a doorway and strike whenever it is next to you, rest "
            "when it jumps back: one was beaten so at 1.8 times our strength, for a few small bites; in the open it killed us"),
           ("biter", "bites through armour and shrugs off blunt blows, a door between you is the only good answer"),

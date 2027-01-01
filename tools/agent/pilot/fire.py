@@ -21,8 +21,8 @@ class Fire(Part):
         look = self.game.ask("look 1")
         at = [int(n) - c for n, c in zip(tile[1:].split(","), look["center"])]
         text = "; ".join(n for i in look["items"] if [i["dx"], i["dy"]] == at for n in i["names"] if "burnt" not in n)
-        return sum(int(m[1] or 1) * {"plank": 3, "wooden panel": 9}.get(m[2], 1)
-                   for m in re.finditer(r"(?:(\d+) x )?(splintered wood|small wood block|plank|wooden panel|stick)", text))
+        return sum(int(m[1] or 1) * {"plank": 3, "long stick": 3, "wooden panel": 9}.get(m[2], 1)
+                   for m in re.finditer(r"(?:(\d+) x )?(splintered wood|small wood block|plank|wooden panel|long stick|stick)", text))
 
     def feed(self, tile, wood):
         """Carry wood to the hearth until that much lies there, a plank counts for three."""
@@ -61,7 +61,7 @@ class Fire(Part):
                 x, y, z = (int(n) for n in at.split(","))
                 away = max(abs(x - cx), abs(y - cy))
                 if z == cz and away <= 25 and f"@{x},{y}" != tile and (x, y) not in failed:
-                    todo += [(away, x, y, kind) for kind in self.BILLETS + ("plank", "wooden panel")
+                    todo += [(away, x, y, kind) for kind in self.BILLETS + ("long stick", "plank", "wooden panel")
                              if any(re.match(rf"(\W*\s)?(\d+ x )?{kind}", n) for n in names)]
             todo.sort()
             if not todo:
@@ -98,7 +98,10 @@ class Fire(Part):
         return "nearby fire" not in str(r.get("cannot_make", {}).get("cooked meat", ""))
 
     def firewood(self):
-        """Break up the nearest wooden furniture known in the house; false if there is none or it holds."""
+        """Cut a young tree beside an outdoor fire, or break up the nearest wooden furniture known in the house;
+        false if there is none or it holds."""
+        if self.cut_tree():
+            return True
         self.gear.lamp_check()
         for _ in range(9):
             look = self.game.do("look 15")
@@ -127,6 +130,28 @@ class Fire(Part):
             self.combat.holds.add((x + dx, y + dy))
         self.notes.at_base()
         return gone or any((a, b) not in self.combat.holds for a, b in (map(int, k.split(",")) for k in self.notes.trips["wooden"]))
+
+    def cut_tree(self, far=14):
+        """Break the nearest young tree around the hearth under the open sky: sticks and splinters for the fire."""
+        s = self.game.state()
+        if not s.get("outside") or s.get("light") != "bright" or self.foes.hostiles(s, 20):
+            return False
+        look = self.game.do(f"look {far} young tree")
+        x, y, _z = look["center"]
+        for f in sorted(look["features"], key=lambda f: max(abs(f["dx"]), abs(f["dy"]))):
+            at = x + f["dx"], y + f["dy"]
+            if at in self.combat.holds or f["name"] != "young tree":
+                continue
+            self.work.undisturbed(f"goto @{at[0]},{at[1]} 1")
+            self.crafts.smash_on(f"@{at[0]},{at[1]}", "young tree")
+            self.notes.note_items(self.game.do("look 8"))
+            look = self.game.do("look 12 young tree")
+            if any((look["center"][0] + g["dx"], look["center"][1] + g["dy"]) == at for g in look["features"]):
+                self.combat.holds.add(at)
+                continue
+            self.notes.at_base()
+            return True
+        return False
 
     def light(self, tile, wood=4):
         """A fire on the hearth with that much wood."""

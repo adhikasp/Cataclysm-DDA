@@ -14,9 +14,9 @@ if TYPE_CHECKING:
     from .foes import Foes
     from .game import Game
     from .gear import Gear
+    from .guard import Guard
     from .guns import Guns
     from .house import House
-    from .guard import Guard
     from .hunting import Hunting
     from .inventory import Inventory
     from .kitchen import Kitchen

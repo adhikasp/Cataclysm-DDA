@@ -91,7 +91,7 @@ class Water(Part):
         while (raw := self.glasses(False)) >= 4:
             self.boiling = True
             try:
-                self.crafts.make("1 clean water")
+                self.crafts.make("1 clean water", fresh=True)
             except Stop as e:
                 if "missing" in str(e) and self.glasses(True) == before:
                     raise Stop("nothing beside the store that holds a fire, and nothing that purifies water") from e

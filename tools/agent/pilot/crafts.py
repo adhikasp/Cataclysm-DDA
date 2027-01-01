@@ -92,11 +92,12 @@ class Crafts(Part):
             self.notes.note_items(self.game.do("look 2"))  # somebody took it
         return None
 
-    def smash_on(self, tile):
+    def smash_on(self, tile, name=""):
+        """What is no furniture, as a young tree, is only listed when it is asked for by name."""
         x, y = (int(n) for n in tile.lstrip("@").split(","))
 
         def standing():
-            look = self.game.do("look 12")
+            look = self.game.do(f"look 12 {name}".strip())
             here = {(look["center"][0] + f["dx"], look["center"][1] + f["dy"]): f["name"] for f in look["features"]}
             return look["center"], here.get((x, y))
 
@@ -121,13 +122,19 @@ class Crafts(Part):
         self.game.say(f"{'still standing:' if standing()[1] == what else 'smashed'} {what}, there: {', '.join(left)}")
 
     @skill("make WHAT...")
-    def make(self, what):
-        """Craft "[N] NAME" where you stand, or go on with one lying half done."""
+    def make(self, what, fresh=False):
+        """Craft "[N] NAME" where you stand, or go on with one lying half done: with fresh those are left alone,
+        as water half boiled, which only a fire finishes."""
         half = f"in progress {re.sub(r'^[0-9]+ +', '', what)}"
         x, y, _z = self.game.state()["pos"]
 
+        def halves():
+            return str(self.game.ask(f"look 20 {half}")["items"]).count(half) + str(self.game.ask("inv")).count(half)
+
+        old = halves() if fresh else 0
+
         def begun():
-            return any(self.game.ask(f"look 20 {half}")["items"]) or half in str(self.game.ask("inv"))
+            return halves() > old
 
         def go_on():
             self.game.do(f"goto @{x},{y}")  # a fight may have led away from it, and from the fire

@@ -64,6 +64,18 @@ class AFight(unittest.TestCase):
         Fight(self.p.combat, 20).run()
         self.assertEqual(0, self.blows)
 
+    def test_with_full_breath_a_run_is_offered_from_something_quick_still_far(self):
+        self.p.house.way_out = lambda _s, _foes, run=False: [(5, 0, 0)] if run else []
+        self.p.foes.pace = lambda c: 1.5
+        for breath, offered in (("|||||", True), ("||", False)):
+            fight = Fight(self.p.combat, 20)
+            self.g.s["creatures"] = [{**ZOMBIE, "name": "amalgamation", "dist": 6, "dx": 6}]
+            self.g.s["stamina"] = breath
+            t = fight.look()
+            fight.weigh(t)
+            t.can_leave = False
+            self.assertEqual(offered, any(k == "run_away" for possible in MOVES for k, *_ in possible(fight, t)))
+
     def test_the_weakest_first(self):
         fight, t = self.turn({"dist": 1, "dx": 1}, {"dist": 1, "dx": -1, "health": "|"})
         self.assertEqual("hit_2", self.rule(fight, t))

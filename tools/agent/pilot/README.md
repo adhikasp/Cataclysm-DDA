@@ -41,7 +41,8 @@ so nothing is forgotten however the work ended.
   trip what is missing is fetched (`pack`).
 - *What does he take?* What is wanted or valuable, by worth for its weight. All fits: taken, no question. It does not:
   the poorer thing makes room for the better one; when something valuable is at stake and it is not clear which is
-  better, the model is asked.
+  better, the model is asked. One thing too many is no reason to go home: only a nearly full load is, or something
+  precious that had to stay. Then the bag comes back for the rest.
 - *What goes when it is too much?* The loot worth least for its weight, never the kit (`unburden`). Is only kit left and
   it is still too heavy, somebody is asked. A heavy piece of the kit has to give its reason once a week.
 

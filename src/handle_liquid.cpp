@@ -177,7 +177,9 @@ bool liquid_wrapper::can_consume() const
 {
     Character &player_character = get_player_character();
     bool pc_can_consume = player_character.can_consume_as_is( *get_item() );
-    return pc_can_consume && !as_monster;
+    // a fresh item, as a craft just finished, has no place yet, and the consume activity needs one:
+    // it would fail and the whole batch would be lost
+    return pc_can_consume && !as_monster && !source_item_was_new();
 }
 
 bool liquid_wrapper::source_item_was_new() const

@@ -101,8 +101,10 @@ Good to know when playing:
 
 ## Many turns at once: `cdda-agent auto SKILL`
 
-`tools/agent/autopilot.py` plays longer stretches by itself and reports in a few
-lines. You set the goals, it does the steps:
+The autopilot in `tools/agent/pilot/` plays longer stretches by itself and reports in a
+few lines. You set the goals, it does the steps, and hands over what it should not
+decide. Its README says how it decides and where to add something. `cdda-agent auto`
+with a skill it does not know lists them all; these are the most used:
 
 | Skill | What it does |
 |---|---|
@@ -122,6 +124,7 @@ lines. You set the goals, it does the steps:
 | `treat`, `bandages`, `recover NAME` | Stop bleeding, clean bites with antiseptic and other wounds with soapy water, bandage, or press a hand on it without one; make bandages; fetch a lost weapon |
 | `base`, `den` | Make this tile the store, or the place to rest and sleep |
 | `stash`, `needs` | Drop the loot at the store; eat, drink and take painkillers, from there too |
+| `pack`, `unburden` | Fetch what belongs on every trip; when overloaded, put down what is worth least for its weight |
 | `cook` | light the oven beside the store, cook what is raw there, and boil water on the rest of the fire |
 | `butcher` | cut up the small game that lies at the store |
 | `kitchen` | both, but only when it pays; every trip starts with it |

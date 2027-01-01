@@ -385,7 +385,10 @@ class Body(Part):
         if near and not 0 <= now - self.notes.trips.get("bandaged", -99) < 12 and not self.foes.hostiles(s, 15):
             self.notes.trips["bandaged"] = now  # made in peace: with a wound that bleeds it is too late to look for cloth
             self.bandages(6)
-        for _ in range(12):
+        lean = near and not 0 <= now - self.notes.trips.get("dined", -99) < 4 and self.lean(s)
+        if lean:
+            self.notes.trips["dined"] = now
+        for _ in range(20 if lean else 12):
             s = self.game.state()
             if self.foes.hostiles(s, 15) and self.combat.fight() != "alone":
                 continue
@@ -394,6 +397,8 @@ class Body(Part):
                 wants.append((s["thirst"], DRINK))
             if re.search("hungry|famish|starv" + ("|peckish" if self.thin(s) else ""), s["hunger"], re.I):
                 wants.append((s["hunger"], FOOD))
+            elif lean and self.lean(s):
+                wants.append((s["hunger"] or "ate little these days", FOOD))
             if re.search(self.BAD_PAIN, s["pain"], re.I) and self.sky.dose_due(s):
                 wants.append((s["pain"], self.PILLS))
             wants = [w for w in wants if w[0] not in failed]
@@ -473,6 +478,14 @@ class Body(Part):
         """Whether he should eat before he is hungry: too light, and there is enough for it."""
         return bool(re.search("underweight|emaciat|skelet|thin", s.get("weight_feeling", ""), re.I)) and \
             not self.walking.away(s) and self.kitchen.food_left() >= 1
+
+    def lean(self, s):
+        """Whether he eats though the stomach does not ask for it: berries fill it and feed little, and who waited for
+        hunger had 200 kcal a day next to a full larder."""
+        days = self.notes.trips.get("kcal", {})
+        last = [days[k] for k in sorted(days, key=int)[-2:]]
+        return bool(last) and sum(last) / len(last) < 1800 and re.fullmatch("|peckish", s["hunger"], re.I) is not None and \
+            not self.walking.away(s) and self.kitchen.food_left() >= 3
 
     def soothe(self):
         """A pill from the pocket when out: pain slows, and the slow are caught."""
