@@ -44,7 +44,14 @@ def alive():
 def ask(lines, timeout=300):
     with socket.socket(socket.AF_UNIX) as s:
         s.settimeout(timeout)
-        s.connect(str(sock_path()))
+        for left in range(100, -1, -1):  # right after the start others may still stand in the queue
+            try:
+                s.connect(str(sock_path()))
+                break
+            except BlockingIOError:
+                if not left:
+                    raise
+                time.sleep(.1)
         f = s.makefile("rw", encoding="utf-8", errors="replace")
         for line in lines:
             f.write(line + "\n")
