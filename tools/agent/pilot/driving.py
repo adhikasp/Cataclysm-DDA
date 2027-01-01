@@ -64,6 +64,8 @@ class Driving(Part):
             r = self.game.ask("act control_vehicle")
             if r.get("category") == "YESNO":  # a two-handed weapon is put away first
                 r = self.game.ask("key Y")
+                if lost := [m for m in r.get("messages", []) if "falls to" in m]:  # no room for it in the car
+                    raise Stop("not driven off: " + " ".join(lost)[-200:] + " Make room on a seat for it first.")
             entries = " ".join(r.get("menu", {}).get("entries", []))
             for what in ("Turn on the engine", "Drop item", "Control vehicle"):
                 if what in entries:
