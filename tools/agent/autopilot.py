@@ -1152,6 +1152,8 @@ class Autopilot:
         holds = self.held_pass and odds <= 2 and hp >= 3.5
         if holds:
             self.cornered = False
+        if self.cornered and odds <= .6 and hp >= 3.5:  # one way left and an easy one: nothing to decide
+            self.cornered = False
         if self.cornered and since > 2:
             self.cornered = False
             return f"to leave was decided, but no way to do that is open: it has come to a fight, and the enemies are {odds:.1f} times as strong as you"
@@ -2326,9 +2328,11 @@ class Autopilot:
         todo = {f"fetch_{i + 1}": a for i, a in enumerate(self.food_spots()[:4])}
         todo |= {f"forage_{i + 1}": a for i, a in enumerate(self.wild_places()[:4])}
         todo |= {f"eggs_{i + 1}": a for i, a in enumerate(self.egg_rounds())}
-        for _v, name, x, y, dist, _risk in self.options():  # a house next door is worth a look by day too
-            if dist <= 4 and not self.avoided(x, y) and sum(k.startswith("loot") for k in todo) < 3 and (facts := self.way_facts(x, y)):
-                todo[f"loot_{len(todo) + 1}"] = (f"search the {name}, never visited, {facts}",
+        for _v, name, x, y, dist, risk in self.options():  # next door, or far out where few houses stand: worth a look by day too
+            if (dist <= 4 or risk < 2) and not self.avoided(x, y) and sum(k.startswith("loot") for k in todo) < 4 and \
+                    (facts := self.way_facts(x, y)):
+                town = sum(max(abs(x - bx), abs(y - by)) <= 3 for bx, by in self.built) - 1
+                todo[f"loot_{len(todo) + 1}"] = (f"search the {name}, never visited, {town} other buildings close round it, {facts}",
                                                 lambda x=x, y=y, name=name: (self.keep_save(), self.visit(x, y, name)))
         if not todo:
             return False
@@ -3983,7 +3987,7 @@ class Autopilot:
             self.too_full = True
             return None
         if not drink and "eckish" in s["hunger"]:  # who is too light takes sugar too, but no raw flour
-            spoons = [a for a in spoons if thin and a[0] > 0]
+            spoons = [a for a in spoons if thin and a[0] > 0 or light and not re.search("flour|starch", a[1])]
         for _score, name in sorted(best or spoons, reverse=True)[:3]:  # sugar, sprinkles, flour: better than nothing
             if r.get("category") != "INVENTORY":
                 r = self.ask("act eat")
