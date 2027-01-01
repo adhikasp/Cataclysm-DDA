@@ -2216,6 +2216,8 @@ class Autopilot:
             elif where == "YESNO" and re.search("Stop (waiting|resting)", self.question(r)):  # tired: go to bed
                 self.ask("act YES")
                 return False
+            elif where == "YESNO" and "Stop practicing" in self.question(r):  # the next level is another lesson, with a fresh mind
+                r = self.ask("act YES")
             elif where == "YESNO" and "continue crafting" in self.question(r):  # at hand, or it would not ask
                 r = self.ask("act YES")
             elif where == "YESNO" and "Really step into" in self.question(r):
@@ -5631,6 +5633,14 @@ class Autopilot:
         soon = min(n, self.trips.get("brief", 0))
         return f"{n} portions {what}".strip() + (f" ({soon} of them spoil within three days)" if soon else "")
 
+    def per_pound(self, name, kcal):
+        """The kcal in a pound of it: nuts hold five times what stewed berries do."""
+        known = self.trips.setdefault("per_pound", {})
+        if name not in known:
+            weight = re.search(r"Weight: ([\d.]+) lbs", str(self.ask(f"info {name}")))
+            known[name] = round(kcal / float(weight[1])) if weight and float(weight[1]) else 1600
+        return known[name]
+
     def food_left(self):
         """Portions of 400 kcal at home that are eaten gladly, counted from the eating menu when he is there, else as
         last counted: names alone took soy sauce, flowers and a cheese long gone for five meals, and he starved on them."""
@@ -5654,8 +5664,8 @@ class Autopilot:
                 plain = re.sub(r"^[\d.]+(lbs)? ?|[(].*", "", name).strip()
                 if plain in count:
                     total += kcal * count[plain]
-                elif m := re.match(r"([\d.]+)lbs", name):  # a pile of something dry
-                    total += float(m[1]) * 1600
+                elif m := re.match(r"([\d.]+)lbs", name):  # a heap, told by its weight
+                    total += float(m[1]) * self.per_pound(plain, kcal)
                 elif m := re.search(r"\(([\d.]+)(m?)L\)", name):  # by the glass
                     total += kcal * max(1, float(m[1]) * (.004 if m[2] else 4))
                 else:
@@ -5933,6 +5943,9 @@ class Autopilot:
             return
         found = self.ask(f"look 20 {self.WASHER}").get("items", [])
         held = self.WASHER in str(self.ask(f"inv {self.WASHER}").get("inventory", []))
+        if not found and not held and "washer" in self.trips:  # where it was used last, a room further
+            if self.undisturbed("goto @{},{}".format(*self.trips["washer"]), 2):
+                found = self.ask(f"look 20 {self.WASHER}").get("items", [])
         if not found and not held:
             if self.WASHER not in self.ask(f"recipes {self.WASHER}").get("can_make", {}):
                 return
@@ -5947,6 +5960,7 @@ class Autopilot:
             at, here = (x + item["dx"], y + item["dy"]), self.state()["pos"][:2]
             if max(abs(at[0] - here[0]), abs(at[1] - here[1])) > 1:  # too big for a bag
                 self.haul(f"@{at[0]},{at[1]}", f"@{here[0]},{here[1]}", self.WASHER)
+        self.trips["washer"] = self.state()["pos"][:2]
         r = self.ask(f"use {self.WASHER}")
         if r.get("category") != "INVENTORY":
             self.close()
