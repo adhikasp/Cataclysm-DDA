@@ -3786,7 +3786,7 @@ class Autopilot:
     def rock_wanted(self):
         """An anvil for the nuts: one large rock, if none lies at home or is carried."""
         base = self.base_tile()
-        return bool(base) and not self.trips.get("anvil") and not any("large rock" in str(names) for at, names in self.seen.items()
+        return bool(base) and not self.trips.get("anvil") and self.hours(self.state()) - self.trips.get("no_rock", -99) > 72 and not any("large rock" in str(names) for at, names in self.seen.items()
                                       if max(abs(a - b) for a, b in zip(map(int, at.split(",")), base)) <= 2) and \
             "large rock" not in str(self.ask("inv large rock").get("inventory"))
 
@@ -3944,7 +3944,11 @@ class Autopilot:
                 at = min(rocks, key=lambda a: max(abs(a[0] - cx), abs(a[1] - cy)))
                 tried.add(at)
                 self.say("a large rock to crack nuts on")
+                full = self.full_bags
                 self.gather([(*at, ["large rock"])])
+                if self.rock_wanted():  # six litres fit in no small bag, which is not full for that
+                    self.full_bags = full
+                    self.trips["no_rock"] = self.hours(s)
                 continue
             if lying and where:  # dropped there before, or fallen from a tree
                 tried.update(lot[:2] for lot in lying)
