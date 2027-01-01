@@ -274,6 +274,8 @@ class Walking(Part):
         self.game.say(f"{v['vehicle']} {tile}: " + (f"lacks {', '.join(lacks)}" if lacks else "MAY DRIVE") +
                  f"; engines {v['engines']}, fuel {v['fuel']}, {v['wheels']} wheels, {v['safe_speed']} mph, "
                  f"{'locked, ' if v['locked'] else ''}controls at {v['controls']}, broken: {', '.join(sorted(set(v['broken'])))}")
+        if not lacks:
+            self.driving.remember(v["controls"][0])
         return v
 
     def grab(self, names, to=None):

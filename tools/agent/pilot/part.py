@@ -9,6 +9,7 @@ if TYPE_CHECKING:
     from .combat import Combat
     from .crafts import Crafts
     from .days import Days
+    from .driving import Driving
     from .errands import Errands
     from .fire import Fire
     from .foes import Foes
@@ -60,6 +61,7 @@ class Part:
     combat: Combat
     crafts: Crafts
     days: Days
+    driving: Driving
     errands: Errands
     fire: Fire
     foes: Foes

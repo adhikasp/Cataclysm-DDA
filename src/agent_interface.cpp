@@ -758,6 +758,21 @@ void write_status( JsonOut &json )
     json.member( "move_mode", u.current_movement_mode()->name() );
     const item_location weapon = u.get_wielded_item();
     json.member( "wielding", weapon ? plain( weapon->tname() ) : "nothing" );
+    if( weapon && weapon->reach_range( u ).first > 1 ) {
+        json.member( "reach", weapon->reach_range( u ).first );
+    }
+    if( u.in_vehicle ) {
+        if( const optional_vpart_position vp = get_map().veh_at( u.pos_bub() ) ) {
+            const vehicle &veh = vp->vehicle();
+            json.member( "vehicle" );
+            json.start_object();
+            json.member( "name", veh.name );
+            json.member( "at_wheel", u.controlling_vehicle );
+            json.member( "engine_on", veh.engine_on );
+            json.member( "speed", veh.velocity / 100 );
+            json.end_object();
+        }
+    }
     json.member( "effects" );
     json.start_array();
     for( const std::reference_wrapper<const effect> &e : u.get_effects() ) {
@@ -2054,7 +2069,8 @@ wait_result travel( const std::string &line, const std::vector<std::string> &wor
     cmd.target_omt = to;
     cmd.note = string_format( "to %s, %d map tiles of %s",
                               overmap_buffer.ter( to )->get_name( overmap_buffer.seen( to ) ),
-                              static_cast<int>( path.size() ) - 1, driving ? "driving" : "walking" );
+                              static_cast<int>( path.size() ) - 1, driving ? "driving" : u.in_vehicle ?
+                              "walking, for you are not at the wheel" : "walking" );
     return begin_job( std::move( cmd ), [path, driving]() {
         avatar &who = get_avatar();
         who.omt_path = path;

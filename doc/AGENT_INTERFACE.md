@@ -35,7 +35,7 @@ or is cut short. `--json` prints the raw replies.
 
 | Command | What it does |
 |---|---|
-| `state` | Date, hours since the start (`since_start`, in seconds), health, wounds, needs, focus and where it is heading, mood and what weighs on it, skills, visible creatures (people with `person`, `mood`, `wields`, `follows`), map around you, new messages |
+| `state` | Date, hours since the start (`since_start`, in seconds), health, wounds, needs, focus and where it is heading, mood and what weighs on it, skills, `reach` of a long weapon, the `vehicle` you sit in (`at_wheel`, `engine_on`, `speed`), visible creatures (people with `person`, `mood`, `wields`, `follows`), map around you, new messages |
 | `look [RADIUS] [TEXT]` | Visible items, furniture, doors, stairs and vehicles with offsets, or only those with TEXT in their name. Fire, smoke and the like come first, as DANGER |
 | `inv` | What you carry, bag by bag |
 | `weigh` | How much each thing carried or within reach weighs and how much room it takes, and the room left in the pockets |
@@ -47,7 +47,7 @@ or is cut short. `--json` prints the raw replies.
 | `actions` | Every action the current screen accepts, with its key and name |
 | `act ID [COUNT]` | Do an action by its ID, for example `act RIGHT 5`, `act pickup`, `act QUIT` |
 | `goto TILE [NEAR] [STEPS]` | Walk to a tile by a safe route, or to within NEAR tiles of it, at most STEPS. When only slime trails are in the way it wades through them |
-| `travel DX DY\|NAME [anyway]` | Walk on the overmap, in map tiles of 24x24, or to the nearest place of that name; drive there if you are at the wheel. It goes around places marked as dangerous unless told `anyway` |
+| `travel DX DY\|NAME [anyway]` | Walk on the overmap, in map tiles of 24x24, or to the nearest place of that name; drive there if you are at the wheel (sitting in the car is not enough: step on its `controls` tile and `act control_vehicle`; on arrival the car still rolls). It goes around places marked as dangerous unless told `anyway` |
 | `route DX DY` | The way `travel` would take, without going |
 | `mark DX DY RADIUS NOTE`, `unmark DX DY` | Put a note on a map tile and mark that many tiles around it as dangerous; remove it |
 | `car TILE` | What is known of the vehicle there: parts, fuel, what is broken |

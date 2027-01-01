@@ -5,7 +5,7 @@ from .part import Died, Halt, Interrupted, Stop
 from .skills import help_text, skills_of
 
 # In this order they are made: notes come first, for the others begin with what was noted.
-PARTS = ("notes", "mind", "game", "sky", "foes", "guard", "loose", "work", "gear", "guns", "combat", "body", "care", "walking", "house", "fire", "water",
+PARTS = ("notes", "mind", "game", "sky", "foes", "guard", "loose", "work", "gear", "guns", "combat", "body", "care", "walking", "driving", "house", "fire", "water",
          "kitchen", "crafts", "learning", "looting", "inventory", "wilds", "places", "people", "hunting", "errands", "machine", "days")
 
 
