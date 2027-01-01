@@ -840,7 +840,8 @@ class Autopilot:
         return names
 
     def wear_bag(self):
-        """Before a trip: the best bag that lies here, unless one is worn already."""
+        """Before a trip: the best bag that lies here, unless one is worn already, and the armour."""
+        self.armour()
         if any(BAG.search(text.split(" > ")[0]) for text in self.ask("gear").get("worn", [])):
             return
         lying = {m[0].lower() for item in self.do("look 2")["items"] for name in item["names"]
@@ -848,6 +849,42 @@ class Autopilot:
         for bag in BAG.pattern.split("|"):  # in order, the home-made one last
             if bag in lying and self.activity("wear " + bag):
                 return
+
+    def protection(self, name):
+        """What the game's own description of a piece of clothing says about it, in a line."""
+        info = self.do("info " + name).get("info", "")
+        keep = re.findall(r"^ *((?:Covers|Total Coverage|Encumbrance|Warmth|Weight|Protection for|Bash|Cut|\d+%?: The).*)$",
+                          info, re.M)
+        return "; ".join(dict.fromkeys(keep))[:700]
+
+    ARMOUR = {"head": (r"helmet", r"helmet|hard hat"), "chest": (r"ballistic vest|plate carrier", r"ballistic vest|plate carrier")}
+
+    def armour(self):
+        """Before a trip: helmet and vest from the store, each weighed once by the model with the game's figures."""
+        worn = " ".join(t.split(" > ")[0].split(": enc")[0] for t in self.ask("gear").get("worn", [])).lower()
+        fitted = self.trips.setdefault("fitted", {})
+        for part, (good, cover) in self.ARMOUR.items():
+            if re.search(cover, worn):
+                continue
+            lying = {self.short(name.split(" > ")[0]) for item in self.do("look 1")["items"] for name in item["names"]
+                     if re.search(good, name.split(" > ")[0], re.I)}
+            sheets = {name: self.protection(name) for name in sorted(lying)}
+            if not sheets:
+                continue
+            known = fitted.get(part)
+            if known not in sheets and known != "none":
+                options = {f"wear_{i}": f"{name}: {sheet}" for i, (name, sheet) in enumerate(sheets.items(), 1)}
+                picked = self.judge(
+                    "gear", f"{self.describe(self.do('state'), [])} Nothing hard protects the {part} on trips. The figures are the "
+                    "game's: Bash and Cut are taken off every blow that lands on a covered spot; the dead hit for about "
+                    "5 to 20. Encumbrance of the chest over 20 slows blows, that of the head alone does no harm, that of "
+                    "the mouth over 20 costs breath; warmth makes the summer heat worse.",
+                    f"What should the survivor wear on the {part}?", options | {"none": "nothing there"}, next(iter(options)))
+                fitted = self.trips.setdefault("fitted", {})  # asking reads the file anew
+                known = fitted[part] = options.get(picked, "none").split(": ")[0]
+                self.trips_file.write_text(json.dumps(self.trips))
+            if known != "none" and self.activity("wear " + known):
+                self.say(f"wearing the {known}")
 
     def uncovered(self):
         """The parts of the body that nothing protects yet."""
@@ -862,7 +899,7 @@ class Autopilot:
         return next((part for part in bare if re.search(CLOTHES[part][0], name, re.I)), None)
 
     def dead_weight(self, s):
-        """Steel against bullets is of no use among the dead, and whoever is hurt cannot walk off under it: each
+        """Whoever is hurt cannot walk off under much steel: each
         heavy thing worn is thought over once, by the model."""
         weighed = self.trips.setdefault("weighed", {})
         home, pos = self.base_tile(), s["pos"]
@@ -872,13 +909,15 @@ class Autopilot:
             m = re.match(r"\W*(.*?)(?: \(pair\))?(?: \([^)]*\))*(?: > .*)?: encumbrance (\d+), ([\d.]+) kg", text)
             if not m or float(m[3]) < 3.5 or m[1] in weighed or re.search(self.BULKY + "|belt|holster|coat|jacket", m[1]):
                 continue
-            weighed[m[1]] = self.judge(
-                "gear", f"{self.describe(s, [])} Speed {s.get('speed')} (100 is healthy). Worn: {text}. Steel plates and "
-                "bulletproof vests stop bullets, which no zombie fires; thick firefighter's clothes already stop most "
-                "bites and scratches. When the survivor is hurt, strength falls and every kilogram costs breath.",
+            verdict = self.judge(
+                "gear", f"{self.describe(s, [])} Speed {s.get('speed')} (100 is healthy). Worn: {text}. The game says of it: "
+                f"{self.protection(m[1])}. Bash and Cut are taken off every blow that lands on a covered spot; the dead hit "
+                "for about 5 to 20. When the survivor is hurt, strength falls and every kilogram costs breath.",
                 f"Should the survivor go on wearing the {m[1]}, or leave it at home?",
                 {"wear": "go on wearing it, it protects against what is met here", "leave": "leave it in the house"}, "wear")
-            if weighed[m[1]] == "leave":
+            weighed = self.trips.setdefault("weighed", {})  # asking reads the file anew
+            weighed[m[1]] = verdict
+            if verdict == "leave":
                 self.at_base()
                 self.do(f"drop {m[1]}")
                 self.say(f"left at home as dead weight: {m[1]}, {m[3]} kg")
