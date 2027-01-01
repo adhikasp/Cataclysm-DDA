@@ -109,7 +109,10 @@ class Kitchen(Part):
             if look:
                 return self.cook_on(f"@{x + look[0]['dx']},{y + look[0]['dy']}")
         if not self.cook_apart(told):
-            self.water.purify()
+            if self.water.glasses(False) >= 4 or self.to_cook():
+                self.water.purify()
+            else:
+                self.game.say("nothing to cook, and too little raw water to make clean")
 
     def cook_apart(self, told=False):
         """The fire may burn elsewhere at home, as outside the door of a cellar: what is to be cooked goes there and comes back.
