@@ -452,7 +452,7 @@ class Autopilot:
     def describe(self, s, foes):
         return (f"Health (5 bars is full): head {self.bars(s['hp'].get('head', ''))}, torso "
                 f"{self.bars(s['hp']['torso'])}. Stamina {self.bars(s['stamina'])} of 5. "
-                f"{s['pain'] or 'No pain'}. Weapon: {s['wielding']}.\nEnemies: " +
+                f"{s['pain'] or 'No pain'}. Weapon: {s['wielding']}.{self.weakness(s)}\nEnemies: " +
                 ("; ".join(f"{c['name']} {c['dist']} m away, health {self.bars(c['health'])} of 5"
                            for c in sorted(foes, key=lambda c: c["dist"])[:8]) or "none") +
                 (f"; and {len(foes) - 8} more behind them" if len(foes) > 8 else "") + "." +
@@ -467,15 +467,39 @@ class Autopilot:
         group = sum(min(1, 15 / max(c["dist"], 1)) for c in foes)
         crowd = .7 if narrow else 1 + .25 * max(0, group - 1)
         pain = first_match([("mild", .95), ("moderate", .85), ("distract", .7), (".", .5)], s["pain"], 1)
-        ours = (4.5 * self.worst_hp(s) / 5 * (.35 + .65 * self.bars(s["stamina"]) / 5) * pain *
-                (.5 if s["wielding"] == "nothing" else 1))
+        ours = 4.5 * self.worst_hp(s) / 5 * (.35 + .65 * self.bars(s["stamina"]) / 5) * pain * self.grip(s)
         first = min(foes, key=lambda c: c["dist"], default=None)
         blunt = bool(first and re.search(self.ARMOURED, first["name"], re.I) and re.search(self.BLADES, s["wielding"], re.I))
         return self.danger(foes) * crowd * (2 if blunt else 1) / max(ours, .1)
 
     @staticmethod
+    def grip(s):
+        """What our blows are worth, 1 for a sound arm with a weapon. Pain takes the strength: a fist at strength 2
+        does no harm at all, and 24 such blows at a zombie child were the end of him."""
+        strength = min(1, s.get("lowered_stats", {}).get("str", 8) / 8)
+        return max(.08, .5 * strength ** 1.5) if s["wielding"] == "nothing" else .4 + .6 * strength
+
+    def weakness(self, s):
+        """What the bars do not show: strength, pace and a weapon about to break."""
+        low, text = s.get("lowered_stats", {}), ""
+        if low.get("str", 8) <= 5:
+            text += f" Pain or illness has the strength down to {low['str']} (8 is average)" + \
+                (": bare-handed blows do no damage at all." if s["wielding"] == "nothing" and low["str"] <= 3 else ", blows are weak.")
+        if s.get("speed", 100) < 75:
+            text += f" The survivor moves and strikes at {s['speed']}% of the normal speed."
+        if s.get("can_run") is False:
+            text += " Running is not possible."
+        if re.match(r"(\|\.|\\\.|\.)", s["wielding"]):
+            text += " The weapon is close to breaking."
+        elif s["wielding"].startswith("|\\"):
+            text += " The weapon is worn and may snap in a long fight."
+        return text
+
+    @staticmethod
     def pace(foe):
-        """How fast it is next to us, from what the game says about it."""
+        """How fast it is next to us at a walk: the game's own figure, or what it says about it in words."""
+        if "pace" in foe:
+            return foe["pace"]
         return first_match([("immobile", 0), ("much faster", 1.5), ("bit faster", 1.1), ("faster", 1.25),
                             ("as fast", 1), ("bit slower", .85), ("much slower", .45), ("slower", .7)],
                            foe.get("speed", ""), 1)
@@ -846,6 +870,20 @@ class Autopilot:
                 return True
         return False
 
+    def spare(self):
+        """Before a trip: a second weapon that fits a pocket. A spear that snaps in a fight leaves bare hands."""
+        found = []
+        for text in self.ask("gear").get("weapons", []):
+            m = re.match(r"(.*) \((wielded|carried|nearby)\): .*Vs. Agile ([\d.]+), .*?(\d+) moves", text)
+            if m and m[2] != "wielded" and float(m[3]) >= 1.5 and int(m[4]) <= 90 and not re.search(self.BROKEN, m[1]):
+                if m[2] == "carried":
+                    return
+                found.append((float(m[3]), m[1]))
+        for _score, weapon in sorted(found, reverse=True)[:4]:
+            if self.ask(f"take {weapon}").get("ok"):
+                self.say("a spare weapon in the pocket: " + weapon)
+                return
+
     BULKY = r"bag|pack|purse|makeshift sling|respirator|gauntlet|\bheels\b"
 
     def lighten(self, but=None):
@@ -1149,7 +1187,7 @@ class Autopilot:
                 if places:
                     offer("walk_away", f"six steps away at a walk, ending {places[0][0]:.0f} m ahead of {'the slow ones' if quick else 'them'}; "
                           "breath comes back slowly", lambda: self.leave(s, places))
-                fast = self.way_out(s, slow, True) if breath >= 1.5 else []
+                fast = self.way_out(s, slow, True) if breath >= 1.5 and s.get("can_run", True) else []
                 if fast:
                     offer("run_away", f"six steps away at a run, ending {fast[0][0]:.0f} m ahead of them; "
                           "costs breath", lambda: self.leave(s, fast, True))
@@ -4915,7 +4953,7 @@ class Autopilot:
         s = self.state()
         if self.away(s) and re.search(self.BAD_PAIN, s["pain"], re.I) and self.dose_due(s) and not self.hostiles(s, 8):
             for pill in self.PILLS:
-                if self.ask(f"inv {pill}").get("inventory") and self.activity(f"eat {pill}", other="no"):
+                if pill in str(self.ask("inv").get("inventory")) and self.activity(f"eat {pill}", other="no"):
                     self.say("had " + pill)
                     self.dose_file.write_text(str(self.hours(s)))
                     return
@@ -5358,8 +5396,9 @@ class Autopilot:
         if "antiseptic" not in str(self.ask("inv")):  # a bite on the way festers before he is back
             self.ask("take antiseptic")
             self.ask("take 20 alcohol wipe")
-        if "tramadol" not in str(self.ask("inv tramadol").get("inventory")):
-            self.ask("take 4 tramadol")
+        if not re.search("|".join(self.PILLS), str(self.ask("inv").get("inventory"))):  # pain halves his strength and his pace
+            any(self.ask(f"take 4 {pill}").get("ok") for pill in self.PILLS)
+        self.spare()
         s = self.state()
         if "soap bar" not in str(self.ask("inv")) and self.ask("take soap bar").get("ok"):  # for wounds on the way
             n = sum(map(int, re.findall(r"(\d+) x soap bar", str(self.ask("inv")))))

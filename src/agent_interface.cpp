@@ -94,6 +94,8 @@
 #include "wound.h"
 
 static const flag_id json_flag_CANNOT_MOVE( "CANNOT_MOVE" );
+static const character_modifier_id
+character_modifier_move_mode_move_cost_mod( "move_mode_move_cost_mod" );
 
 #undef IMGUI_DEFINE_MATH_OPERATORS
 #include <imgui/imgui.h>
@@ -507,6 +509,13 @@ int total_hp()
     return sum;
 }
 
+// What a step costs at a walk, whatever the gait is right now.
+double walking_cost( const avatar &u )
+{
+    return std::max( 1.0, static_cast<double>( u.run_cost( 100 ) ) *
+                     u.get_modifier( character_modifier_move_mode_move_cost_mod ) );
+}
+
 void write_creatures( JsonOut &json )
 {
     const avatar &u = get_avatar();
@@ -526,6 +535,11 @@ void write_creatures( JsonOut &json )
             json.member( "speed", remove_color_tags( monster::speed_description( mon->speed_rating(),
                          mon->has_flag( mon_flag_IMMOBILE ) || mon->has_flag( json_flag_CANNOT_MOVE ),
                          mon->type->speed_desc ) ) );
+            // The words stop at "much faster": whoever limps along at a quarter of the pace has to know.
+            const bool still = mon->has_flag( mon_flag_IMMOBILE ) || mon->has_flag( json_flag_CANNOT_MOVE );
+            const double ours = u.get_speed() * 100.0 / walking_cost( u );
+            json.member( "pace", still || ours <= 0 ? 0.0 :
+                         std::round( 10.0 * mon->speed_rating() * 100.0 / ours ) / 10.0 );
         }
         json.end_object();
     }
@@ -667,6 +681,7 @@ void write_status( JsonOut &json )
     json.member( "stamina", get_hp_bar( u.get_stamina(), u.get_stamina_max() ).first );
     json.member( "pain", text( display::pain_text_color( u ) ) );
     json.member( "speed", u.get_speed() );
+    json.member( "can_run", u.can_run() );
     // Only the ones lowered by pain, shocks, sickness and the like.
     json.member( "lowered_stats" );
     json.start_object();
