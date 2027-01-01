@@ -4791,6 +4791,8 @@ class Autopilot:
                 self.cook()
         except Stop as e:
             self.say(f"kitchen: {e}")
+            if "no wood" in str(e):  # the same question at once again would end the same way
+                self.trips["cook_later"] = self.hours(self.state())
             self.close()
             self.arm()
 
