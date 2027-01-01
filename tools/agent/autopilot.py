@@ -166,8 +166,8 @@ def first_match(table, name, other):
 
 
 @functools.cache
-def edible_names():
-    """Every food of the game that feeds and is not foul, by its names, out of the game's own data."""
+def foods():
+    """Every food of the game as (names, its entry, what looks a key up there or in what it is copied from), out of the game's own data."""
     raw = {}
     for file in (Path(__file__).parents[2] / "data/json/items").rglob("*.json"):
         for i in json.loads(file.read_text()):
@@ -180,19 +180,53 @@ def edible_names():
                 break
             i = raw.get(i.get("copy-from"))
         return other if i is None else i.get(key, other)
-    names = set()
+    found = []
     for i in raw.values():
-        if "id" in i and get(i, "comestible_type", "") == "FOOD" and get(i, "calories", 0) >= 30 and get(i, "fun", 0) > -10:
+        if "id" in i and get(i, "comestible_type", "") == "FOOD":
             name = get(i, "name", "")
             name = name if isinstance(name, dict) else {"str": name}
-            names |= {name[k].lower() for k in ("str", "str_sp", "str_pl") if name.get(k)} | {name.get("str", "").lower() + "s"}
+            found.append(({name[k].lower() for k in ("str", "str_sp", "str_pl") if name.get(k)} | {name.get("str", "").lower() + "s"}, i, get))
+    return found
+
+
+@functools.cache
+def edible_names():
+    """Every food that feeds and is not foul, by its names."""
+    names = set()
+    for called, i, get in foods():
+        if get(i, "calories", 0) >= 30 and get(i, "fun", 0) > -10:
+            names |= called
     return {n for n in names if not re.search(r"tainted|human|mutant|acorn|\bnuts?\b|in shell|seed|\bdough|batter", n)} - {"s", ""}
+
+
+DAILY = {"vitC": ("vitamin c", 90e3), "iron": ("iron", 18e3), "calcium": ("calcium", 1e6)}  # the game's id, its eating menu's word, a day's need in μg
+
+
+@functools.cache
+def vitamin_table():
+    """What part of a day's need one portion holds, by name."""
+    table = {}
+    for called, i, get in foods():
+        holds = {}
+        for entry in get(i, "vitamins", None) or []:
+            m = re.match(r"([\d.]+) ?(mg|g)?", str(entry[1]))
+            if entry[0] in DAILY and m:
+                word, need = DAILY[entry[0]]
+                holds[word] = float(m[1]) / 96 if isinstance(entry[1], int) else float(m[1]) * {"mg": 1e3, "g": 1e6}.get(m[2], 1) / need
+        for name in called:
+            table.setdefault(name, holds)
+    return table
+
+
+def plain_name(name):
+    """The name of what a line of a list holds, without number, pack and state."""
+    name = re.sub(r"^\W*(\d+ x |[\d.]+ ?(lbs?|mL|L|kg|g) (of )?|\d+ )?", "", name.split(" > ")[-1])
+    return re.sub(r" ?[(\[⁺].*", "", name).strip().lower()
 
 
 def edible(name):
     """Whether that line of a list names food, in whatever it is packed."""
-    name = re.sub(r"^\W*(\d+ x |[\d.]+ ?(lbs?|mL|L|kg|g) (of )?|\d+ )?", "", name.split(" > ")[-1])
-    return re.sub(r" ?[(\[⁺].*", "", name).strip().lower() in edible_names()
+    return plain_name(name) in edible_names()
 
 
 def danger_of(name):
@@ -6072,6 +6106,12 @@ class Autopilot:
     # one keeps awake, five slow to a crawl for hours
     STIMULANT = r"cola|energy drink|coffee|caffein|Roy Rogers|Foodplace|Sugar Chomps|karsk"
 
+    def wholesome(self, name):
+        """How much that food is worth for the vitamins today's meals still lack: bacon won every time over forty handfuls
+        of mulberries, and the vitamin C stood at nothing."""
+        holds = vitamin_table().get(plain_name(name), {})
+        return 25 * sum(min(1, 4 * part) for word, part in holds.items() if self.diet.get(word, 100) < 65)
+
     def consume(self, drink):
         """Eat or drink the best thing at hand; its name, or None."""
         s = self.state()  # before the menu opens
@@ -6099,7 +6139,7 @@ class Autopilot:
                     continue
                 best.append((quench / 5 + joy - 60 * strong - 30 * awake - 20 * raw, name))
             elif not drink and kcal >= (40 if soon else 50) and quench < 40 and not strong:
-                best.append((kcal / 25 + joy + 10 * soon + min(quench, 0) / 4, name))
+                best.append((kcal / 25 + joy + 10 * soon + min(quench, 0) / 4 + self.wholesome(name), name))
             elif not drink and kcal >= 15 and -10 < quench < 40 and joy > (-10 if light else -6) and not strong:  # bitter greens feed too
                 spoons.append((kcal / 25 + joy, name))
         if not drink and today > 3500:  # hunger comes back sooner than the body needs anything
