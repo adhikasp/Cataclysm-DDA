@@ -2775,6 +2775,35 @@ class Autopilot:
                           c in ".`'," for row in s["map"][max(0, y - 1):y + 2] for c in row[max(0, x - 1):x + 2]))
         return any(self.do(f"goto {x} {y}")["ok"] for _far, x, y in land[:8])
 
+    def note_stairs(self, s):
+        """Remember the stairs on the map in @p s: {tile: 1 up, -1 down}."""
+        known, (rx, ry), (px, py, pz) = self.trips.setdefault("stairs", {}), s["map_radius"], s["pos"]
+        for j, row in enumerate(s["map"]):
+            for i, c in enumerate(row):
+                if c in "<>":
+                    known[f"{px + i - rx},{py + j - ry},{pz}"] = 1 if c == "<" else -1
+        return known
+
+    def climb(self, s, z):
+        """One floor toward @p z, by the nearest stairs seen so far."""
+        px, py, pz = s["pos"]
+        way = 1 if z > pz else -1
+        found = []
+        for at, up in self.note_stairs(s).items():
+            x, y, level = map(int, at.split(","))
+            if level == pz and up == way:
+                found.append((max(abs(x - px), abs(y - py)), x, y))
+        for _far, x, y in sorted(found)[:4]:
+            if self.state()["pos"][:2] != [x, y] and not self.do(f"goto @{x},{y}")["ok"]:
+                continue
+            self.do("act " + ("LEVEL_UP" if way > 0 else "LEVEL_DOWN"))
+            now = self.state()
+            if now["pos"][2] != pz:
+                self.note_stairs(now)
+                self.trips_file.write_text(json.dumps(self.trips))
+                return
+        raise Stop("that is on another floor, and no stairs " + ("up" if way > 0 else "down") + " are known here")
+
     def walk_to(self, pos):
         """To a tile by its absolute position, however far."""
         x, y, z = pos
@@ -2789,7 +2818,8 @@ class Autopilot:
                 if self.fight() != "alone":
                     continue
             if pz != z:
-                raise Stop("that is on another floor")
+                self.climb(s, z)
+                continue
             far = (x // 24 - px // 24, y // 24 - py // 24)
             r = None
             if max(abs(x - px), abs(y - py)) <= 55:
