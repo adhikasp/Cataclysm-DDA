@@ -38,8 +38,10 @@ def spray(f, t):
 @move
 def zap(f, t):
     for i, c in enumerate(t.near if f.stunner else []):
-        if f.foes.shrugged.get(c["name"], 0) >= 2 or re.search(f.foes.ARMORED, c["name"], re.I):
-            yield f"zap_{i + 1}", f"the stun gun on the {c['name']}: armor that shrugs off blows does not help it, and it is stunned for a moment; " \
+        armored = f.foes.shrugged.get(c["name"], 0) >= 2 or re.search(f.foes.ARMORED, c["name"], re.I)
+        if armored or t.in_hand or t.s["wielding"] == "nothing":
+            yield f"zap_{i + 1}", f"the stun gun on the {c['name']}: " + ("armor that shrugs off blows does not help it, and" if armored else
+                                                                          "does more than what is in hand now does as a club;") + " it is stunned for a moment; " \
                 "often misses when hands are clumsy from pain", lambda c=c: f.guns.zap(c)
 
 
