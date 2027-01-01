@@ -1665,7 +1665,7 @@ wait_result use_named( const std::string &how, const std::string &wanted )
     std::optional<item_location> best;
     // The very name first, then what the thing itself is called, then a container of it:
     // "water" is not soapy water, and "pistol" not the holster with one in it.
-    // One with charges left goes before the same thing with none.
+    // One with charges left goes before the same thing with none, and fresh food before the spoiled.
     int best_rank = 6;
     for( const item_location &loc : items_in_reach( how == "takeoff" ) ) {
         const std::string name = plain_name( *loc );
@@ -1673,7 +1673,8 @@ wait_result use_named( const std::string &how, const std::string &wanted )
             continue;
         }
         const std::string own = loc->type_name();
-        const bool spent = how == "use" && loc->ammo_required() > 0 && !loc->ammo_sufficient( &u );
+        const bool spent = how == "eat" ? loc->rotten() :
+                           how == "use" && loc->ammo_required() > 0 && !loc->ammo_sufficient( &u );
         const int rank = spent + 2 * ( ( lcmatch( own, wanted ) && lcmatch( wanted, own ) ) ? 0 :
                                        lcmatch( own, wanted ) ? 1 : 2 );
         if( rank >= best_rank ) {

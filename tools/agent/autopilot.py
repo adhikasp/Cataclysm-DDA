@@ -208,8 +208,8 @@ class Died(Stop):
     """Nothing can go on after this."""
 
 
-class Halt(Died):
-    """Whoever was asked wants the skill to end here."""
+class Halt(BaseException):
+    """Whoever was asked wants it all to end here: no skill may take it for one of its own troubles and go on."""
 
 
 class Autopilot:
@@ -295,6 +295,8 @@ class Autopilot:
             if r.get("category") != "YESNO" or "Really step into" not in self.question(r):
                 break
             r = self.step_into(r)
+        if r.get("category") == "YESNO" and "rotten and smells awful" in str(r.get("menu", "")) + self.question(r):
+            r = {**self.ask("act NO"), "stopped": "it is rotten"}
         if r.get("category") in ("UILIST", "DIRECTION") and not line.startswith("act"):  # a menu that was left open
             self.ask("act QUIT")
             r = self.ask(line)
