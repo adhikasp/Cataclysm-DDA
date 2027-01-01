@@ -2992,7 +2992,7 @@ class Autopilot:
         """Heat takes a third of the speed: away from the hearth, and out of the thick clothes, until it is over."""
         s = self.state()
         hot = lambda s: re.search("hot|scorch|blaz", s.get("warmth") or "", re.I)
-        if not hot(s) or self.away(s) or self.hostiles(s, 20) or self.hours(s) - self.trips.get("cooled", -99) < 2:
+        if not hot(s) or self.away(s) or self.hostiles(s, 20) or self.hours(s) - self.trips.get("cooled", -99) < 1:
             return
         self.trips["cooled"] = self.hours(s)
         self.to_den()
