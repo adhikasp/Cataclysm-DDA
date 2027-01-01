@@ -54,6 +54,17 @@ class Attacked(unittest.TestCase):
         with self.assertRaisesRegex(Interrupted, "badly hurt"):
             self.p.game.do("use hammer")
 
+    def test_one_that_is_back_at_once_is_fought_again(self):
+        def back():
+            self.g.s["hp"].update(torso="|")
+            if self.fights < 3:
+                self.g.enemy()
+        self.after = back
+        self.g.events = [("use", lambda g: g.enemy())]
+        with self.assertRaisesRegex(Interrupted, "badly hurt"):  # told once it is over, not with the enemy beside him
+            self.p.game.do("use hammer")
+        self.assertEqual(3, self.fights)
+
     def test_far_off_is_no_danger(self):
         self.g.enemy(dist=25, dx=25)
         self.p.game.do("state")
@@ -73,5 +84,4 @@ class Attacked(unittest.TestCase):
         self.p.combat.fight = lambda within: None
         self.g.enemy()
         with self.assertRaisesRegex(Interrupted, "keep coming"):
-            for _ in range(10):
-                self.p.game.do("state")
+            self.p.game.do("state")

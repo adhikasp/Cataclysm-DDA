@@ -19,9 +19,10 @@ class Days(Part):
         if not self.notes.base_file.exists():  # nearly every errand starts and ends there
             raise Stop("no base yet: stand in the house to live in, beside what holds a fire, and call `auto base`; then `auto den`"
                        " in a room with a door and no window, and `auto door @X,Y` for each door to the outside")
-        self.notes.one_horde()
-        start = self.sky.hours(self.game.state())
-        self.body.better = [start, self.kitchen.food_left()]
+        with self.guard.off_duty():  # who is attacked right now is seen to by the states, and not here
+            self.notes.one_horde()
+            start = self.sky.hours(self.game.state())
+            self.body.better = [start, self.kitchen.food_left()]
         states = self.machine.made(day())
         while True:
             try:

@@ -1,10 +1,28 @@
 """The day as a whole: which state is chosen in which plight."""
 import unittest
+from unittest import mock
 
 from pilot.days import day
 from pilot.loose import BAGS, TAKEN_OFF
 
 from .fake import Game, pilot
+
+
+class StartedInAFight(unittest.TestCase):
+    def test_goes_on_after_it(self):
+        """The whole run ended once, because the day began with a zombie holding him."""
+        g = Game()
+        p = pilot(g)
+        g.enemy()
+
+        def fight(_within):
+            g.minutes += 2
+            g.quiet()
+            g.s["hp"].update(torso="|")
+        p.combat.fight, p.combat.pulp, p.kitchen.food_left = fight, lambda *_a: None, lambda *_a: 5
+        with mock.patch("pilot.days.day", list):
+            p.days.campaign(1)
+        self.assertTrue(any("badly hurt after a fight: what comes first now?" in line for line in p.game.log_lines), p.game.log_lines)
 
 
 class WhatComesFirst(unittest.TestCase):

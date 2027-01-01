@@ -100,6 +100,30 @@ class AFight(unittest.TestCase):
             self.p.gear.carried = lambda name: carried and name == "crowbar"
             self.assertEqual(carried, "take_weapon" in [key for key, _text, _call in take_weapon(fight, t)])
 
+    def test_with_a_gun_in_hand_his_own_weapon_is_still_known(self):
+        self.p.guns.at_hand = lambda: [(2, "Glock carry pistol")]
+        self.p.guns.aims = lambda: ({"Regular": (100, 60, "Good: 60%")}, "zombie")
+        self.p.gear.carried = lambda _name: True
+        down = []
+        self.p.gear.lighten = lambda: down.append("backpack") or []
+        for weapons, own in (([(.4, "Halligan bar", "carried", 4)], "Halligan bar"), ([], "Glock carry pistol")):
+            self.p.gear.weapons = lambda *_a: [(.2, "Glock carry pistol", "wielded", 1), *weapons]
+            fight, t = self.turn({"dist": 1, "dx": 1}, wielding="Glock carry pistol")
+            self.assertEqual(own, fight.weapon)
+            # a weak one beside him: blows with his own weapon, a shot where he has none, but no blows with the gun
+            self.assertEqual("take_weapon" if weapons else "shoot_regular", self.rule(fight, t))
+            self.turn({"dist": 7, "dx": 7}, wielding="Glock carry pistol")
+            self.assertEqual([] if weapons else ["backpack"], down)  # not the bag that it is in
+
+    def test_held_on_the_way_out_he_shoots_himself_free(self):
+        self.p.guns.at_hand = lambda: [(2, "Glock carry pistol")]
+        self.p.guns.aims = lambda: ({"Regular": (100, 60, "Good: 60%")}, "zombie")
+        self.stance, self.odds = "leave", 1.7
+        fight, t = self.turn({"dist": 1, "dx": 1}, wielding="Glock carry pistol", effects=["Grabbed (torso)"])
+        self.assertEqual("shoot_regular", self.rule(fight, t))
+        fight, t = self.turn({"dist": 1, "dx": 1}, effects=[])
+        self.assertNotIn("shoot_regular", t.options)
+
     def doubt(self, foes, moves=10, said=None, sure=0, asked_hp=5, **state):
         fight, t = self.turn(*foes, **state)
         fight.moves, fight.asked_hp, self.p.mind.decider.said, self.p.mind.decider.sure = ["hit_1"] * moves, asked_hp, said, sure

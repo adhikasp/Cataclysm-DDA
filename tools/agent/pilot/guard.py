@@ -23,13 +23,13 @@ class Guard(Part):
     """Watches over everything the survivor does, and deals with what comes near."""
 
     NEAR = 8  # tiles: nearer than this, whatever he does has to wait
+    ROUNDS = 5  # fights in a row, before the work is given up
     BACK = 12  # tiles: driven off farther than this, the work is not taken up again by itself
 
     def start(self):
         self.off = 0  # how many of those at work look after the enemies themselves
         self.passed = ()  # (name, metres) of those it was decided to take no notice of
         self.hits = 0  # blows in a row out of nowhere
-        self.rounds = 0  # fights in a row that did not rid him of them
 
     @contextmanager
     def off_duty(self):
@@ -64,21 +64,22 @@ class Guard(Part):
             return r
         hurt = "you were hurt" in str(r.get("stopped"))
         if not self.threats(r):
-            self.hits, self.rounds = self.hits + 1 if hurt else 0, 0
+            self.hits = self.hits + 1 if hurt else 0
             if self.hits == 2 and not self.gear.torch and self.sky.dark(r):  # something bites that he cannot see
                 self.game.say("hit by something out of the dark: light on")
                 self.gear.flashlight(True)
                 return self.settle(line, self.game.do("state"))
             return r
-        self.hits, self.rounds = 0, self.rounds + 1
-        if self.rounds > 5:
-            self.rounds = 0
-            raise Interrupted("they keep coming")
-        stood = r["pos"]
+        self.hits, stood = 0, r["pos"]
         with self.off_duty(), self.walking.hands_free():
             before = self.body.unfit(r)
-            self.drive_off()
-            s = self.game.state()
+            for _ in range(self.ROUNDS):  # one that flies or runs is back before the wounds are seen to
+                self.drive_off()
+                s = self.game.state()
+                if not self.threats(s):
+                    break
+            else:
+                raise Interrupted("they keep coming")
             worse = self.body.unfit(s)
             if worse and not before:
                 raise Interrupted(f"{worse} after a fight")

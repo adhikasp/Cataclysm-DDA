@@ -22,7 +22,8 @@ def seconds_off(f, t):
 @move
 def hit(f, t):
     for i, c in enumerate(t.near):
-        yield f"hit_{i + 1}", f"strike the {c['name']} next to you, its health is {f.body.bars(c['health'])} of 5", \
+        yield f"hit_{i + 1}", f"strike the {c['name']} next to you, its health is {f.body.bars(c['health'])} of 5" + \
+            ("; with the gun as a club, which does little" if t.in_hand else ""), \
             lambda c=c: f.combat.strike(c)
 
 

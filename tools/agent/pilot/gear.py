@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from .loose import BAGS, TAKEN_OFF
 from .part import Died, Interrupted, Part, Stop
 from .skills import skill
-from .tables import BAG, CLOTHES, KIT
+from .tables import BAG, CLOTHES, GUN, KIT
 
 
 class Gear(Part):
@@ -58,9 +58,26 @@ class Gear(Part):
             self.game.say(f"{before} -> {after} for the {first['name']}")
 
     def arm(self, hard=False, tired=False):
-        """Take up the best weapon in reach, by the figures that the game shows for it. The strongest blows win
-        while there is breath: a full one is enough for two or three of them with a heavy bar. @p tired wants the
-        light weapon."""
+        """Take up the best weapon in reach. @p hard is for armour, @p tired wants the light weapon."""
+        best = self.weapons(hard, tired)
+        # a change costs time and leaves the old one lying about: only for something clearly better
+        mine = max((b[0] for b in best if b[2] == "wielded"), default=0)
+        house = self.notes.base_tile() and not self.walking.away(self.game.ask("state"))  # there the better one may lie beside the stove
+        best = [b for b in best if b[2] == "wielded" or b[0] > (1.1 if house else 1.3) * mine and
+                (hard or not mine or house or b[2] == "carried")]
+        for _score, weapon, where, cost in best[:4]:
+            if where == "wielded" or self.wield(weapon):
+                self.heavy = cost > 3
+                return True
+        return False
+
+    def for_blows(self):
+        """His own weapon while a gun is in hand: the best one that he carries, or None."""
+        return next((name for _score, name, where, _cost in self.weapons() if where == "carried" and not re.search(GUN, name, re.I)), None)
+
+    def weapons(self, hard=False, tired=False):
+        """Those in reach, the best first: [(worth, name, where, breath)], by the figures that the game shows for them. The
+        strongest blows win while there is breath: a full one is enough for two or three of them with a heavy bar."""
         best = []
         for text in self.game.ask("gear").get("weapons", []):
             m = re.match(r"(.*) \((wielded|carried|nearby)\): .*Vs. Agile ([\d.]+), Vs. Armored ([\d.]+), .*?([\d.]+)% of stamina", text)
@@ -71,16 +88,7 @@ class Gear(Part):
                 if hard and (real := re.search(r"against the .*? here ([\d.]+)", text)):  # its own armour: bones turn a spear, not a club
                     good = float(real[1])
                 best.append((good / ((2 if tired else 30) + cost), m[1], m[2], cost))
-        # a change costs time and leaves the old one lying about: only for something clearly better
-        mine = max((b[0] for b in best if b[2] == "wielded"), default=0)
-        house = self.notes.base_tile() and not self.walking.away(self.game.ask("state"))  # there the better one may lie beside the stove
-        best = [b for b in best if b[2] == "wielded" or b[0] > (1.1 if house else 1.3) * mine and
-                (hard or not mine or house or b[2] == "carried")]
-        for _score, weapon, where, cost in sorted(best, reverse=True)[:4]:
-            if where == "wielded" or self.wield(weapon):
-                self.heavy = cost > 3
-                return True
-        return False
+        return sorted(best, reverse=True)
 
     def spare(self):
         """Before a trip: something against pain, and a second weapon that fits a pocket. A spear that snaps in a
@@ -224,11 +232,11 @@ class Gear(Part):
             self.game.ask("act QUIT")
         return weapon.lower() in self.game.do("state")["wielding"].lower()
 
-    @skill("recover NAME...")
     def carried(self, name):
         """Whether it is on him, in hand or in a bag."""
         return name in str(self.game.ask(f"inv {name}").get("inventory", []))
 
+    @skill("recover NAME...")
     def recover(self, weapon):
         """Fetch the weapon that a fight took out of the hands; no weapon is worth going back hurt for."""
         s = self.game.do("state")

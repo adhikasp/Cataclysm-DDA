@@ -123,14 +123,15 @@ class Fight(Part):
                 self.loose.fetch(self.bags, self.bags_at, min(12, self.last - 1))
             return "alone"
         if s["wielding"] != "nothing":
-            self.weapon = self.weapon or s["wielding"]
+            self.weapon = self.weapon or re.search(GUN, s["wielding"], re.I) and self.gear.for_blows() or s["wielding"]
         elif self.weapon and not self.unarmed and self.moves[-1:] != ["take_weapon"]:
             if self.combat.lost != self.weapon:
                 self.game.say(f"the {self.weapon} is out of our hands: " + " ".join(self.game.messages[-3:])[:200])
             self.combat.lost = self.weapon
         # not for one far off: most never come, and the bags must be fetched again
         # and not for one a step or two away: it takes hold while the hands are at the straps
-        if self.bags_at is None and not {"break_free", *self.walking.WALKS} & set(self.moves) and 3 <= c["dist"] <= 7 and \
+        bagged = re.search(GUN, s["wielding"], re.I) and self.weapon != s["wielding"]  # what he needs next is in there
+        if self.bags_at is None and not bagged and not {"break_free", *self.walking.WALKS} & set(self.moves) and 3 <= c["dist"] <= 7 and \
                 (c["dist"] - 1) / max(.1, self.foes.pace(c)) >= 2:
             self.bags_at = s["pos"]
             self.bags = self.gear.lighten()
@@ -171,11 +172,11 @@ class Fight(Part):
         t.holds = t.sides <= 1 and len(foes) == 1 and t.odds <= 2 and self.body.worst_hp(s) >= 3.5  # alone with one, in a doorway
 
     def keep_to(self, t):
-        """Only the moves that carry out what was decided for this encounter."""
+        """Only the moves that carry out what was decided for this encounter. Whoever is held gets away by a blow or a shot too."""
         getting_out = self.combat.LEAVING & set(t.options)
         fighting = "hit|zap|shoot|draw|wait|approach|narrow" + ("" if t.plods else "|carry_on") + ("" if t.near_by else "|take_weapon")
         for k in list(t.options):
-            if t.stance == "leave" and getting_out and re.match(fighting, k) or \
+            if t.stance == "leave" and getting_out and not t.held and re.match(fighting, k) or \
                     t.stance == "fight" and k == "carry_on" or t.stance == "pass_by" and k != "carry_on":
                 del t.options[k]
 
@@ -189,7 +190,7 @@ class Fight(Part):
         yield can("break_free", self.moves[-2:] != ["break_free"] * 2 and (t.choked or t.s["wielding"] == "nothing"))
         yield next((k for k in o if k.startswith("spray") and odds > .5), None)
         yield can("shut_door")
-        if any(k.startswith("shoot") for k in o) and (odds > .6 or afar) and max(a[1] for a in t.aims.values()) >= 30 and t.stance != "leave":
+        if any(k.startswith("shoot") for k in o) and (odds > .6 or afar or "take_weapon" not in o) and max(a[1] for a in t.aims.values()) >= 30 and (t.stance != "leave" or t.held):
             yield self.guns.best_shot(t.aims, t.foes, o)
         yield can("draw_gun", (odds > .8 or afar) and t.stance == "fight")
         yield can("take_weapon", t.near_by)
