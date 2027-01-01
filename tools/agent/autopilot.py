@@ -1622,7 +1622,7 @@ class Autopilot:
         if target.strip() == "home":  # and not some place on the map with "home" in its name
             self.home()
             return
-        size, goal, stuck, far = 24, None, 0, False
+        size, goal, stuck, far, sides = 24, None, 0, False, set()
         if re.fullmatch(r"-?\d+ -?\d+", target.strip()):
             goal = [p // size + int(d) for p, d in zip(self.state()["pos"], target.split())]
         for _ in range(60):
@@ -1673,6 +1673,9 @@ class Autopilot:
                 self.clear_way(now)
             stuck = stuck + 1 if self.state()["pos"] == before else 0
             if stuck > 2:
+                if goal and self.round_to(goal, sides):  # a fence or wall on this side: in from the next map tile
+                    stuck = 0
+                    continue
                 raise Stop(f"no step nearer to {target}: {r.get('stopped') or r.get('error')}")
             if not r["ok"]:
                 if "you are there" in r["error"]:
@@ -2948,6 +2951,24 @@ class Autopilot:
 
     chosen = False  # this way was judged worth its danger, with all that is known of it
     desperate = False  # out for water with none left: a dangerous way is better than none
+
+    def round_to(self, goal, sides):
+        """Step to another map tile beside @p goal, one not yet in @p sides; False if none is left or it is not near."""
+        size, s = 24, self.state()
+        x, y = (p // size for p in s["pos"][:2])
+        if max(abs(goal[0] - x), abs(goal[1] - y)) != 1 or self.hostiles(s, 20):
+            return False
+        sides.add((x, y))
+        near = [(goal[0] + i, goal[1] + j) for i in (-1, 0, 1) for j in (-1, 0, 1) if i or j]
+        for nx, ny in sorted(near, key=lambda n: abs(n[0] - x) + abs(n[1] - y)):
+            if (nx, ny) in sides or max(abs(nx - x), abs(ny - y)) != 1:
+                continue
+            sides.add((nx, ny))
+            self.travel(f"{nx - x} {ny - y}", self.state())
+            if [p // size for p in self.state()["pos"][:2]] == [nx, ny]:
+                self.say("no way in on that side: round to the next one")
+                return True
+        return False
 
     def travel(self, target, s, must=False):
         """Around the places marked as dangerous if there is a way; what is there sees little by night."""
