@@ -2310,6 +2310,10 @@ class Autopilot:
                 go_on()
             else:
                 r = self.ask(f"make {what}")
+                if "rotten components" in str(r):
+                    self.ask("act NO")
+                    self.close()
+                    raise Stop(f"only rotten things left for {what}")
                 if not r["ok"]:
                     raise Stop(f"cannot make {what}: {r.get('error', '')}")
                 self.undisturbed("state", again=f"use {half}")
@@ -2594,7 +2598,7 @@ class Autopilot:
         choice, times = self.handback(
             "health", "; ".join(f"{k}: {v[1]}" + (" (new or worse)" if k in worse else "") for k, v in bad.items()), options,
             f"{clock}. {self.describe(s, [])} All parts: " + ", ".join(f"{k} {self.bars(v)}" for k, v in s["hp"].items()) +
-            f". {s['hunger']}, {s['thirst']}, {s['tiredness']}. Eaten: {d}. At home {self.food_left()} portions, "
+            f". {s['hunger']}, {s['thirst']}, {s['tiredness']}. Eaten: {d}. At home {self.larder_told()}, "
             f"{self.glasses(True)} glasses of clean and {self.glasses(False)} of raw water. Ready to eat: {stock or 'nothing'}. "
             f"To cook: {raw or 'nothing'}.", "go")
         if choice == "rest":
@@ -2750,7 +2754,7 @@ class Autopilot:
         if self.trips.get("reported") == s["date"]:
             return
         self.trips["reported"] = s["date"]
-        self.say(f"=== {clock}: {self.food_left()} portions of food, {self.water_left():.1f} L of water, "
+        self.say(f"=== {clock}: {self.larder_told('of food')}, {self.water_left():.1f} L of water, "
                  f"{s.get('weight_feeling', 'weight unknown')}, worst of head and torso {self.worst_hp(s)} of 5 bars, {s['pain']}")
 
     def house(self, s):
@@ -2763,7 +2767,7 @@ class Autopilot:
                 + (f"THE HOUSE STANDS OPEN at @{hole[0]},{hole[1]}: enemies walk in there, and that is to be closed first, with heavy "
                    "furniture dragged into it. The house" if (hole := self.breach() or next(iter(self.gaps), None))
                    else "The locked house is safe and")
-                + f" holds {self.food_left()} portions of food "
+                + f" holds {self.larder_told('of food')} "
                 f"(three to four are eaten a day) and {self.water_left():.0f} L of water. "
                 f"The survivor is {s['hunger'] or 'fed'}, {s['thirst'] or 'not thirsty'}. "
                 f"Bandages in the pocket: {self.carried_bandages()}."
@@ -2778,6 +2782,7 @@ class Autopilot:
         todo = {f"fetch_{i + 1}": a for i, a in enumerate(self.food_spots()[:4])}
         todo |= {f"forage_{i + 1}": a for i, a in enumerate(self.wild_places()[:4])}
         todo |= {f"eggs_{i + 1}": a for i, a in enumerate(self.egg_rounds())}
+        todo |= {f"wood_{i + 1}": a for i, a in enumerate(self.wood_rounds())}
         for _v, name, x, y, dist, risk in self.options():  # next door, or far out where few houses stand: worth a look by day too
             if (dist <= 4 or risk < 2) and not self.avoided(x, y) and sum(k.startswith("loot") for k in todo) < 4 and \
                     (facts := self.way_facts(x, y)):
@@ -3474,8 +3479,15 @@ class Autopilot:
                 return False
             _d, x, y, kind = todo[0]
             self.undisturbed(f"goto @{x},{y} 1")
+            self.seen.pop(f"{x},{y},{cz}", None)
             self.note_items(self.do("look 2"))
-            if kind in ("plank", "wooden panel"):  # too long for any bag
+            if kind not in str(self.seen.get(f"{x},{y},{cz}")):  # the note was old; what lies in reach may be the burnt rest
+                continue
+            r = {"ok": False}
+            if kind in self.BILLETS:
+                r = self.ask(f"take @{x},{y} {kind}")
+                self.activity("state")
+            if not r["ok"]:  # too long for any bag
                 held = self.state()
                 if held["wielding"] != "nothing":
                     self.dropped[self.plain(held["wielding"])] = held["pos"]
@@ -3484,9 +3496,6 @@ class Autopilot:
                     r = self.ask(f"wield {kind}")
                 if "Stop wielding" in str(r.get("menu")):
                     r = self.ask("pick Drop item")
-            else:
-                r = self.ask(f"take @{x},{y} {kind}")
-                self.activity("state")
             self.at_base()
             self.lay(tile, wood, kind)
             if self.wood_on(tile) <= have:
@@ -3609,8 +3618,12 @@ class Autopilot:
 
     def roast(self, tile, dish):
         """Make that dish and keep the fire going for it. Answers whether it is done."""
-        for _ in range(6):
-            self.light(tile, 5)
+        name = re.sub(r"^\d+ ", "", dish)
+        why = str((self.ask(f"recipes {name}").get("cannot_make") or {}).get(name, ""))
+        if "components are missing" in why and f"in progress {name}" not in str(self.ask("look 1 in progress").get("items")):
+            raise Stop(f"too little for {dish}, no fire is lit")  # six small eggs make one dish
+        for _ in range(8):
+            self.light(tile, 3)  # all that lies in a fire burns at the same time, so a small one lasts longer on the same wood
             if self.make(dish):
                 return True
         return False
@@ -3618,7 +3631,7 @@ class Autopilot:
     def cook(self):
         """Light the hearth beside the store, cook what is raw there, and boil water with what is left of the fire."""
         self.home()
-        with self.lamp_at_home(), self.coat_off():
+        with self.lamp_at_home(), self.coat_off(self.THICK):
             self.bring_water()
             self.at_base()
             x, y, _z = self.state()["pos"]
@@ -3634,7 +3647,7 @@ class Autopilot:
             for dish in {dish for _raw, dish, _own in self.DISHES if f"in progress {dish}" in lying}:
                 made += [f"the half done {dish}"] * self.roast(tile, dish)
             for n, raw, dish, _own in self.to_cook():
-                n = min(n, 4) if dish == "boiled noodles" else n
+                n = min(n, 4) if dish == "boiled noodles" else min(n, 20) if "berries" in dish else n  # cooked they keep no longer
                 if "nuts" in dish:  # 24 minutes a handful: by day only what is needed now, in the evening until bedtime
                     clock = self.clock(self.state())
                     n = min(n, max(3, int((23 - clock) / .4)) if clock >= 17 else
@@ -3683,7 +3696,8 @@ class Autopilot:
                     break
         self.say(f"cooled off: speed {before} -> {self.state()['speed']}, {s.get('warmth') or 'comfortable'}")
 
-    THICK = ("turnout coat", "turnout trousers", "flame-resistant hood", "flame-resistant gloves", "turnout boots")
+    THICK = ("turnout coat", "turnout trousers", "flame-resistant hood", "flame-resistant gloves", "turnout boots",
+             "full-face motorcycle helmet", "ballistic vest")
 
     @contextmanager
     def coat_off(self, names=("turnout coat", "flame-resistant hood", "flame-resistant gloves"), at=None):
@@ -3699,7 +3713,10 @@ class Autopilot:
             for name in off:
                 self.do(f"goto {at}") if at else self.at_base()
                 if not self.activity(f"wear {name}"):
-                    self.say(f"NOT PUT BACK ON: {name}")
+                    self.close()
+                    self.do(f"goto {at}") if at else self.at_base()
+                    if not (r := self.ask(f"wear {name}"))["ok"]:
+                        self.say(f"NOT PUT BACK ON: {name}: {r.get('error') or r.get('menu')}"[:200])
 
     def sip(self, tile):
         """Thirst comes before the dough, which takes all the clean water there is."""
@@ -3868,6 +3885,7 @@ class Autopilot:
         try:
             if self.at_hand("corpse of a " + self.PREY[1:]) or re.search("corpse of a " + self.PREY[1:], str(self.ask("inv"))):
                 self.butcher()
+            self.throw_out()
             self.crack_nuts()
             wet = self.glasses(True) + self.glasses(False)
             todo = [d for d in self.to_cook() if d[2] not in ("flatbread", "boiled noodles") or wet >= 2]
@@ -3958,6 +3976,7 @@ class Autopilot:
             dx, dy = (int(n) for n in where.split())
             self.go(f"{dx} {dy}")
         t0, picked, tried, heed, fights, hunts = self.hours(self.state()), 0, set(), 20, 0, 0
+        sated = False
         walked = [[p // 24 for p in self.state()["pos"][:2]]]
         self.full_bags, ate = False, -1
         while self.hours(self.state()) - t0 < float(hours):
@@ -3996,14 +4015,19 @@ class Autopilot:
                 continue
             look = self.do("look 45")
             cx, cy, _z = look["center"]
+            if where and not sated and self.berries() >= self.MOST_BERRIES:
+                sated = True
+                self.say("berries enough for two days: only what keeps from here on")
+            spoils = lambda name: sated and re.search(self.BERRY, name, re.I)
             near = sorted(((max(abs(f["dx"]), abs(f["dy"])) - self.plant_worth(f["name"]), f)
                            for f in look["features"] if re.search(self.PLANTS, f["name"], re.I) and
-                           not re.search(self.BARREN, f["name"], re.I) and (cx + f["dx"], cy + f["dy"]) not in tried),
+                           not re.search(self.BARREN, f["name"], re.I) and not spoils(f["name"]) and
+                           (cx + f["dx"], cy + f["dy"]) not in tried),
                           key=lambda a: a[0])
             lying = [(x, y, good) for i in look["items"] if max(abs(i["dx"]), abs(i["dy"])) <= 24 and
                      (x := cx + i["dx"], y := cy + i["dy"]) not in tried and (good := self.food_among(i["names"]))]
             for x, y, name in self.passed_by([cx, cy, _z], tried) if where else []:
-                if re.search(self.PLANTS, name, re.I) and not re.search(self.BARREN, name, re.I):
+                if re.search(self.PLANTS, name, re.I) and not re.search(self.BARREN, name, re.I) and not spoils(name):
                     near.append((max(abs(x - cx), abs(y - cy)) - self.plant_worth(name), {"dx": x - cx, "dy": y - cy, "name": name}))
                 elif (x, y) not in [lot[:2] for lot in lying] and (good := self.food_among([name])):
                     lying.append((x, y, good))
@@ -4043,6 +4067,28 @@ class Autopilot:
             picked += self.pick_plant(at)
         self.say(f"picked {picked} plants" if tried else "nothing to pick in sight")
         return picked
+
+    BERRY = r"(?:straw|black|rasp|huckle|blue|mul|elder|goose|cran)berr|mayapple"
+    MOST_BERRIES = 50  # they keep for two days and a half: no more than is eaten by then
+
+    def berries(self):
+        """Handfuls of berries not yet rotten, those carried and those last seen at home."""
+        base = self.base_tile() or [-999, -999, 0]
+        home = [n for at, names in self.seen.items() for n in names
+                if max(abs(a - b) for a, b in zip(map(int, at.split(",")), base)) <= 1]
+        mine = [n for line in self.ask("inv").get("inventory", []) for n in re.split(r", |: ", line)]
+        return sum(int(m[1] or 1) for n in home + mine if "rotten" not in n and " > " not in n
+                   and (m := re.match(rf"(?:(\d+) x )?(?:cooked |handfuls? of )?{self.BERRY}", n.strip())))
+
+    def throw_out(self):
+        """What is rotten goes to the front door: beside good food the game cooks with it."""
+        home = self.base_tile()
+        bad = [n for i in self.ask("look 1 (rotten)").get("items", []) for n in i["names"]]
+        count = sum(int((re.match(r"(\d+) x ", n) or [0, 1])[1]) for n in bad)
+        if count >= 10 and self.post_file.exists() and not self.hostiles(self.state(), 20):
+            post = json.loads(self.post_file.read_text())
+            self.haul(f"@{home[0]},{home[1]}", f"@{post[0]},{post[1]}", "(rotten)")
+            self.at_base()
 
     @staticmethod
     def plant_worth(name):
@@ -4494,6 +4540,113 @@ class Autopilot:
         self.say(f"eggs from {got} places")
         self.home()
         self.stash()
+
+    FUEL = re.compile(r"(?:\|. |\\. |\|\\ )?(?:(\d+) x )?(splintered wood|small wood block|straight stick|plank)\b")
+
+    def fuel(self, near, far=0):
+        """Known wood on this floor between so many tiles from the store, as {(x, y): {kind: how many}}."""
+        hx, hy, hz = self.base_tile()
+        out = {}
+        for at, names in self.seen.items():
+            x, y, z = map(int, at.split(","))
+            if z == hz and far <= max(abs(x - hx), abs(y - hy)) <= near:
+                for n in names:
+                    if (m := self.FUEL.match(n)) and "burnt" not in n:
+                        lot = out.setdefault((x, y), {})
+                        lot[m[2]] = lot.get(m[2], 0) + int(m[1] or 1)
+        return out
+
+    def fuel_count(self, lots):
+        """How much that is to burn, a plank counts for three; a meal takes about five, an evening of cooking ten to twenty."""
+        return sum(n * (3 if kind == "plank" else 1) for lot in lots.values() for kind, n in lot.items())
+
+    def wood_rounds(self):
+        """Where wood was seen lying, when little is left at home, as (facts, what to call)."""
+        here = self.fuel_count(self.fuel(14))
+        lots = {at: lot for at, lot in self.fuel(110, 15).items() if not self.avoided(at[0] // 24, at[1] // 24)}
+        for x, y in self.trips.get("no_haul", []):  # planks that stuck there once, behind a window
+            for at in [a for a in lots if max(abs(a[0] - x), abs(a[1] - y)) <= 2]:
+                lots[at].pop("plank", None)
+        lots = {at: lot for at, lot in lots.items() if lot}
+        if here >= 20 or not lots:
+            return []
+        hx, hy = self.base_tile()[:2]
+        far = lambda a, b: max(abs(a[0] - b[0]), abs(a[1] - b[1]))
+        def brings(group):
+            """One walk brings what fits the bags and a dozen planks, dragged."""
+            return min(40, sum(n for lot in group.values() for kind, n in lot.items() if kind != "plank")) + \
+                3 * min(self.PLANKS, sum(lot.get("plank", 0) for lot in group.values()))
+
+        best = lambda at: brings({a: lot for a, lot in lots.items() if far(a, at) <= 12}) / (40 + far(at, (hx, hy)))
+        out = []
+        while lots and len(out) < 2:
+            mid = max(lots, key=best)
+            group = {a: lot for a, lot in lots.items() if far(a, mid) <= 12}
+            lots = {a: lot for a, lot in lots.items() if a not in group}
+            if brings(group) >= 6 and (facts := self.way_facts(mid[0] // 24, mid[1] // 24)):
+                out.append((f"fetch firewood: about {brings(group)} pieces can be brought from {far(mid, (hx, hy))} m away and only {here} are left in the "
+                            f"house (without a fire no cooking and no boiled water), {facts}", lambda group=group: self.gather_wood(group)))
+        return out
+
+    PLANKS = 12  # as many are dragged at once
+
+    def drag_planks(self, piles, home):
+        """From the farthest pile to the nearest, each added to what already follows, then home; says how many came along."""
+        far = lambda a, b: max(abs(a[0] - b[0]), abs(a[1] - b[1]))
+        z, got, at = self.state()["pos"][2], 0, None
+        while piles and got < self.PLANKS:
+            nearer = [p for p in piles if at is None or far(p, home) <= far(at, home) + 2]
+            if not nearer:
+                break
+            goal = max(nearer, key=lambda p: far(p, home)) if at is None else min(nearer, key=lambda p: far(p, at))
+            n = piles.pop(goal)
+            if not self.undisturbed(f"goto @{goal[0]},{goal[1]}") or self.state()["pos"][:2] != list(goal):
+                continue
+            if self.ask("haul plank")["ok"]:
+                got, at = got + n, goal
+            self.seen.pop(f"{goal[0]},{goal[1]},{z}", None)
+        if not got:
+            return 0
+        self.undisturbed(f"goto @{home[0]},{home[1]}")
+        x, y = self.state()["pos"][:2]
+        self.do("haul")
+        self.note_items(self.do("look 12"))
+        came = self.fuel(3).get(tuple(home[:2]), {}).get("plank", 0)
+        came = came or far((x, y), home) <= 14
+        if not came:
+            self.trips.setdefault("no_haul", []).append([x, y])
+        self.say(f"dragged {got} planks, " + ("they are home" if came else f"they stayed behind near @{x},{y}"))
+        return got
+
+    def gather_wood(self, group):
+        """What fits the bags goes in; planks, which fit in none, are dragged home behind him."""
+        self.keep_save()
+        self.wear_bag()
+        self.chosen, self.full_bags = True, False
+        home = self.base_tile()
+        try:
+            left = {at: lot for at, lot in group.items() if set(lot) - {"plank"}}
+            while left and not self.full_bags and int(re.sub(r"\D", "", str(self.state().get("carry", ""))) or 0) < 115:
+                x, y = self.state()["pos"][:2]
+                at = min(left, key=lambda a: max(abs(a[0] - x), abs(a[1] - y)))
+                self.go(f"@{at[0]},{at[1]}")
+                self.gather([(*at, [k for k in left.pop(at) if k != "plank"])])
+                self.note_items(self.do("look 12"))
+            stuck = self.trips.get("no_haul", [])
+            planks = {at: n for at, lot in self.fuel(110, 15).items() if at in group and (n := lot.get("plank", 0))
+                      and not any(max(abs(at[0] - x), abs(at[1] - y)) <= 2 for x, y in stuck)}
+            if planks:
+                self.drag_planks(planks, home)
+        except Died:
+            raise
+        except Stop as why:
+            self.say(f"cut short: {why}")
+        finally:
+            self.chosen = self.full_bags = False
+        self.home()
+        self.stash()
+        self.note_items(self.do("look 12"))
+        self.say(f"firewood in the house now: {self.fuel_count(self.fuel(14))}")
 
     def fetch_food(self):
         """The nearest of them."""
@@ -5012,7 +5165,7 @@ class Autopilot:
         if m := re.search(r"Yesterday: (\d+) kcal", "\n".join(lines)):
             self.diet = {"today": today, "yesterday": int(m[1]),
                          **{k.lower(): int(n) for k, n in re.findall(r"(Iron|Calcium|Vitamin C): (-?\d+)%", "\n".join(lines))}}
-        found, ends = [], None
+        found, ends, self.brief = [], None, set()
         for line in lines:
             if "CALORIES" in line and "QUENCH" in line:
                 heads = [h for h in ("CALORIES", "QUENCH", "JOY/MAX", "HEALTH", "SHELF LIFE") if h in line]  # empty columns are left out
@@ -5023,6 +5176,8 @@ class Autopilot:
                 name = re.split(r"\s{3,}", re.sub(r"^[|\s]*(\w(?=[ ▶]))?[ ▶]*", "", line))[0].strip()
                 cut = dict(zip(heads, (line[a:b] for a, b in zip([len(name)] + ends, ends))))
                 kcal, quench, joy = (int((re.search(r"[+-]\d+", cut.get(h, "")) or ["0"])[0]) for h in ("CALORIES", "QUENCH", "JOY/MAX"))
+                if re.search(r"hour|\b[1-3] days?\b", cut.get("SHELF LIFE", "")):
+                    self.brief.add(name)
                 found.append((name, kcal, quench, joy, bool(re.search(r"day|\b[1-4] week", cut.get("SHELF LIFE", "")))))
         self.larder = found
         return found, today, r
@@ -5086,12 +5241,12 @@ class Autopilot:
         return None
 
     def at_base(self):
-        """Walk to the store at home, once a call; False if already there or too far."""
+        """Walk to the very tile of the store at home, the hearth is next to it; False if already there or too far."""
         home = self.base_tile()
         self.to_floor(home)
         pos = self.state()["pos"]
         if not home or home[2] != pos[2] or max(abs(home[0] - pos[0]), abs(home[1] - pos[1])) > 25 or \
-                max(abs(home[0] - pos[0]), abs(home[1] - pos[1])) <= 1:
+                home[:2] == pos[:2]:
             return False
         return self.undisturbed(f"goto @{home[0]},{home[1]}")
 
@@ -5185,6 +5340,11 @@ class Autopilot:
 
     NO_FOOD = r"rotten|knife|bruised|masher|grater|wheel|board|flour|seeds|cookbook|empty"  # named after food, or not yet food
 
+    def larder_told(self, what=""):
+        n = self.food_left()
+        soon = min(n, self.trips.get("brief", 0))
+        return f"{n} portions {what}".strip() + (f" ({soon} of them spoil within three days)" if soon else "")
+
     def food_left(self):
         """Portions of 400 kcal at home that are eaten gladly, counted from the eating menu when he is there, else as
         last counted: names alone took soy sauce, flowers and a cheese long gone for five meals, and he starved on them."""
@@ -5199,7 +5359,7 @@ class Autopilot:
             lying = [n.split(" > ")[-1] for at, names in self.seen.items() for n in names
                      if max(abs(a - b) for a, b in zip(map(int, at.split(",")), base)) <= 1]
             count = {m[2].strip(): int(m[1]) for n in lying if (m := re.match(r"(\d+) x ([^(]+)", n))}
-            total = unroasted = 0
+            total = unroasted = brief = 0
             for name, kcal, quench, joy, _soon in found:
                 shelled = "shelled hickory nuts" in name  # roasting makes them good
                 if kcal < 15 or joy < -2 and not shelled or re.search(self.TOXIC_RAW, name) or re.search(self.ALCOHOL, name, re.I):
@@ -5215,7 +5375,9 @@ class Autopilot:
                 else:
                     total += kcal * int((re.match(r"(\d+) ", name) or re.search(r"\((\d+)\)", name) or [0, 1])[1])
                 unroasted += (total - before) * shelled
+                brief += (total - before) * (name in self.brief)
             self.trips["counted"], self.trips["portions"], self.trips["unroasted"] = now, round(total / 400), unroasted // 400
+            self.trips["brief"] = round(brief / 400)
             self.trips_file.write_text(json.dumps(self.trips))
         return self.trips.get("portions", 0)
 
@@ -5486,6 +5648,7 @@ class Autopilot:
             if not self.dark(s, -1):
                 todo |= {f"forage_{i + 1}": a for i, a in enumerate(self.wild_places()[:3])}
                 todo |= {f"eggs_{i + 1}": a for i, a in enumerate(self.egg_rounds())}
+                todo |= {f"wood_{i + 1}": a for i, a in enumerate(self.wood_rounds())}
                 todo |= {f"forage_{i + 1}": a for i, a in enumerate(self.wild_places()[:2])}
             if self.water_left() < 5 and self.water_known():
                 todo["water"] = self.WATER_TRIP, self.water_trip
