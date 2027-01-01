@@ -144,7 +144,8 @@ late. `CDDA_QUIET=1` gives the normal game, which is also what a game without th
 
 `campaign` has a circuit breaker. When rule and model disagree and the model is unsure while much is at stake, when a
 fight goes badly or does not end, when there is no way out, no place worth a trip, a day without more food, a bite with
-nothing to clean it, a question from the game or a plain mistake in the code, it stops and waits. `cdda-agent watch`
+nothing to clean it, thirst or hunger that will kill and nothing at home against it, a question from the game or a plain
+mistake in the code, it stops and waits. `cdda-agent watch`
 sleeps until then and shows what happened, the choices and the map. Now one can play by hand, with single commands or
 other skills, and then `cdda-agent answer CHOICE [xTIMES] [NOTE]` lets it go on; `answer stop` ends it. The answers are
 kept in `breaker.jsonl`, to make better rules from. `campaign HOURS alone` asks nobody.
@@ -154,7 +155,8 @@ bleeding, or when the enemies ahead are more than 1.2 times as strong. Before a
 fight it takes up the weapon that suits the enemy: a blade is quick and cheap in
 breath but does nothing to armour, there a heavy bar is better. By night it
 counts on more of them than it sees, and after one trip it goes out again the
-same night only if he is whole. He gets up for hunger and thirst about every
+same night only if he is whole. With no water left and the throat parched he takes
+any known way to it, by day as well. An enemy that comes no closer for 20 turns is left alone. He gets up for hunger and thirst about every
 hour, and his lamp is put out before he sleeps.
 
 What helped, in the order to do it: a house with a windowless room next to the

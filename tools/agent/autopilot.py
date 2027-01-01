@@ -762,9 +762,12 @@ class Autopilot:
             self.stalked(s)
             closer, last = foes[0]["dist"] < last, foes[0]["dist"]
             ignored = ignored + 1 if moves[-1:] == ["wait"] and not closer else 0
-            if ignored >= 3 and last > 8 and self.bars(s["stamina"]) >= 4:
+            # far off it has not noticed us; nearer, water or a fence is between us, if it stays put that long
+            if ignored >= (3 if last > 8 else 20) and last > 2 and self.bars(s["stamina"]) >= 4:
                 self.say(f"left alone: {foes[0]['name']} {last} m away does not come")
                 self.guarded(s, foes[0])
+                if bags:
+                    self.fetch(bags, bags_at, min(12, last - 1))
                 return "alone"
             if s["wielding"] != "nothing":
                 weapon = weapon or s["wielding"]
@@ -973,9 +976,9 @@ class Autopilot:
     def short(name):
         return re.split(r" [>(\[]", re.sub(r"^[^\w]+", "", name))[0].replace(",", " ")
 
-    def fetch(self, bags, at):
+    def fetch(self, bags, at, clear=12):
         """Take up the bags again that were put down for a fight."""
-        if self.hostiles(self.state(), 12) or not self.do(f"goto @{at[0]},{at[1]}")["ok"]:
+        if self.hostiles(self.state(), clear) or not self.do(f"goto @{at[0]},{at[1]}")["ok"]:
             self.say(f"LEFT BEHIND at @{at[0]},{at[1]}: " + ", ".join(bags))
             return
         for bag in bags:
@@ -2161,10 +2164,12 @@ class Autopilot:
             raise Stop("no base yet, set it with `auto base`")
         self.walk_to(json.loads(self.base_file.read_text()))
 
+    desperate = False  # out for water with none left: a dangerous way is better than none
+
     def travel(self, target, s, must=False):
         """Around the places marked as dangerous if there is a way; what is there sees little by night."""
         r = self.do("travel " + target)
-        if not r["ok"] and "'anyway'" in r["error"] and (must or self.dark(s)):
+        if not r["ok"] and "'anyway'" in r["error"] and (must or self.desperate or self.dark(s)):
             r = self.do(f"travel {target} anyway")
         if "deep water" in r.get("stopped", ""):  # it draws a straight line even across a pond
             self.ashore(s)
@@ -2348,9 +2353,9 @@ class Autopilot:
                 if dish == "flatbread":  # 11 spoons and two glasses each
                     n = min(n // 11, 3)
                 if dish == "boiled noodles" and self.at_hand("clean water") < n:
-                    self.boil(tile, 8)
+                    self.boil(tile, 16)
                 if dish == "flatbread" and n and self.at_hand("clean water") < 2 * n:  # two glasses each
-                    self.boil(tile, 8)
+                    self.boil(tile, 16)
                     n = min(n, self.at_hand("clean water") // 2)
                 while n > 0:
                     some = min(n, 1 if dish == "flatbread" else 4)
@@ -2363,7 +2368,7 @@ class Autopilot:
                     n -= some
                     made.append(f"{some} {dish}")
             if self.at_hand("(?<!clean )water") and self.litres() >= 1:
-                self.boil(tile, 8)
+                self.boil(tile, 16)
             self.arm()
         self.say("cooked: " + (", ".join(made) or "nothing"))
 
@@ -2675,6 +2680,13 @@ class Autopilot:
 
     def water(self):
         """By night with all empty jugs and bottles to the best known water, and home again."""
+        self.desperate = bool(re.search("dehydr|parched", self.state()["thirst"], re.I)) and self.litres() < .25
+        try:
+            self.fetch_water()
+        finally:
+            self.desperate = False
+
+    def fetch_water(self):
         self.home()
         with self.lamp_at_home():
             self.undisturbed("take " + self.EMPTIES)
@@ -2685,7 +2697,8 @@ class Autopilot:
             spots += [(float(m[1]), *map(int, at.split(","))) for m in litres if m]
         now, failed = self.hours(self.state()), self.trips.setdefault("no_water", {})
         spots = sorted((-min(10, much) / (3 + max(abs(x - hx), abs(y - hy)) / 24), x, y)
-                       for much, x, y, z in spots if z == hz and now - failed.get(f"{x},{y}", -99) > 24)
+                       for much, x, y, z in spots
+                       if z == hz and not 0 <= now - failed.get(f"{x},{y}", -99) <= (2 if self.desperate else 24))
         if not spots:
             raise Stop("no water known, look at toilets, tubs and streams with `search`")
         for tried, (_score, x, y) in enumerate(spots[:4]):
@@ -2710,7 +2723,8 @@ class Autopilot:
                 raise
             except Stop as why:
                 self.say(f"cut short: {why}")
-                failed[f"{x},{y}"] = now  # the next best place, unless something is after him
+                if "'anyway'" not in str(why):  # that way is open again by night
+                    failed[f"{x},{y}"] = now  # the next best place, unless something is after him
                 self.trips_file.write_text(json.dumps(self.trips))
                 if self.hostiles(self.state(), 20):
                     break
@@ -2753,6 +2767,8 @@ class Autopilot:
     def in_den(self, s):
         den = self.den_tile()
         return bool(den) and den[2] == s["pos"][2] and max(abs(den[i] - s["pos"][i]) for i in (0, 1)) <= 1
+
+    begged = -99  # when help was last asked for against thirst or hunger
 
     def meet_needs(self):
         failed, full = set(), set()
@@ -2825,6 +2841,11 @@ class Autopilot:
         self.lacking |= failed - full
         if news:
             self.say("nothing at hand against: " + ", ".join(news))
+        dying = [w for w in failed - full if re.search("dehydr|parched|starv", w, re.I)]
+        if dying and not self.away(s) and now - self.begged > 3:  # he would wait at home until it kills him
+            self.begged = now
+            self.handback("dying", f"{', '.join(dying)}, and nothing at home against it", {"go": "carry on"},
+                          self.describe(self.state(), []))
 
     def soothe(self):
         """A pill from the pocket when out: pain slows, and the slow are caught."""
@@ -3131,15 +3152,16 @@ class Autopilot:
 
     def fit_for_trip(self, hp=4, pain=True):
         """Sleep and heal at home by day, until it is dark."""
-        dry = bare = False
+        bare, dry = False, -99
         self.kitchen()
         for _ in range(48):
             self.needs()
             s = self.state()
             parched = re.search("dehydr|parched", s["thirst"], re.I)
             fit = not self.unfit(s) and self.worst_hp(s) >= 3 and re.search("thirst", s["thirst"], re.I)
-            if not dry and (self.dark(s) or parched or fit and self.litres() < 0.5):  # with nothing left also by day
-                dry = True  # once: with few jugs it stays low
+            now = self.hours(s)  # with few jugs it stays low, so once; but with nothing left again and again, also by day
+            if dry < 0 and self.dark(s) or now - dry > 2 and (parched or fit and self.litres() < 0.5):
+                dry = now
                 self.water_low()
                 continue
             if not self.dark(s) and self.worst_hp(s) >= 2:  # what lies about the house gets up again
