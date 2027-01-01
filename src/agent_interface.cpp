@@ -912,9 +912,16 @@ void write_surroundings( JsonOut &json, int radius, const std::string &filter )
     json.end_array();
 }
 
+// Where trips start: from a basement that is the ground above it, whose map is the one of use.
+tripoint_abs_omt pos_above_ground()
+{
+    const tripoint_abs_omt p = get_avatar().pos_abs_omt();
+    return tripoint_abs_omt( p.xy(), std::max( p.z(), 0 ) );
+}
+
 void write_overmap( JsonOut &json, int radius )
 {
-    const tripoint_abs_omt center = get_avatar().pos_abs_omt();
+    const tripoint_abs_omt center = pos_above_ground();
     json.member( "place", display::current_position_text( center ) );
     json.member( "overmap" );
     json.start_array();
@@ -1569,6 +1576,10 @@ wait_result drop_items( const std::string &line, const std::vector<std::string> 
             continue;
         }
         for( item *it : outer->all_items_container_top() ) {
+            const item_pocket *pocket = outer->contained_where( *it );
+            if( pocket && !pocket->is_type( pocket_type::CONTAINER ) ) {
+                continue;  // the charge of a watch is no thing to put down: the game fails at it
+            }
             const std::string name = plain_name( *it );
             const auto match = std::find_if( names.begin(), names.end(),
             [&name]( const std::pair<std::string, int> &n ) {
@@ -1796,7 +1807,7 @@ wait_result travel( const std::string &line, const std::vector<std::string> &wor
 void write_route( JsonOut &json, const tripoint_rel_omt &to, const bool anyway )
 {
     const avatar &u = get_avatar();
-    const tripoint_abs_omt from = u.pos_abs_omt();
+    const tripoint_abs_omt from = pos_above_ground();
     const bool driving = u.in_vehicle && u.controlling_vehicle;
     std::vector<tripoint_abs_omt> path = overmap_ui::get_overmap_path_to( from + to, driving );
     if( path.empty() && anyway ) {

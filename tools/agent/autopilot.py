@@ -522,6 +522,7 @@ class Autopilot:
 
     def to_den(self):
         """Go to the den if it is near, or else home, and shut the doors."""
+        self.to_floor(self.den_tile() or self.base_tile())
         s = self.state()
         if self.stalked(s):  # the round of the other doors would lead to what waits out there
             den = self.den_tile()
@@ -2774,6 +2775,9 @@ class Autopilot:
 
     def travel(self, target, s, must=False):
         """Around the places marked as dangerous if there is a way; what is there sees little by night."""
+        while s["pos"][2] < 0:  # no way leads anywhere from a basement
+            self.climb(s, 0)
+            s = self.state()
         r = self.do("travel " + target)
         if not r["ok"] and "'anyway'" in r["error"] and (must or self.desperate or self.chosen or self.dark(s)):
             r = self.do(f"travel {target} anyway")
@@ -2819,6 +2823,17 @@ class Autopilot:
                 return
         raise Stop("that is on another floor, and no stairs " + ("up" if way > 0 else "down") + " are known here")
 
+    def to_floor(self, tile):
+        """In the house, but upstairs or downstairs of @p tile: take the stairs. Whether he is on its floor now."""
+        for _ in range(4):
+            s = self.state()
+            if not tile or tile[2] == s["pos"][2]:
+                return True
+            if max(abs(tile[i] - s["pos"][i]) for i in (0, 1)) > 25:
+                return False
+            self.climb(s, tile[2])
+        return False
+
     def walk_to(self, pos):
         """To a tile by its absolute position, however far."""
         x, y, z = pos
@@ -2832,16 +2847,16 @@ class Autopilot:
                 self.delayed(s, f"to @{x},{y}" + (" (home)" if [x, y, z] == list(self.base_tile() or ()) else ""))
                 if self.fight() != "alone":
                     continue
-            if pz != z:
+            if pz != z and (pz < 0 or max(abs(x - px), abs(y - py)) <= 24):
                 self.climb(s, z)
                 continue
             far = (x // 24 - px // 24, y // 24 - py // 24)
             r = None
-            if max(abs(x - px), abs(y - py)) <= 55:
+            if max(abs(x - px), abs(y - py)) <= 55 and pz == z:
                 r = self.do(f"goto @{x},{y}")
             if (not r or not r["ok"]) and far != (0, 0):
                 r = self.travel(f"{far[0]} {far[1]}", s, True)
-            if (not r or not r["ok"]) and max(abs(x - px), abs(y - py)) <= 55:
+            if (not r or not r["ok"]) and max(abs(x - px), abs(y - py)) <= 55 and pz == z:
                 # smoke of the own oven lies on the tile: beside it will do, or a few minutes until it is gone
                 r = self.do(f"goto @{x},{y} 1")
                 if r["ok"] and self.state()["pos"] != s["pos"]:
@@ -4329,7 +4344,9 @@ class Autopilot:
 
     def at_base(self):
         """Walk to the store at home, once a call; False if already there or too far."""
-        home, pos = self.base_tile(), self.state()["pos"]
+        home = self.base_tile()
+        self.to_floor(home)
+        pos = self.state()["pos"]
         if not home or home[2] != pos[2] or max(abs(home[0] - pos[0]), abs(home[1] - pos[1])) > 25 or \
                 max(abs(home[0] - pos[0]), abs(home[1] - pos[1])) <= 1:
             return False
@@ -4337,7 +4354,9 @@ class Autopilot:
 
     def at_store(self, wanted):
         """At home: walk to where such food or drink stands in the house, each place once a call."""
-        home, pos = self.base_tile(), self.state()["pos"]
+        home = self.base_tile()
+        self.to_floor(home)
+        pos = self.state()["pos"]
         if not home or home[2] != pos[2] or max(abs(home[0] - pos[0]), abs(home[1] - pos[1])) > 25:
             return False
         for spot in ("", f"@{home[0]},{home[1]}"):
