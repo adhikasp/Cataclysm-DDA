@@ -74,11 +74,12 @@ def draw_gun(f, t):
 @move
 def take_weapon(f, t):
     plain = f.guns.plain
-    if t.in_hand and f.weapon and plain(f.weapon) != plain(t.s["wielding"]) and not t.held and "take_weapon" not in f.useless and \
-            f.game.ask(f"look 1 {plain(f.weapon)}").get("items"):
-        t.near_by = True
-        yield "take_weapon", f"put the gun away and take up your {f.weapon}, it lies at your feet: the better one when they are next to " \
-            "you; whoever walks off leaves it behind", lambda: f.gear.wield(plain(f.weapon))
+    if t.in_hand and f.weapon and plain(f.weapon) != plain(t.s["wielding"]) and not t.held and "take_weapon" not in f.useless:
+        t.near_by = bool(f.game.ask(f"look 1 {plain(f.weapon)}").get("items"))
+        if t.near_by or f.gear.carried(plain(f.weapon)):
+            yield "take_weapon", f"put the gun away and take up your {f.weapon}" + (
+                ", it lies at your feet: the better one when they are next to you; whoever walks off leaves it behind" if t.near_by else
+                " again: the better one when they are next to you"), lambda: f.gear.wield(plain(f.weapon))
     elif t.s["wielding"] == "nothing" and not f.unarmed:
         t.near_by = bool(f.weapon and f.game.ask(f"look 1 {f.weapon}").get("items"))
         yield "take_weapon", f"spend a turn to pick up your own {f.weapon}, it lies at your feet; whoever walks off leaves it behind" \

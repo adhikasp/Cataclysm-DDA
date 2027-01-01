@@ -2,7 +2,7 @@
 import unittest
 
 from pilot.fight import Fight, Turn
-from pilot.moves import MOVES
+from pilot.moves import MOVES, take_weapon
 
 from .fake import ZOMBIE, Game, pilot
 from .test_mind import Model
@@ -20,7 +20,7 @@ class AFight(unittest.TestCase):
         self.stance, self.blows = "fight", 0
         self.p.combat.strike = self.strike
         self.p.combat.search_the_dead = self.p.body.treat = lambda: None
-        self.p.foes.odds = lambda *_a: self.odds
+        self.odds_of, self.p.foes.odds = self.p.foes.odds, lambda *_a, **_k: self.odds
         self.odds, self.dies_after = .3, 3
 
     def handback(self, kind, why, options, text="", rule=None):
@@ -80,6 +80,25 @@ class AFight(unittest.TestCase):
         self.stance = "fight"
         _fight, t = self.turn({"dist": 5, "dx": 5}, outside=True)
         self.assertNotIn("carry_on", t.options)
+
+    def test_a_loaded_gun_is_no_club(self):
+        cop = {"name": "feral cop", "attitude": "hostile", "dist": 9, "health": "|||||", "harm": 4}
+        bar = self.odds_of({**self.g.reply(), "wielding": "Halligan bar"}, [cop])
+        gun = {**self.g.reply(), "wielding": "Glock carry pistol"}
+        self.assertEqual(bar, self.odds_of(gun, [{**cop, "harm": .3}], loaded=True))
+        self.assertEqual(bar, self.odds_of(gun, [{**cop, "harm": .3}]))
+        self.assertGreater(self.odds_of(gun, [{**cop, "harm": .3}], loaded=False), 2 * bar)  # with no rounds it is one
+
+    def test_his_own_weapon_comes_out_of_the_bags_again(self):
+        self.p.guns.at_hand = lambda: [(2, "Glock carry pistol")]
+        self.p.guns.aims = lambda: ({"Regular": (100, 60, "Good: 60%")}, "zombie")
+        fight, t = self.turn({"dist": 9, "dx": 9}, wielding="Glock carry pistol")
+        self.assertTrue(t.in_hand)
+        self.assertIn("shoot_regular", t.options)
+        fight.weapon = "crowbar"  # with which he came into this fight
+        for carried in (True, False):
+            self.p.gear.carried = lambda name: carried and name == "crowbar"
+            self.assertEqual(carried, "take_weapon" in [key for key, _text, _call in take_weapon(fight, t)])
 
     def doubt(self, foes, moves=10, said=None, sure=0, asked_hp=5, **state):
         fight, t = self.turn(*foes, **state)

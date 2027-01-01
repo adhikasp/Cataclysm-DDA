@@ -151,11 +151,12 @@ class Fight(Part):
         t.pressed = self.house.pressed(foes)
         t.sides, t.gap = self.house.narrow(s, foes)
         t.hidden = self.foes.unseen(s, foes)
-        t.odds, t.breath = self.foes.odds(s, foes, t.sides <= 1) + t.hidden, self.body.bars(s["stamina"])
+        t.breath = self.body.bars(s["stamina"])
         t.near_by = False  # his own weapon lies at his feet
         t.guns = self.guns.at_hand() if self.armed and foes[0]["dist"] <= 15 else []
         self.armed = bool(t.guns) or foes[0]["dist"] > 15
         t.in_hand = bool(t.guns) and self.guns.plain(t.guns[0][1]) in self.guns.plain(s["wielding"])
+        t.odds = self.foes.odds(s, foes, t.sides <= 1, loaded=t.in_hand) + t.hidden
         t.aims, t.aimed_at = self.guns.aims() if t.in_hand and not t.crawls else ({}, "")
         # nobody outruns the quick ones, but they can be led away from the rest and fought alone
         t.slow = [c for c in foes if self.foes.pace(c) < 1.25] or foes

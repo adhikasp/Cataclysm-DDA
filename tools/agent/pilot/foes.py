@@ -3,7 +3,7 @@ import json
 import re
 
 from .part import Part
-from .tables import DANGER, HABITS, danger_of, first_match
+from .tables import DANGER, GUN, HABITS, danger_of, first_match
 
 
 class Foes(Part):
@@ -42,9 +42,11 @@ class Foes(Part):
                 "".join(f" A {c['name']}: {habit}." for name, c in {c["name"]: c for c in foes}.items()
                         if (habit := first_match(HABITS, name, ""))))
 
-    def odds(self, s, foes, narrow=False):
+    def odds(self, s, foes, narrow=False, loaded=None):
         """The enemies' strength over ours; 1 is an even fight. In the open several at once hold, crush and
-        surround, so a group is worth much more than its members; in a @p narrow place they come one by one."""
+        surround, so a group is worth much more than its members; in a @p narrow place they come one by one.
+        A @p loaded gun in hand is no club: what it would do as one says nothing."""
+        loaded = bool(re.search(GUN, s["wielding"], re.I)) if loaded is None else loaded
         group = sum(min(1, 15 / max(c["dist"], 1)) for c in foes)
         crowd = .7 if narrow else 1 + .25 * max(0, group - 1)
         pain = first_match([("mild", .95), ("moderate", .85), ("distract", .7), (".", .5)], s["pain"], 1)
@@ -52,7 +54,7 @@ class Foes(Part):
         first = min(foes, key=lambda c: c["dist"], default=None)
         blunt = bool(first and re.search(self.ARMOURED, first["name"], re.I) and re.search(self.gear.BLADES, s["wielding"], re.I))
         harm = first.get("harm") if first else None  # the game's figure for this weapon on this enemy, armour taken off
-        vain = 2 if blunt else 1 if harm is None else min(4, max(1, 1.5 / max(harm, .1)))
+        vain = 1 if loaded else 2 if blunt else 1 if harm is None else min(4, max(1, 1.5 / max(harm, .1)))
         return self.danger(foes) * crowd * vain / max(ours, .1)
 
     @staticmethod
@@ -73,7 +75,7 @@ class Foes(Part):
         if s.get("can_run") is False:
             text += " Running is not possible."
         for name, harm in {c["name"]: c["harm"] for c in s.get("creatures", []) if c["attitude"] == "hostile" and
-                           c["dist"] <= 30 and c.get("harm", 9) < 1}.items():
+                           c["dist"] <= 30 and c.get("harm", 9) < 1 and not re.search(GUN, s["wielding"], re.I)}.items():
             text += f" Blows with what is in hand do next to nothing to the {name} ({harm} damage per second)" + \
                 (": points and edges slide off bones, a heavy blunt thing breaks them." if "skelet" in name else ".")
         if re.match(r"(\|\.|\\\.|\.)", s["wielding"]):

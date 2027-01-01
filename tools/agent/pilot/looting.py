@@ -1,6 +1,7 @@
 """Searching places and bringing home what is worth it."""
 import json
 import re
+from contextlib import nullcontext
 
 from .part import Died, Part, Stop
 from .skills import skill
@@ -105,7 +106,8 @@ class Looting(Part):
         tries[key] = [tries.get(key, [0])[0] + 1, self.sky.hours(self.game.state())]
         self.notes.trips_file.write_text(json.dumps(self.notes.trips))
         here = self.game.state()["pos"]
-        self.loot(f"{x - here[0] // 24} {y - here[1] // 24}")
+        with self.errands.meant():
+            self.loot(f"{x - here[0] // 24} {y - here[1] // 24}")
         if tile not in self.treasures():
             tries.pop(key, None)
 
@@ -374,24 +376,22 @@ class Looting(Part):
         been[f"{mx},{my}"] = now
         self.notes.trips_file.write_text(json.dumps(self.notes.trips))
         self.notes.keep_save()
-        self.errands.chosen = True  # picked with all that is known of the way: old marks beside it no longer forbid it
-        try:
-            self.gear.wear_bag()
-            if dx or dy:
-                self.walking.go(f"{dx} {dy}")
-            self.wilds.gather(lots)
-        except Died:
-            raise
-        except Stop as why:
-            self.game.say(f"cut short: {why}")
-            tries = self.notes.trips.setdefault("tries", {})
-            tries[f"{mx},{my}"] = tries.get(f"{mx},{my}", 0) + 1
-            been[f"{mx},{my}"] = now - 56 if tries[f"{mx},{my}"] < 3 else now  # again in 16 hours, or in three days
-            if self.sky.hours(self.game.state()) - now < .25:  # hardly out of the door: what stood there will have moved in an hour
-                been[f"{mx},{my}"] = now - 71
-            self.notes.trips_file.write_text(json.dumps(self.notes.trips))
-        finally:
-            self.errands.chosen = False
+        with self.errands.meant():
+            try:
+                self.gear.wear_bag()
+                if dx or dy:
+                    self.walking.go(f"{dx} {dy}")
+                self.wilds.gather(lots)
+            except Died:
+                raise
+            except Stop as why:
+                self.game.say(f"cut short: {why}")
+                tries = self.notes.trips.setdefault("tries", {})
+                tries[f"{mx},{my}"] = tries.get(f"{mx},{my}", 0) + 1
+                been[f"{mx},{my}"] = now - 56 if tries[f"{mx},{my}"] < 3 else now  # again in 16 hours, or in three days
+                if self.sky.hours(self.game.state()) - now < .25:  # hardly out of the door: what stood there will have moved in an hour
+                    been[f"{mx},{my}"] = now - 71
+                self.notes.trips_file.write_text(json.dumps(self.notes.trips))
         self.house.home()
         self.gear.stash()
         self.notes.note_items(self.game.do("look 4"))
@@ -427,8 +427,8 @@ class Looting(Part):
     @skill("loot [PLACE...]")
     def loot_skill(self, place=""):
         """Go to a place, by name or DX DY, search it, pulp, and bring everything home."""
-        self.errands.chosen = bool(place)
-        self.loot(place)
+        with self.errands.meant() if place else nullcontext():
+            self.loot(place)
 
     @skill("search [TILES] [TEXT...]")
     def search_skill(self, tiles=None, text=""):

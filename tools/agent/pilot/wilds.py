@@ -251,14 +251,12 @@ class Wilds(Part):
         self.notes.keep_save()
         try:
             self.gear.wear_bag()
-            self.errands.chosen = True
-            self.forage(f"{x - here[0]} {y - here[1]}")
+            with self.errands.meant():
+                self.forage(f"{x - here[0]} {y - here[1]}")
         except Died:
             raise
         except Stop as why:
             self.game.say(f"cut short: {why}")
-        finally:
-            self.errands.chosen = False
         self.gear.stash()
         self.notes.note_items(self.game.do("look 4"))
 

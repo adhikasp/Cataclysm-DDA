@@ -188,51 +188,50 @@ class Hunting(Part):
         got = 0
         self.notes.keep_save()
         self.bring_rocks()
-        self.errands.chosen = True
-        try:
-            queue, began = list(group[:5]), self.sky.hours(self.game.state())
-            for _ in range(8):
-                here = [p // 24 for p in self.game.state()["pos"][:2]]
-                hens, been = (self.notes.trips.setdefault(k, {}) for k in ("hens", "egg_rounds"))  # a question on the way reads them anew
-                far = lambda at: max(abs(at[0] - here[0]), abs(at[1] - here[1]))
-                fresh = [at for k, when in hens.items() if when >= began and been.get(k, 0) < began
-                         for at in [tuple(map(int, k.split(",")))] if far(at) <= 2 and not self.places.avoided(*at)]
-                if not fresh + queue:
-                    break
-                x, y = min(fresh or queue, key=far)  # birds wander: go where one was seen on this very walk
-                queue = [at for at in queue if at != (x, y)]
-                been[f"{x},{y}"] = self.sky.hours(self.game.state())
-                try:
-                    if [x, y] != here:
-                        self.walking.go(f"{x - here[0]} {y - here[1]}")
-                except Stop as why:
-                    if "no known way" not in str(why):
-                        raise
-                    continue  # the other patches may be open
-                tried = set()
-                for _ in range(20):
-                    look = self.game.ask("look 40 egg")
-                    cx, cy = look["center"][:2]
-                    eggs = [(max(abs(i["dx"]), abs(i["dy"])), cx + i["dx"], cy + i["dy"], n) for i in look["items"] for n in i["names"]
-                            if re.search(r"\begg\b(?! carton)", n) and "rotten" not in n]
-                    eggs = [e for e in eggs if e[1:3] not in tried]
-                    if not eggs:
+        with self.errands.meant():
+            try:
+                queue, began = list(group[:5]), self.sky.hours(self.game.state())
+                for _ in range(8):
+                    here = [p // 24 for p in self.game.state()["pos"][:2]]
+                    hens, been = (self.notes.trips.setdefault(k, {}) for k in ("hens", "egg_rounds"))  # a question on the way reads them anew
+                    far = lambda at: max(abs(at[0] - here[0]), abs(at[1] - here[1]))
+                    fresh = [at for k, when in hens.items() if when >= began and been.get(k, 0) < began
+                             for at in [tuple(map(int, k.split(",")))] if far(at) <= 2 and not self.places.avoided(*at)]
+                    if not fresh + queue:
                         break
-                    _far, ex, ey, name = min(eggs)
-                    tried.add((ex, ey))
-                    self.walking.go(f"@{ex},{ey}")
-                    self.wilds.gather([(ex, ey, [name])])
-                    got += 1
-                self.hunt_birds()
-                if self.notes.trips["hens"].get(f"{x},{y}", began) < began:
-                    del self.notes.trips["hens"][f"{x},{y}"]  # none there any more
-        except Died:
-            raise
-        except Stop as why:
-            self.game.say(f"cut short: {why}")
-        finally:
-            self.errands.chosen = False
-            self.notes.trips_file.write_text(json.dumps(self.notes.trips))
+                    x, y = min(fresh or queue, key=far)  # birds wander: go where one was seen on this very walk
+                    queue = [at for at in queue if at != (x, y)]
+                    been[f"{x},{y}"] = self.sky.hours(self.game.state())
+                    try:
+                        if [x, y] != here:
+                            self.walking.go(f"{x - here[0]} {y - here[1]}")
+                    except Stop as why:
+                        if "no known way" not in str(why):
+                            raise
+                        continue  # the other patches may be open
+                    tried = set()
+                    for _ in range(20):
+                        look = self.game.ask("look 40 egg")
+                        cx, cy = look["center"][:2]
+                        eggs = [(max(abs(i["dx"]), abs(i["dy"])), cx + i["dx"], cy + i["dy"], n) for i in look["items"] for n in i["names"]
+                                if re.search(r"\begg\b(?! carton)", n) and "rotten" not in n]
+                        eggs = [e for e in eggs if e[1:3] not in tried]
+                        if not eggs:
+                            break
+                        _far, ex, ey, name = min(eggs)
+                        tried.add((ex, ey))
+                        self.walking.go(f"@{ex},{ey}")
+                        self.wilds.gather([(ex, ey, [name])])
+                        got += 1
+                    self.hunt_birds()
+                    if self.notes.trips["hens"].get(f"{x},{y}", began) < began:
+                        del self.notes.trips["hens"][f"{x},{y}"]  # none there any more
+            except Died:
+                raise
+            except Stop as why:
+                self.game.say(f"cut short: {why}")
+            finally:
+                self.notes.trips_file.write_text(json.dumps(self.notes.trips))
         self.game.say(f"eggs from {got} places")
         self.house.home()
         self.gear.stash()

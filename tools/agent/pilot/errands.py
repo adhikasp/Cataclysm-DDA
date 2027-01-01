@@ -1,6 +1,7 @@
 """Trips out of the house: what there is to do out there, which of it is worth it, and how it went."""
 import json
 import re
+from contextlib import contextmanager
 from typing import Callable, NamedTuple
 
 from .part import Interrupted, Part, Stop
@@ -42,6 +43,15 @@ class Errands(Part):
 
     def unwound(self):
         self.chosen = False
+
+    @contextmanager
+    def meant(self):
+        """A trip picked with all that is known of its way: the old marks of danger beside it no longer forbid it."""
+        before, self.chosen = self.chosen, True
+        try:
+            yield
+        finally:
+            self.chosen = before
 
     def thought_over(self, hours):
         """An errand by day was weighed and dropped a short while ago: the same is not asked again."""
@@ -153,16 +163,15 @@ class Errands(Part):
         """Loot that map tile, and remember how it went."""
         before = len(self.game.log_lines)
         hx, hy = (p // 24 for p in self.game.state()["pos"][:2])
-        self.chosen = True  # with the dangers on the way told beforehand
         broken = True
         try:
-            self.looting.loot(f"{x - hx} {y - hy}")
+            with self.meant():
+                self.looting.loot(f"{x - hx} {y - hy}")
             broken = False
         except Interrupted:
             self.game.say("cut short by a danger")
             raise
         finally:
-            self.chosen = False
             self.remember(x, y, name, self.game.log_lines[before:], broken)
 
     def remember(self, x, y, name, lines, broken):

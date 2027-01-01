@@ -225,6 +225,10 @@ class Gear(Part):
         return weapon.lower() in self.game.do("state")["wielding"].lower()
 
     @skill("recover NAME...")
+    def carried(self, name):
+        """Whether it is on him, in hand or in a bag."""
+        return name in str(self.game.ask(f"inv {name}").get("inventory", []))
+
     def recover(self, weapon):
         """Fetch the weapon that a fight took out of the hands; no weapon is worth going back hurt for."""
         s = self.game.do("state")

@@ -312,27 +312,28 @@ class Fire(Part):
         """What fits the bags goes in; planks, which fit in none, are dragged home behind him."""
         self.notes.keep_save()
         self.gear.wear_bag()
-        self.errands.chosen, self.gear.full_bags = True, False
+        self.gear.full_bags = False
         home = self.notes.base_tile()
-        try:
-            left = {at: lot for at, lot in group.items() if set(lot) - {"plank"}}
-            while left and not self.gear.full_bags and int(re.sub(r"\D", "", str(self.game.state().get("carry", ""))) or 0) < 115:
-                x, y = self.game.state()["pos"][:2]
-                at = min(left, key=lambda a: max(abs(a[0] - x), abs(a[1] - y)))
-                self.walking.go(f"@{at[0]},{at[1]}")
-                self.wilds.gather([(*at, [k for k in left.pop(at) if k != "plank"])])
-                self.notes.note_items(self.game.do("look 12"))
-            stuck = self.notes.trips.get("no_haul", [])
-            planks = {at: n for at, lot in self.fuel(110, 15).items() if at in group and (n := lot.get("plank", 0))
-                      and not any(max(abs(at[0] - x), abs(at[1] - y)) <= 2 for x, y in stuck)}
-            if planks:
-                self.drag_planks(planks, home)
-        except Died:
-            raise
-        except Stop as why:
-            self.game.say(f"cut short: {why}")
-        finally:
-            self.errands.chosen = self.gear.full_bags = False
+        with self.errands.meant():
+            try:
+                left = {at: lot for at, lot in group.items() if set(lot) - {"plank"}}
+                while left and not self.gear.full_bags and int(re.sub(r"\D", "", str(self.game.state().get("carry", ""))) or 0) < 115:
+                    x, y = self.game.state()["pos"][:2]
+                    at = min(left, key=lambda a: max(abs(a[0] - x), abs(a[1] - y)))
+                    self.walking.go(f"@{at[0]},{at[1]}")
+                    self.wilds.gather([(*at, [k for k in left.pop(at) if k != "plank"])])
+                    self.notes.note_items(self.game.do("look 12"))
+                stuck = self.notes.trips.get("no_haul", [])
+                planks = {at: n for at, lot in self.fuel(110, 15).items() if at in group and (n := lot.get("plank", 0))
+                          and not any(max(abs(at[0] - x), abs(at[1] - y)) <= 2 for x, y in stuck)}
+                if planks:
+                    self.drag_planks(planks, home)
+            except Died:
+                raise
+            except Stop as why:
+                self.game.say(f"cut short: {why}")
+            finally:
+                self.gear.full_bags = False
         self.house.home()
         self.gear.stash()
         self.notes.note_items(self.game.do("look 12"))

@@ -219,12 +219,13 @@ class Water(Part):
     @skill("water")
     def provide(self, settled=False):
         """With all empty jugs and bottles to one of the known waters, and home again."""
-        self.errands.chosen, self.settled = True, settled
+        self.settled = settled
         self.desperate = bool(re.search("dehydr|parched", self.game.state()["thirst"], re.I)) and self.water_left() < .25
-        try:
-            self.fetch_water()
-        finally:
-            self.desperate = self.errands.chosen = self.settled = False
+        with self.errands.meant():
+            try:
+                self.fetch_water()
+            finally:
+                self.desperate = self.settled = False
 
     def fetch_water(self):
         if not self.walking.away(self.game.state()):  # else he is on the way already, with the jugs
