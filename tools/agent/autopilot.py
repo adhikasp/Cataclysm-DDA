@@ -3520,6 +3520,13 @@ class Autopilot:
                            for f in look["features"] if re.search(self.PLANTS, f["name"], re.I) and
                            not re.search(self.BARREN, f["name"], re.I) and (cx + f["dx"], cy + f["dy"]) not in tried),
                           key=lambda a: a[0])
+            lying = [(x, y, good) for i in look["items"] if max(abs(i["dx"]), abs(i["dy"])) <= 24 and
+                     (x := cx + i["dx"], y := cy + i["dy"]) not in tried and (good := self.food_among(i["names"]))]
+            if lying and where:  # dropped there before, or fallen from a tree
+                tried.update(lot[:2] for lot in lying)
+                self.say("food lies there: " + ", ".join(n for lot in lying for n in lot[2])[:200])
+                self.gather(sorted(lying, key=lambda a: max(abs(a[0] - s["pos"][0]), abs(a[1] - s["pos"][1]))))
+                continue
             if not near:
                 if not where or self.dark(s, -1) or not (on := self.next_wood(walked)) or not self.picks_on(picked, fights, on):
                     break
