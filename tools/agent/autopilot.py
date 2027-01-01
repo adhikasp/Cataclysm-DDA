@@ -346,6 +346,9 @@ class Autopilot:
         if r.get("category") in ("UILIST", "DIRECTION") and not line.startswith("act"):  # a menu that was left open
             self.ask("act QUIT")
             r = self.ask(line)
+        if r.get("category") == "CANCEL_ACTIVITY_OR_IGNORE_QUERY" and re.search(r"(spotted|heard|hear|see|close|attack\w*|hurt|hit|pain)\b.*Stop ", str(r.get("menu", "")) + self.question(r)):
+            self.ask("act YES")  # somebody came into view while catching breath: stop and look
+            r = {**self.ask("state"), "stopped": "something came into view"}
         r = self.theirs(r)
         if self.talking:  # converse() answers what comes up
             return r
@@ -3465,10 +3468,63 @@ class Autopilot:
                     max(abs(s["pos"][0] + c["dx"] - ax), abs(s["pos"][1] + c["dy"] - ay)) <= far + 3 for c in self.hostiles(s)):
                 continue
             if far <= 1 or self.undisturbed(f"goto @{ax},{ay} 1"):
-                r = self.do(f"take @{ax},{ay} " + ", ".join(sorted({self.short(re.sub(r"^\d+ x ", "", n)) for n in fine})))
+                r = self.pick_up(ax, ay, [self.short(re.sub(r"^\d+ x ", "", n)) for n in fine])
                 if got := [m.split("pick up: ")[1] for m in r.get("messages", []) if "pick up:" in m]:
                     self.say("snatched before leaving: " + ", ".join(got))
                     self.note_items(self.do("look 1"))
+
+    def pick_up(self, x, y, names):
+        """`take`, and what a player does when that fails: break the glass over it, or carry the rifle and bag the crowbar."""
+        line = f"take @{x},{y} " + ", ".join(sorted(set(names)))
+        r = self.do(line)
+        if "cannot be reached" in r.get("error", "") and self.break_open(x, y):
+            r = self.do(line)
+        if "fits in no bag" in (told := f"{r.get('error', '')} {r.get('note', '')}"):
+            long = [n for n in names if self.precious(n) and n.lower() in told.split("free your hands", 1)[1].lower()]
+            if long and not self.hostiles(self.state(), 20):
+                self.in_hand_instead(long[0])
+        return r
+
+    def break_open(self, x, y):
+        """Smash the case that stands on the tile next to us; the noise is paid once, by day or night, for what lies in it."""
+        px, py, _z = self.state()["pos"]
+        if (x - px, y - py) not in self.STEPS or self.hostiles(self.state(), 20):
+            return False
+        case = next((f["name"] for f in self.do("look 2")["features"] if (f["dx"], f["dy"]) == (x - px, y - py)), "")
+        if not re.search(r"\b(display case|glass|cabinet|vending|locker|safe)\b", case) or "broken" in case:
+            return False
+        for _ in range(6):
+            self.ask("act smash")
+            r = self.ask(f"act {self.STEPS[x - px, y - py]}")
+            if r.get("category") not in (None, "DEFAULTMODE"):
+                self.ask("act QUIT")
+            if not any(f["name"] == case and (f["dx"], f["dy"]) == (x - px, y - py) for f in self.do("look 2")["features"]):
+                self.say(f"broke the {case} @{x},{y} for what lies in it")
+                return True
+        self.say(f"LEFT BEHIND @{x},{y}: the {case} does not break")
+        return False
+
+    def in_hand_instead(self, name):
+        """Carry home in hand what is too long for the bags, if the weapon held now fits into one."""
+        before = self.plain(self.state()["wielding"])
+        r = self.ask("wield " + name)
+        entries = [re.sub(r"^>? *\d+: ", "", e) for e in r.get("menu", {}).get("entries", []) if "(disabled)" not in e]
+        put = next((e for e in entries if e.startswith("Store")), None)
+        if put:
+            self.do("pick " + put.split("|")[0].strip())
+        elif entries:
+            self.ask("act QUIT")
+        if name.lower() in self.state()["wielding"].lower():
+            self.say(f"carrying the {name} in hand, it fits in no bag" + (f"; the {before} is in the bag" if put else ""))
+        else:
+            self.say(f"LEFT BEHIND: the {name} fits in no bag, and the {before} in hand fits in none either")
+
+    def overload(self):
+        """Over his limit every step costs breath, and a fight met without breath is lost: what stays is not for a rule to say."""
+        load = int(re.sub(r"\D", "", str(self.state().get("carry", ""))) or 0)
+        if load > 100:
+            self.handback("load", f"he carries {load}% of what he can: every step costs breath, and a fight on the way finds him without any",
+                          {"go": "on with it as it is, or after dropping something by hand"}, "", "go")
 
     def fetch_treasure(self, tile):
         """Go there for those things alone, and take them before anything else."""
@@ -3478,7 +3534,7 @@ class Autopilot:
         tries[key] = [tries.get(key, [0])[0] + 1, self.hours(self.state())]
         self.trips_file.write_text(json.dumps(self.trips))
         here = self.state()["pos"]
-        self.loot([x - here[0] // 24, y - here[1] // 24])
+        self.loot(f"{x - here[0] // 24} {y - here[1] // 24}")
         if tile not in self.treasures():
             tries.pop(key, None)
 
@@ -3759,7 +3815,11 @@ class Autopilot:
                 if not wanted:
                     self.seen[key] = []
                     continue
-                r = self.do(f"take @{at[0]},{at[1]} " + ", ".join(sorted({short(n) for n in wanted})))
+                if int(re.sub(r"\D", "", str(self.state().get("carry", ""))) or 0) >= 95:  # near his limit only the best is worth the breath
+                    wanted = [n for n in wanted if self.precious(n)]
+                    if not wanted:
+                        continue
+                r = self.pick_up(*at, [short(n) for n in wanted])
                 got = [m.split("pick up: ")[1] for m in r.get("messages", []) if "pick up:" in m]
                 taken += got
                 if f"{at[0] // 24},{at[1] // 24}" in self.trips.get("owned", {}):
@@ -6853,6 +6913,7 @@ class Autopilot:
             self.goggles(self.dark(s, -0.5))
             if target:  # or here
                 self.go(target)
+                self.snatch(30)  # the best first, while it is quiet
             self.search(24, haul=True)
             self.pulp(12)
             self.food_beside()
@@ -6864,6 +6925,7 @@ class Autopilot:
             home, pos = self.base_tile(), self.state()["pos"]
             if "too many" in str(why) and home and max(abs(home[0] - pos[0]), abs(home[1] - pos[1])) <= 100:
                 self.doorway()
+        self.overload()
         self.stash()
         self.to_den()
 
