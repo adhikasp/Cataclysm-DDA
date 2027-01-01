@@ -2128,6 +2128,26 @@ void write_uses( JsonOut &json, const recipe &r )
             }
         }
     }
+    // and so does one that is good for the work, like the needle and the scissors to sew with
+    for( const std::vector<quality_requirement> &any_of : req.get_qualities() ) {
+        if( std::any_of( any_of.begin(), any_of.end(), [&u]( const quality_requirement & q ) {
+        return u.has_quality( q.type, q.level );
+        } ) ) {
+            continue;
+        }
+        for( const tripoint_bub_ms &p : get_map().points_in_radius( u.pos_bub(), PICKUP_RANGE ) ) {
+            const map_stack here = get_map().i_at( p );
+            const auto fit = std::find_if( here.begin(), here.end(), [&any_of]( const item & it ) {
+                return std::any_of( any_of.begin(), any_of.end(), [&it]( const quality_requirement & q ) {
+                    return it.get_quality( q.type ) >= q.level;
+                } );
+            } );
+            if( fit != here.end() ) {
+                names.push_back( fit->tname( 1, false ) );
+                break;
+            }
+        }
+    }
     json.member( "uses", uses );
     json.member( "pieces", names );
 }

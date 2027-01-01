@@ -1410,7 +1410,11 @@ class Autopilot:
         text = "\n".join(self.ask("inv rounds").get("inventory", []))
         found = [(text[max(0, m.start() - 1):m.start(1)].strip().endswith("wielding"), int(m[2]), self.plain(m[1].strip()))
                  for m in re.finditer(r"(?:^ *wielding|^|[>,:]) *([^>,:\[\]\n]+?) \[(\d+)/\d+ rounds\](?!: \d+ x (?:\w+ )?batter)", text, re.M)]  # a watch has "rounds" too
+        for m in re.finditer(r"^ *(wielding)? *([^>,:\[\]\n]*\b(cross)?bow)\b[^\[\n]*\[\d+ rounds\]", text, re.M):  # strung for each shot, from the quiver
+            found.append((bool(m[1]), sum(int(n) for n in re.findall(rf"(\d+) x [^,>\n]*{'bolt' if m[3] else 'arrow'}", text)), self.plain(m[2].strip())))
         return [(n, name) for _, n, name in sorted(found, reverse=True) if n and not re.search("magazine|speedloader|belt", name)]
+
+    QUIET = re.compile(r"bow\b", re.I)
 
     def armoury(self):
         """What belongs to the guns that can shoot: an empty one is dead weight until rounds for it are found."""
@@ -1424,16 +1428,21 @@ class Autopilot:
     def worth_a_bullet(self, s, foes, odds, guns):
         """What speaks for and against a shot: rounds are few and a bang is heard by the whole street; some must never come close."""
         rounds, hp = sum(n for n, _ in guns), self.worst_hp(s)
-        said = [f"Shoot or strike? {rounds} rounds are loaded, for {len(foes)} of them; one of the dead takes two to five hits, and rounds are hard to find."]
+        quiet = bool(guns and self.QUIET.search(guns[0][1]))
+        said = [f"Shoot or strike? {rounds} arrows are in the quiver, for {len(foes)} of them; a shot is quiet, most arrows can be picked up again, "
+                "and every shot teaches; weak bows take many hits." if quiet else
+                f"Shoot or strike? {rounds} rounds are loaded, for {len(foes)} of them; one of the dead takes two to five hits, and rounds are hard to find."]
         never = sorted({c["name"] for c in foes if self.AFAR.search(c["name"])})
         if never:
             said.append(f"The {' and '.join(never)} does its worst up close or from afar: a good one to shoot before it gets there.")
-        elif odds <= .5 and hp >= 3 and self.bars(s["stamina"]) >= 2.5:
+        elif not quiet and odds <= .5 and hp >= 3 and self.bars(s["stamina"]) >= 2.5:
             said.append("They are weak against him: blows are enough, and the rounds are saved for what is strong.")
         elif odds > 1:
             said.append("They are stronger than he is with blows: this is what the rounds are kept for, unless he can simply get away.")
         at, now = [p // 24 for p in s["pos"][:2]], self.hours(s)
         near = [h for h in self.trips["hazards"] if max(abs(h[0] - at[0]), abs(h[1] - at[1])) <= 3 and now - h[3] < 24 * 10 and h[4] != "died here"]
+        if quiet:
+            return " " + " ".join(said)
         if near:
             said.append("Within earshot of a shot were seen lately: " + ", ".join(
                 f"{h[4]} {24 * max(abs(h[0] - at[0]), abs(h[1] - at[1]))} m off" for h in sorted(near, key=lambda h: -h[2])[:4]) + "; the bang may bring them.")
@@ -1627,7 +1636,8 @@ class Autopilot:
             for mode, (cost, chance, words) in sorted(aims.items(), key=lambda a: a[1]):
                 if chance >= 5:
                     offer(f"shoot_{mode.lower()}", f"fire the {guns[0][1]} at the {aimed_at or foes[0]['name']}, {cost / max(30, s['speed']):.1f} "
-                          f"seconds with the aiming, {chance}% to hit ({words}); {guns[0][0]} rounds left; the bang is heard far around",
+                          f"seconds with the aiming, {chance}% to hit ({words}); {guns[0][0]} rounds left; "
+                          + ("quiet, and the arrow can often be used again" if self.QUIET.search(guns[0][1]) else "the bang is heard far around"),
                           lambda mode=mode: self.shoot(mode))
             if guns and not in_hand and not near and not held and not crawls and foes[0]["dist"] >= 3 and \
                     (foes[0]["dist"] - 1) / max(.1, self.pace(foes[0])) >= 3:
@@ -6820,11 +6830,16 @@ class Autopilot:
         _level, _what, skill, (how, name, pieces) = few[int(choice.split("_")[1]) - 1]
         try:
             if how == "make":
-                if pieces and not re.search(re.escape(name), str(self.ask("recipes practice").get("can_make"))):
-                    self.at_base()
-                    if not self.carry_up(pieces):
-                        raise Stop(f"no light to work by for {name}")
-                self.make(name)
+                carried = pieces and not re.search(re.escape(name), str(self.ask("recipes practice").get("can_make")))
+                try:
+                    if carried:
+                        self.at_base()
+                        if not self.carry_up(pieces):
+                            raise Stop(f"no light to work by for {name}")
+                    self.make(name)
+                finally:
+                    if carried:
+                        self.carry_down(pieces)
             else:
                 self.activity(f"read {name}", other="no")
         except Stop as why:
