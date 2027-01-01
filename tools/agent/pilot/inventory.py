@@ -29,6 +29,7 @@ class Inventory(Part):
     CLEAR = 1.5  # this many times better needs no asking
     HEAVY = 1.  # kg, one piece: a thing of the kit that is thought over once in a while
     FINE = 40  # worth that much or more: one of the things no survivor leaves behind
+    LADEN, SPARE_KG, SPARE_L = 90, 3., 3.  # % of what he can carry, or this little left of it: the load goes home
     LITTLE = 2.5  # worth less than this it stays where it lies
 
     def start(self):
@@ -172,6 +173,16 @@ class Inventory(Part):
 
     def was_put_down(self, at, name):
         return (tuple(at), self.foes.short(name)) in self.put_down
+
+    def leave(self, at, names):
+        """It stays there, and is not gone for again on the same round."""
+        self.put_down |= {(tuple(at), self.foes.short(n)) for n in names}
+
+    def worth_going_home(self, left):
+        """Whether the load is brought home before the search goes on: the bags are full, or something fine had to stay. One plank
+        that is too long for any bag is no reason."""
+        _things, kilos, litres = self.things()
+        return self.gear.load() >= self.LADEN or kilos < self.SPARE_KG or litres < self.SPARE_L or any(map(self.looting.precious, left))
 
     def take(self, x, y, names):
         """The finds of one tile, the best for its burden first. What does not fit is weighed against what he carries already."""

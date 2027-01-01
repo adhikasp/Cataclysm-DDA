@@ -43,7 +43,7 @@ class Game:
         elif line == "act toggle_run":
             self.s["move_mode"] = "walk" if self.s["move_mode"] == "run" else "run"
         elif line.startswith("look"):
-            return {"ok": True, "category": "DEFAULTMODE", "center": self.s["pos"], "items": [], "furniture": []}
+            return {"ok": True, "category": "DEFAULTMODE", "center": self.s["pos"], "items": [], "features": []}
         elif re.match("pick 1 hour|pick 30 min", line):
             self.minutes += 60 if "hour" in line else 30
         elif line.startswith("act pause"):

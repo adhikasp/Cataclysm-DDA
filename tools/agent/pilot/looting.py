@@ -51,7 +51,7 @@ class Looting(Part):
                 self.game.say(f"LEFT BEHIND @{spots[0][0]}: {fine}" + (f" ({why})" if why else "") + "; it is fetched at the next chance")
 
     def snatch(self, radius):
-        """On the way out: take what is precious and nearer to us than any enemy is to it."""
+        """Take what is precious and nearer to us than any enemy is to it; while it is quiet lesser things are put down for it."""
         x, y, z = self.game.state()["pos"]
         spots = [(max(abs(ax - x), abs(ay - y)), ax, ay, [n for n in names if self.precious(n)]) for at, names in self.notes.seen.items()
                  for ax, ay, az in [map(int, at.split(","))] if az == z and f"{ax // 24},{ay // 24}" not in self.notes.trips.get("owned", {})]
@@ -62,9 +62,10 @@ class Looting(Part):
                     max(abs(s["pos"][0] + c["dx"] - ax), abs(s["pos"][1] + c["dy"] - ay)) <= far + 3 for c in self.foes.hostiles(s)):
                 continue
             if far <= 1 or self.work.undisturbed(f"goto @{ax},{ay} 1"):
-                r = self.pick_up(ax, ay, [self.foes.short(re.sub(r"^\d+ x ", "", n)) for n in fine])
+                names = [self.foes.short(re.sub(r"^\d+ x ", "", n)) for n in fine]
+                r = self.pick_up(ax, ay, names) if self.foes.hostiles(s, 20) else self.inventory.take(ax, ay, names)
                 if got := [m.split("pick up: ")[1] for m in r.get("messages", []) if "pick up:" in m]:
-                    self.game.say("snatched before leaving: " + ", ".join(got))
+                    self.game.say("not left behind: " + ", ".join(got))
                     self.notes.note_items(self.game.do("look 1"))
 
     def pick_up(self, x, y, names):
@@ -145,6 +146,8 @@ class Looting(Part):
         self.inventory.fresh()
         try:
             self.search_in(radius, text, haul)
+            if haul:
+                self.snatch(45)  # what was noticed next door, now that we are here and it is quiet
         finally:
             self.gear.flashlight(False)
             if not text:
@@ -153,7 +156,7 @@ class Looting(Part):
     def search_in(self, radius, text, haul):
         """Goals are weighed by worth over distance, from all that was noticed so far."""
         done, taken, doors, hidden, walked, bodies = set(), [], set(), set(), set(), set()
-        start, inside, ring, shut, tried, missed = None, False, None, set(), 0, []
+        start, inside, ring, shut, tried, missed, refused = None, False, None, set(), 0, [], set()
         bare = set() if text else self.gear.uncovered()
         if self.notes.base_file.exists():
             done.add(tuple(json.loads(self.notes.base_file.read_text())[:2]))
@@ -272,15 +275,19 @@ class Looting(Part):
                     if self.game.do(f"wear {short(bag)}")["ok"]:
                         self.game.say(f"wearing the {short(bag)}")
                 left = [m for m in r.get("messages", []) if "not picked up" in m]
-                if left and not got:
-                    self.game.say("no room for " + ", ".join(short(n) for n in wanted))
-                if left and got:
+                if left and not got and (new := {short(n) for n in wanted} - refused):
+                    self.game.say("no room for " + ", ".join(sorted(new)))
+                    refused |= new
+                if left and not self.inventory.worth_going_home(left):
+                    self.inventory.leave(at, [n for n in wanted if any(short(n) in m for m in left)])
+                elif left and got:
                     # full: bring it home and come back for the rest, or leave it at that
                     if not haul:
                         self.game.say("pockets full")
                         break
                     here = self.game.do("state")["pos"]
                     self.gear.stash()
+                    self.gear.wear_bag()  # it was put down with the loot
                     self.walking.walk_to(here)
                     done.discard(at)
                     continue
