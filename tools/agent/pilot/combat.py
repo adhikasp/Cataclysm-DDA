@@ -2,10 +2,11 @@
 import json
 import re
 
+from .fight import Fight
 from .guard import unguarded
 from .part import Died, Part, Stop
 from .skills import skill
-from .tables import GUN, danger_of
+from .tables import danger_of
 
 
 class Combat(Part):
@@ -19,7 +20,6 @@ class Combat(Part):
              (-1, 1): "LEFTDOWN", (-1, 0): "LEFT", (-1, -1): "LEFTUP", (0, 0): "pause"}
 
     def start(self):
-        self.held_pass = False  # in a doorway, with a single enemy
         self.cornered = False
         self.facing = None  # the encounter that was last decided: who, how strong, and what to do about it
         self.holds = set()  # furniture that did not break
@@ -29,11 +29,9 @@ class Combat(Part):
         self.held_at = (0, 0, 0)  # where the count of being held up began
         self.shied = []  # (name, metres) of those he turned back from on this way, and that did not come after him
         self.weighed = 0  # the odds at which it was last decided to go on
-        self.asked_limb = 5
         self.killed = 0
         self.lost = None  # the weapon last reported as knocked away
         self.sheltered = -99  # the hour when he last went indoors from a fight
-        self.told = 0  # odds at the last hand-back
         self.useless = 0  # blows in a row that did no harm
         self.turns_fought = 0
 
@@ -43,295 +41,10 @@ class Combat(Part):
         """Whoever fights indoors in the dark hits little: there the light is on for as long as it lasts."""
         dark = not self.gear.torch
         try:
-            return self.fight_on(within)
+            return Fight(self, within).run()
         finally:
             if dark and self.gear.torch:
                 self.gear.flashlight(False)
-
-    def fight_on(self, within):
-        """The decider picks every move, out of those that are possible right now."""
-        lamp = False
-        first = len(self.game.messages)
-        moves, useless = [], set()
-        armed = True  # until the bags were searched for a loaded gun
-        unarmed = False  # there is no weapon that these hands can hold
-        weapon = None
-        bags, bags_at = [], None
-        lurking, unseen = False, 0
-        gas = "tear gas sprayer" in " ".join(self.game.ask("inv tear").get("inventory", []))
-        stunner = "stun gun" in " ".join(self.game.ask("inv stun gun").get("inventory", []))
-        sprayed = {}  # name: the turn it got the gas
-        ignored, last = 0, 99  # waits in a row in which nothing came closer
-        orders = []  # the next moves, as answered by whoever watches
-        asked, asked_hp = -9, None  # the move of the last such question, and the health then
-        self.asked_limb = self.body.worst_limb(self.game.state())
-        dents = []  # health of the nearest one, turn by turn: blows that change nothing are given up
-        for _ in range(400):
-            s = self.game.state()
-            foes = sorted(self.foes.hostiles(s), key=lambda c: c["dist"])
-            if not foes and lurking and unseen < 15:  # darts out of sight between its bites, and comes back
-                unseen += 1
-                self.game.do("act pause")
-                continue
-            if not foes or foes[0]["dist"] > within:
-                break
-            if not lamp and not self.gear.torch and not s["outside"] and foes[0]["dist"] <= 6 and self.sky.dark(s, -0.5):
-                lamp = True
-                self.gear.flashlight(True)
-                continue
-            lurking, unseen = foes[0]["dist"] <= 4 and self.foes.pace(foes[0]) >= 1.25, 0
-            self.foes.stalked(s)
-            closer, last, nearest = foes[0]["dist"] < last, foes[0]["dist"], foes[0]["name"]
-            ignored = ignored + 1 if moves[-1:] == ["wait"] and not closer else 0
-            # far off it has not noticed us; nearer, water or a fence is between us, if it stays put that long
-            if ignored >= (3 if last > 8 else 8) and last > 1 and self.body.bars(s["stamina"]) >= 4:
-                self.game.say(f"left alone: {foes[0]['name']} {last} m away does not come")
-                self.foes.guarded(s, foes[0])
-                if bags:
-                    self.loose.fetch(bags, bags_at, min(12, last - 1))
-                return "alone"
-            if s["wielding"] != "nothing":
-                weapon = weapon or s["wielding"]
-            elif weapon and not unarmed and moves[-1:] != ["take_weapon"]:
-                if self.lost != weapon:
-                    self.game.say(f"the {weapon} is out of our hands: " + " ".join(self.game.messages[-3:])[:200])
-                self.lost = weapon
-            # not for one far off: most never come, and the bags must be fetched again
-            # and not for one a step or two away: it takes hold while the hands are at the straps
-            if bags_at is None and not {"break_free", *self.walking.WALKS} & set(moves) and 3 <= foes[0]["dist"] <= 7 and (foes[0]["dist"] - 1) / max(.1, self.foes.pace(foes[0])) >= 2:
-                bags_at = s["pos"]
-                if bags := self.gear.lighten():
-                    continue
-            if foes[0]["dist"] <= 5 and s["wielding"] != "nothing" and not re.search(GUN, s["wielding"], re.I):
-                self.gear.suit(foes)
-            near = [c for c in foes if c["dist"] <= 1]
-            crawls = any("leg" in k and self.body.bars(v) == 0 for k, v in s["hp"].items())  # getting up only fails
-            gripped = set(re.findall(r"Grabbed \(([\w ]+)\)", str(s["effects"])))
-            held = crawls or "Grabbed" in str(s["effects"])
-            # a held hand drops the weapon and a held head gets no air; any step or pause tries to break loose
-            choked = not crawls and any(re.search("hand|arm|head", g) for g in gripped)
-            pressed = self.house.pressed(foes)
-            sides, gap = self.house.narrow(s, foes)
-            self.held_pass = sides <= 1 and len(foes) == 1
-            hidden = self.foes.unseen(s, foes)
-            odds, breath = self.foes.odds(s, foes, sides <= 1) + hidden, self.body.bars(s["stamina"])
-            options, act, near_by = {}, {}, False
-
-            def offer(key, text, call):
-                if key not in useless:
-                    options[key], act[key] = text, call
-            for i, c in enumerate(near):
-                offer(f"hit_{i + 1}", f"strike the {c['name']} next to you, its health is "
-                      f"{self.body.bars(c['health'])} of 5", lambda c=c: self.strike(c))
-            for i, c in enumerate(near if gas else []):
-                if re.search(self.foes.BREATHES, c["name"], re.I) and len(moves) - sprayed.get(c["name"], -9) > 5:
-                    offer(f"spray_{i + 1}", f"tear gas in the face of the {c['name']}: it loses five seconds and may go "
-                          "blind, for two seconds of yours", lambda c=c: self.guns.spray(c))
-            for i, c in enumerate(near if stunner else []):
-                if self.foes.shrugged.get(c["name"], 0) >= 2 or re.search(self.foes.ARMORED, c["name"], re.I):
-                    offer(f"zap_{i + 1}", f"the stun gun on the {c['name']}: armor that shrugs off blows does not help it, "
-                          "and it is stunned for a moment; often misses when hands are clumsy from pain", lambda c=c: self.guns.zap(c))
-            if held and not crawls:
-                tries = [m for m in self.game.messages[first:] if re.search(r"^You (try to )?break the grab", m)]
-                lost = sum("but fail" in m for m in tries)
-                offer("break_free", "spend a turn to break loose from what holds you" +
-                      (f", which failed {lost} of {len(tries)} times in this fight" if tries else ", it works two times in five") +
-                      ("; they are faster and take hold again at once" if any(self.foes.pace(c) >= 1.25 for c in near) else "") +
-                      "; blows are possible while held; held hands can drop the weapon and a held head gets no air",
-                      lambda: self.game.do("act pause")["ok"])
-            guns = self.guns.guns() if armed and foes[0]["dist"] <= 15 else []
-            armed = bool(guns) or foes[0]["dist"] > 15
-            in_hand = bool(guns) and self.guns.plain(guns[0][1]) in self.guns.plain(s["wielding"])
-            aims, aimed_at = self.guns.aims() if in_hand and not crawls else ({}, "")
-            best_aim = max((a[1] for a in aims.values()), default=0)
-            for mode, (cost, chance, words) in sorted(aims.items(), key=lambda a: a[1]):
-                if chance >= 5:
-                    offer(f"shoot_{mode.lower()}", f"fire the {guns[0][1]} at the {aimed_at or foes[0]['name']}, {cost / max(30, s['speed']):.1f} "
-                          f"seconds with the aiming, {chance}% to hit ({words}); {guns[0][0]} rounds left; the bang is heard far around",
-                          lambda mode=mode: self.guns.shoot(mode))
-            if guns and not in_hand and not near and not held and not crawls and foes[0]["dist"] >= 3 and \
-                    (foes[0]["dist"] - 1) / max(.1, self.foes.pace(foes[0])) >= 3:
-                offer("draw_gun", f"take the {guns[0][1]} in hand, {guns[0][0]} rounds in it, to shoot while they come"
-                      f"{'' if s['wielding'] == 'nothing' else '; what is in hand now is put away or laid down here'}", lambda: self.gear.wield(guns[0][1]))
-            if in_hand and weapon and self.guns.plain(weapon) != self.guns.plain(s["wielding"]) and not held and "take_weapon" not in useless and \
-                    self.game.ask(f"look 1 {self.guns.plain(weapon)}").get("items"):
-                near_by = True
-                offer("take_weapon", f"put the gun away and take up your {weapon}, it lies at your feet: the better one when they are next to "
-                      "you; whoever walks off leaves it behind", lambda: self.gear.wield(self.guns.plain(weapon)))
-            elif s["wielding"] == "nothing" and not unarmed:
-                near_by = bool(weapon and self.game.ask(f"look 1 {weapon}").get("items"))
-                offer("take_weapon", f"spend a turn to pick up your own {weapon}, it lies at your feet; whoever walks "
-                      "off leaves it behind" if near_by else
-                      "spend a turn to take up a weapon, bare hands do little", self.gear.arm)
-            if not near:
-                offer("wait", "stand still, turned to them, and strike when they come; it cannot be outrun" if pressed else
-                      "stand still to catch breath and let them come, so that the first blow is yours",
-                      lambda: self.game.wait(foes))
-                if (2 < foes[0]["dist"] <= 12 or ignored > 2) and not crawls:  # at 2 m, waiting gives the first blow and climbs no window
-                    offer("approach", f"walk up to the {foes[0]['name']}, {foes[0]['dist']} m away",
-                          lambda: self.game.do(f"goto {foes[0]['dx']} {foes[0]['dy']} 1 3")["ok"])
-            if not crawls and gap:
-                offer("narrow_place", f"{gap[0]} steps to a narrow place where only one of them can reach you at a "
-                      "time", lambda: self.walking.steps_to(s, gap[1:], 15))
-            if all(re.search(self.house.SHUT_OUT, c["name"], re.I) for c in foes[:3]) and (door := self.house.open_door(s, foes)):
-                offer("shut_door", "shut the open door next to you, with all of them on the other side: they cannot open "
-                      "doors", lambda: not self.house.shut(*door))
-            elif not crawls and pressed and any(re.search(self.house.SHUT_OUT, c["name"]) for c in foes) and \
-                    not 0 <= self.sky.hours(s) - self.sheltered < .5 and \
-                    (door := self.house.shelter(s)):
-                offer("indoors", f"{door[0]} steps through a door, and shut it: it cannot open doors",
-                      lambda: self.house.go_in(*door[1:]))
-            if not crawls and not held and not near and foes[0]["dist"] <= 20 and (fence := self.walking.fence_out(s, foes)):
-                offer("over_fence", f"{fence[0]} steps to a chain link fence and climb it, some five seconds in all: most of the "
-                      "dead cannot climb, they have to break it or go around, and it gives a long lead",
-                      lambda: self.walking.climb_over(*fence[1:]))
-            # nobody outruns the quick ones, but they can be led away from the rest and fought alone
-            slow = [c for c in foes if self.foes.pace(c) < 1.25] or foes
-            quick = [c for c in foes if c not in slow]
-            # noise in the open draws ever more of them; whoever stands there until the breath is gone is held and dies.
-            # On the move the slow ones fall behind, and the few quick ones are met alone.
-            met = len(foes) + sum(bool(re.search(r"\bdies\b|kill|destroy", m)) for m in self.game.messages[first:])
-            swarm = sides > 1 and met >= 4 and 1.5 <= breath <= 3.5
-            dents = (dents + [((foes[0]["name"], met - len(foes)), self.body.bars(foes[0]["health"]))])[-11:]  # the next of its kind is another one
-            futile = len(dents) == 11 and len({d[0] for d in dents}) == 1 and dents[-1][1] >= dents[0][1] and \
-                sum(m.startswith("hit") for m in moves[-10:]) >= 7
-            if not crawls and (not pressed or swarm or futile):
-                places = self.house.way_out(s, slow)
-                home = self.notes.base_tile()
-                if home and home[2] == s["pos"][2] and 3 < max(
-                        abs(home[0] - s["pos"][0]), abs(home[1] - s["pos"][1])) <= 200 and \
-                        self.foes.ahead_of(slow, *(max(-6, min(6, home[i] - s["pos"][i])) for i in (0, 1))) > 0:
-                    offer("go_home", f"ten steps toward the house, {max(abs(home[0] - s['pos'][0]), abs(home[1] - s['pos'][1]))} "
-                          "m away; its walls and doors slow them down, few can reach you there at once",
-                          lambda: self.walking.steps_home(s, home, breath >= 2.5 and (foes[0]["dist"] <= 8 or any(
-                              self.foes.pace(c) >= 1.25 or "feral" in c["name"] for c in foes if c["dist"] <= 30))))
-                if places:
-                    offer("walk_away", f"six steps away at a walk, ending {places[0][0]:.0f} m ahead of {'the slow ones' if quick else 'them'}; "
-                          "breath comes back slowly" + (f"; the {close[0]['name']} keeps up with a walk and takes hold again"
-                                                        if (close := [c for c in foes if c["dist"] <= 3 and self.foes.pace(c) >= .6]) else ""),
-                          lambda: self.house.leave(s, places))
-                fast = self.house.way_out(s, slow, True) if breath >= 1.5 and s.get("can_run", True) else []
-                if fast:
-                    offer("run_away", f"six steps away at a run, ending {fast[0][0]:.0f} m ahead of them; "
-                          "costs breath", lambda: self.house.leave(s, fast, True))
-            if self.aim and foes[0]["dist"] > 6 and not held and not crawls and not self.body.sore_abroad(s):
-                offer("carry_on", f"take no further notice of them and go on {self.aim}", lambda: True)
-            stance, fresh = self.encounter(s, foes, options, odds) if options else (None, False)
-            # what crawls is passed by on the way out: for it, the errand is not broken off at the front door
-            plods = bool(self.aim) and not re.search(r"\b(home|house)\b", self.aim) and all(self.foes.pace(c) < .5 for c in foes)
-            if fresh:  # the answer may have taken a while, and moves by hand
-                continue
-            every = dict(options)
-            getting_out = self.LEAVING & set(options)
-            for k in list(options):
-                if stance == "leave" and getting_out and re.match("hit|zap|shoot|draw|wait|approach|narrow" + (
-                        "" if plods else "|carry_on") + ("" if near_by else "|take_weapon"), k) or \
-                        stance == "fight" and k == "carry_on" or stance == "pass_by" and k != "carry_on":
-                    del options[k]
-            if not options and self.mind.breaker:
-                self.mind.handback("fight", "no move left that has not just failed", {"go": "look again, all moves are open"},
-                              self.foes.describe(s, foes))
-                useless.clear()
-                continue
-            if not options:  # nothing left to try but what failed before
-                raise Stop(f"no move left: {self.foes.describe(s, foes)}")
-            away = next((k for k in (("carry_on", "walk_away") if plods else ()) + ("go_home", "walk_away", "run_away")
-                         if k in options), None)
-            hits = [k for k in options if k.startswith("hit")]
-            weakest = min(hits, default=None, key=lambda k: self.body.bars(near[int(k[4:]) - 1]["health"]))
-            gassed = next((k for k in options if k.startswith("spray")), None)
-            rule = ("break_free" if "break_free" in options and moves[-2:] != ["break_free"] * 2 and
-                    (choked or s["wielding"] == "nothing") else
-                    gassed if gassed and odds > .5 else
-                    "shut_door" if "shut_door" in options else
-                    self.guns.best_shot(aims, foes, options) if any(k.startswith("shoot") for k in options) and (odds > .6 or self.guns.AFAR.search(foes[0]["name"])) and best_aim >= 30 and stance != "leave" else
-                    "draw_gun" if "draw_gun" in options and (odds > .8 or self.guns.AFAR.search(foes[0]["name"])) and stance == "fight" else
-                    "take_weapon" if near_by and "take_weapon" in options else
-                    away if away and stance == "leave" else
-                    "take_weapon" if "take_weapon" in options else
-                    "indoors" if "indoors" in options and odds > 1 else
-                    "narrow_place" if "narrow_place" in options and len(foes) > 1 and odds > .5 else
-                    away if away and (futile or odds > 1 and stance != "fight" or swarm and moves[-3:] != [away] * 3 or (breath < 2 and not near)) else
-                    "carry_on" if "carry_on" in options and foes[0]["dist"] > 8 and (odds <= 1 or self.foes.shied_from(foes)) else
-                    weakest or next(k for k in ("wait", "approach", away, *options) if k in options))
-            text = (self.foes.describe(s, foes) + (" A leg is broken: you lie on the ground and can only strike." if crawls else
-                                              " You are held: a step away first has to break loose." if held else "") +
-                    f"\nBy strength, health and breath together the enemies are {odds:.1f} times as strong as "
-                    "the survivor. " + ("A blow takes much breath, and w" if self.gear.heavy else "A blow takes little breath, but w") +
-                    "ithout breath blows are slow and weak." +
-                    (" You stand in a narrow place, only one of them can reach you at a time." if sides <= 1 else
-                     f" They can stand on {sides} sides of you; several at once hold and crush.") +
-                    (" In the dark only those within a few steps are seen; more of them are coming." if hidden > .3 else "") +
-                    self.foes.shied_from(foes) +
-                    (self.guns.worth_a_bullet(s, foes, odds, guns) if guns and any(re.match("shoot|draw", k) for k in options) else "") +
-                    (" Your last ten moves have not lowered its health at all: go on like this and you lose." if futile else "") +
-                    (f" An arm or leg is down to {self.body.worst_limb(s)} of 5; broken, it cannot hold or stand."
-                     if self.body.worst_limb(s) <= 2 else "") +
-                    (f"\nDecided for this encounter: {self.STANCES[stance]}." if stance else "") +
-                    "\nLast moves: " + (", ".join(moves[-5:]) or "none") + "." +
-                    "\nJust happened: " + (" ".join(self.game.messages[max(first, len(self.game.messages) - 4):]) or "nothing"))
-            choice = self.mind.decider.pick("move", text, "Which move is best for the survivor now? Kill what can be "
-                                       "beaten without much harm, and get away before it turns bad.", options, rule)
-            if asked_hp is None:
-                asked_hp = self.body.worst_hp(s)
-            if orders and orders[0] in every:
-                choice = orders.pop(0)
-            elif why := self.doubt(s, options, rule, odds, breath, moves, asked, asked_hp, futile, away, near):
-                picked, times = self.mind.handback("fight", why, {**every, "go": "look again: played by hand meanwhile"}, text, rule)
-                asked, asked_hp = len(moves), self.body.worst_hp(self.game.state())
-                if picked == "go":
-                    useless.clear()
-                    continue
-                if picked in every:  # else there was nobody to ask
-                    choice, orders = picked, [picked] * (times - 1)
-            if choice.startswith("spray"):
-                sprayed[near[int(choice[6:]) - 1]["name"]] = len(moves)
-            moves.append(choice)
-            if choice == "carry_on":
-                if bags:
-                    self.loose.fetch(bags, bags_at, 5)
-                return "alone"
-            done = act[choice]()
-            if held and choice in self.walking.WALKS:  # broke loose or tried to, that took the turn, unless the clock stood still
-                now = self.game.ask("state")
-                done = any(now.get(k) != s.get(k) for k in ("time", "since_start", "pos"))
-            with open(self.notes.state_dir / "moves.log", "a") as f:  # to see afterwards what each move came to
-                f.write(f"{s['time']} {s['pos'][:2]} {choice} {done} " + " ".join(
-                    f"{c['name']}{c['dx']:+d}{c['dy']:+d}" for c in foes[:5]) + f" | {s['stamina']} | {self.walking.refused}\n")
-            self.walking.refused = ""
-            if done is False:
-                useless.add(choice)
-                unarmed |= choice == "take_weapon" and not held
-            else:
-                useless.clear()
-            self.turns_fought += 1
-        else:
-            self.mind.handback("fight", "this fight does not end", {"go": "leave this fight and carry on"})
-            raise Stop("this fight does not end")
-        if moves and last > 8 and moves[-1] in self.walking.WALKS and set(moves) <= {"wait", *self.walking.WALKS}:
-            self.shied = [*self.shied, (nearest, last)]
-        dead = [m for m in self.game.messages[first:] if re.search(r"\bdies\b|kill|destroy", m)]
-        if any(re.search(self.house.SHUT_OUT, m, re.I) for m in dead):
-            self.notes.trips.pop("stalked", None)
-        self.killed += len(dead)
-        here = self.game.state()["pos"]
-        names = {m[1] for d in dead for m in [re.search(r"[Tt]he ([a-z ]+?) (?:dies|is destroyed)", d)] if m}
-        gone = [h for h in self.notes.trips["hazards"] if h[4] in names and max(abs(h[i] - here[i] // 24) for i in (0, 1)) <= 2]
-        if gone:  # it was still told as a danger weeks after its death
-            self.notes.trips["hazards"] = [h for h in self.notes.trips["hazards"] if h not in gone]
-            self.notes.trips_file.write_text(json.dumps(self.notes.trips))
-        if moves:
-            self.game.say("fight: " + "; ".join(dead[:6]) + " (" + ", ".join(
-                f"{k} {moves.count(k)}x" for k in dict.fromkeys(moves)) + ")")
-            if weapon and not re.search(self.gear.BROKEN, self.game.state()["wielding"]) and \
-                    self.guns.plain(self.game.state()["wielding"]) != self.guns.plain(weapon):
-                self.gear.recover(weapon)
-                self.gear.against = None
-            self.body.treat()
-            if dead and not self.foes.hostiles(self.game.state(), 15):
-                self.search_the_dead()
-        if bags:
-            self.loose.fetch(bags, bags_at)
 
     def encounter(self, s, foes, options, odds):
         """What to do about those that came into view is for the decider, and when it is unsure for whoever watches, never for
@@ -387,41 +100,6 @@ class Combat(Part):
         if odds > 1:
             self.foes.beware(s, foes)
         return stance, True
-
-    def doubt(self, s, options, rule, odds, breath, moves, asked, asked_hp, futile, away, near):
-        """Why this move should not be left to the rule or the small model, or None."""
-        since = len(moves) - asked
-        hp, d = self.body.worst_hp(s), self.mind.decider
-        if hp <= asked_hp - 1 and since > 1:
-            return f"it goes badly: head or torso went from {asked_hp} to {hp} bars, the enemies are {odds:.1f} times as strong as you"
-        # one against one in a doorway is the best place there is: asked when health goes, not because of the odds
-        holds = self.held_pass and odds <= 2 and hp >= 3.5
-        if holds:
-            self.cornered = False
-        if self.cornered and odds <= .6 and hp >= 3.5:  # one way left and an easy one: nothing to decide
-            self.cornered = False
-        if self.cornered and since > 2:
-            self.cornered = False
-            return f"to leave was decided, but no way to do that is open: it has come to a fight, and the enemies are {odds:.1f} times as strong as you"
-        limb = self.body.worst_limb(s)
-        if near and since > 1 and limb <= 1.5 and limb < self.asked_limb:
-            self.asked_limb = limb
-            return f"an arm or leg is about to break: {limb} of 5 bars, the enemies are {odds:.1f} times as strong as you"
-        if since < 6:
-            return None
-        if futile and since >= 10:
-            return "the last ten moves have not lowered its health at all"
-        self.told = self.told if asked >= 0 else 0  # odds at the last hand-back: ask again only when they got worse
-        if odds > max(1.3, 1.25 * self.told) and near and not away and not holds and \
-                not {"shut_door", "indoors", "narrow_place"} & set(options):
-            self.told = odds
-            return f"they are {odds:.1f} times as strong and there is no way out"
-        if d.said and d.said.split("_")[0] != rule.split("_")[0] and d.sure < d.UNSURE and \
-                (odds > .8 and (near or odds > 1.3) or hp < 2.5):
-            return f"unclear: the rule says {rule}, the model {d.said} but only {d.sure:.0%} sure, the enemies are {odds:.1f} times as strong as you"
-        if len(moves) in (60, 120, 200, 300):
-            return f"{len(moves)} moves and it goes on"
-        return None
 
     def search_the_dead(self):
         """What the fallen carried: a weapon or armour among their clothes is worth the look."""

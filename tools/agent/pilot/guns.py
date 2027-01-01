@@ -14,7 +14,7 @@ class Guns(Part):
     def start(self):
         self.shots = 0
 
-    def guns(self):
+    def at_hand(self):
         """The guns at hand with rounds in them: [(rounds, name)], the one in hand first, then the fullest."""
         text = "\n".join(self.game.ask("inv rounds").get("inventory", []))
         found = [(text[max(0, m.start() - 1):m.start(1)].strip().endswith("wielding"), int(m[2]), self.plain(m[1].strip()))
@@ -24,7 +24,7 @@ class Guns(Part):
     def armoury(self):
         """What belongs to the guns that can shoot: an empty one is dead weight until rounds for it are found."""
         text = "\n".join(self.game.ask("inv").get("inventory", []))
-        return sorted({name for _n, name in self.guns()} |
+        return sorted({name for _n, name in self.at_hand()} |
                       {re.sub(r"^\d+ (?:x )?", "", m) for m in re.findall(r"(?:\d+ x )?[\w./ -]*(?:magazine|9x19mm|5\.56x45mm|\.223 Rem|\.4[045] )[^,>\[\]⁺]*", text)
                        for m in [m.strip()] if "box" not in m})
 

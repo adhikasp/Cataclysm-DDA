@@ -95,7 +95,11 @@ class Guard(Part):
         s = self.game.state()
         near = self.foes.hostiles(s, self.NEAR)
         self.leave_alone(self.foes.hostiles(s) if how == "alone" else ())
-        if how != "alone" and not near and not self.walking.away(s) and self.body.bars(s["stamina"]) >= 2.5:
+        if how == "alone" or near:
+            return
+        if self.walking.away(s):
+            self.body.rest(20, 4, False)  # the noise brings the next one, and a winded man is held and bitten
+        elif self.body.bars(s["stamina"]) >= 2.5:
             self.combat.pulp(self.NEAR)
 
     def step_back(self, stood):

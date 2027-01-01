@@ -40,7 +40,7 @@ class Days(Part):
                 self.game.say("came from " + " > ".join(way[-5:]))
                 where = "" if isinstance(why, Stop) or not way else " at " + way[-1]
                 self.mind.handback("stuck", f"{type(why).__name__}{where}: {why}", {"go": "carry on with the day"},
-                                   self.foes.describe(self.game.state(), []))
+                                   self.foes.describe(self.game.ask("state"), []))
 
     @skill("campaign [HOURS]")
     def campaign_skill(self, hours=None):
@@ -195,6 +195,8 @@ class Hungry(State):
     """Nobody decides or walks well on an empty stomach."""
 
     def wanted(self, now):
+        if now.hours < self.kitchen.full_until:
+            return None
         return "hungry or thirsty" if re.search("hungry|famish|starv|thirst|parched", now.s["hunger"] + now.s["thirst"], re.I) else None
 
     def act(self, now):

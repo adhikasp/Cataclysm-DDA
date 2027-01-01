@@ -35,6 +35,7 @@ class Kitchen(Part):
         self.diet = {}  # what the eating menu last said was eaten, in kcal and in percent of the vitamins needed
         self.brief = set()
         self.too_full = False
+        self.full_until = 0
 
     def eat_up(self):
         """Eat and drink what is at hand until the stomach is full."""

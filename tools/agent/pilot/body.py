@@ -433,6 +433,7 @@ class Body(Part):
                     continue
                 if self.kitchen.too_full:
                     self.game.say(f"{why}, but the stomach is full: later")
+                    self.kitchen.full_until = now + .5
                     full.add(why)
                 if self.kitchen.too_full or not self.notes.at_base():
                     failed.add(why)
@@ -448,6 +449,7 @@ class Body(Part):
                     break
                 if self.kitchen.too_full:  # forcing it down ends in vomiting: later, when the stomach has emptied
                     self.game.say(f"{why}, but the stomach is full: later")
+                    self.kitchen.full_until = now + .5
                     failed.add(why)
                     full.add(why)
                     break

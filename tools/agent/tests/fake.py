@@ -17,8 +17,9 @@ class Game:
             "ok": True, "category": "DEFAULTMODE", "windows": [], "date": "Sunday, Jul 27", "weather": "Clear", "light": "bright", "place": "house",
             "outside": False, "pos": [100, 100, 0], "standing_on": "the floor", "stamina": "|||||", "pain": "", "speed": 100, "focus": 100,
             "hp": {k: "|||||" for k in ("head", "torso", "left arm", "right arm", "left leg", "right leg")}, "skills": {}, "morale": 0,
-            "hunger": "", "thirst": "", "tiredness": "", "warmth": "Comfortable", "weight_feeling": "Normal", "carry": "20%", "move_mode": "run",
-            "wielding": "crowbar", "effects": [], "wounds": [], "creatures": [], "messages": [], **state}
+            "hunger": "", "thirst": "", "tiredness": "", "warmth": "Comfortable", "weight_feeling": "Normal", "carry": "20%", "move_mode": "walk",
+            "wielding": "crowbar", "effects": [], "wounds": [], "creatures": [], "messages": [],
+            "map_radius": [20, 20], "map": ["." * 41] * 41, **state}
         self.minutes, self.asked, self.events = 10 * 60., [], []
 
     def reply(self, **more):
@@ -36,6 +37,10 @@ class Game:
         if walk := re.match(r"goto @(-?\d+),(-?\d+)", line):
             self.s["pos"][:2] = int(walk[1]), int(walk[2])
             self.minutes += 1
+            if self.s["move_mode"] == "run":
+                self.ran = getattr(self, "ran", 0) + 1
+        elif line == "act toggle_run":
+            self.s["move_mode"] = "walk" if self.s["move_mode"] == "run" else "run"
         elif line.startswith("look"):
             return {"ok": True, "category": "DEFAULTMODE", "center": self.s["pos"], "items": [], "furniture": []}
         elif re.match("pick 1 hour|pick 30 min", line):

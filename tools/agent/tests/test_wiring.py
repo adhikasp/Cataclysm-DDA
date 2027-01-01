@@ -10,6 +10,7 @@ from pilot.pilot import PARTS
 from .fake import Game, pilot
 
 HERE = Path(package.__file__).parent
+ME = collections.defaultdict(lambda: ("self", "me"), moves=("f",))  # what a part calls itself
 
 
 def names(target):
@@ -19,9 +20,9 @@ def names(target):
 class Wiring(unittest.TestCase):
     def test_every_name_is_known(self):
         have, used = {}, collections.defaultdict(set)
-        for part in (*PARTS, "pilot"):
+        for part in (*PARTS, "pilot", "fight", "moves"):  # a move is given the fight as `f`
             tree = ast.parse((HERE / f"{part}.py").read_text())
-            own = have.setdefault(part, {"start", "unwound", "name"})
+            own = have.setdefault("fight" if part == "moves" else part, {"start", "unwound", "name"})
             for c in tree.body:
                 if not isinstance(c, ast.ClassDef):
                     continue
@@ -36,9 +37,9 @@ class Wiring(unittest.TestCase):
                 if not isinstance(n, ast.Attribute):
                     continue
                 v = n.value
-                if isinstance(v, ast.Name) and v.id in ("self", "me") and n.attr not in PARTS:
-                    of = part
-                elif isinstance(v, ast.Attribute) and v.attr in PARTS and isinstance(v.value, ast.Name) and v.value.id in ("self", "me"):
+                if isinstance(v, ast.Name) and v.id in ME[part] and n.attr not in PARTS:
+                    of = "fight" if part == "moves" else part
+                elif isinstance(v, ast.Attribute) and v.attr in PARTS and isinstance(v.value, ast.Name) and v.value.id in ME[part]:
                     of = v.attr
                 else:
                     continue
@@ -48,6 +49,8 @@ class Wiring(unittest.TestCase):
                     used[of].add((n.attr, f"{part}.py:{n.lineno}"))
         missing = {f"{of}.{name}": where for of, lot in used.items() for name, where in lot if name not in have[of] and name != "parts" and of != "pilot"}
         self.assertEqual({}, missing)
+        # a part is handed to every other under its name, so a method of that name could never be called
+        self.assertEqual({}, {of: both for of, own in have.items() if of not in ("pilot", "fight") and (both := own & set(PARTS))})
 
     def test_skills(self):
         p = pilot(Game())

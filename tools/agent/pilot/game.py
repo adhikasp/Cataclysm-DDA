@@ -32,6 +32,8 @@ class Game(Part):
             self.close()
 
     def do(self, line):
+        if line.startswith(("goto", "travel")):
+            self.walking.gait()
         r = self.ask(line)
         if "only works on the main map" in r.get("error", "") and r.get("category") in ("POPUP_WAIT", "UILIST"):
             self.dismiss()  # a notice that the command before left open would swallow all that follow

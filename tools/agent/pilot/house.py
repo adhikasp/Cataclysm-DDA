@@ -250,17 +250,12 @@ class House(Part):
 
     def leave(self, s, places, run=False):
         """Six steps toward the first of @p places that can be reached."""
-        if run:
-            self.game.do("act toggle_run")
-        try:
+        with self.walking.hurry(run):
             for _lead, x, y in places:
                 r = self.game.do(f"goto @{x},{y} 0 6")
                 if r["ok"] and r["pos"] != s["pos"]:
                     return True
             return False
-        finally:
-            if run and self.game.ask("state")["move_mode"] == "run":
-                self.game.ask("act toggle_run")
 
     def storm_at_work(self):
         """Whether to drop the work under the open sky because a portal storm came up; asked once for each storm."""

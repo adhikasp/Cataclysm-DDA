@@ -1,0 +1,160 @@
+"""All the moves there are in a fight, one function each. A new one is written here and nowhere else.
+
+Each is given the fight @p f and this turn of it @p t, and yields (key, text, call) for as often as the move is possible right
+now: the text is what whoever decides gets to read, the call makes the move and returns False when it came to nothing.
+Which move the rule would pick is said in `Fight.rules`; without a line there, a move is only ever picked by the model or by hand.
+"""
+import re
+
+MOVES = []
+
+
+def move(possible):
+    MOVES.append(possible)
+    return possible
+
+
+def seconds_off(f, t):
+    """Steps of the survivor before the nearest one is there."""
+    return (t.foes[0]["dist"] - 1) / max(.1, f.foes.pace(t.foes[0]))
+
+
+@move
+def hit(f, t):
+    for i, c in enumerate(t.near):
+        yield f"hit_{i + 1}", f"strike the {c['name']} next to you, its health is {f.body.bars(c['health'])} of 5", \
+            lambda c=c: f.combat.strike(c)
+
+
+@move
+def spray(f, t):
+    for i, c in enumerate(t.near if f.gas else []):
+        if re.search(f.foes.BREATHES, c["name"], re.I) and len(f.moves) - f.sprayed.get(c["name"], -9) > 5:
+            yield f"spray_{i + 1}", f"tear gas in the face of the {c['name']}: it loses five seconds and may go blind, for two seconds of yours", \
+                lambda c=c: f.guns.spray(c)
+
+
+@move
+def zap(f, t):
+    for i, c in enumerate(t.near if f.stunner else []):
+        if f.foes.shrugged.get(c["name"], 0) >= 2 or re.search(f.foes.ARMORED, c["name"], re.I):
+            yield f"zap_{i + 1}", f"the stun gun on the {c['name']}: armor that shrugs off blows does not help it, and it is stunned for a moment; " \
+                "often misses when hands are clumsy from pain", lambda c=c: f.guns.zap(c)
+
+
+@move
+def break_free(f, t):
+    if t.held and not t.crawls:
+        tries = [m for m in f.news() if re.search(r"^You (try to )?break the grab", m)]
+        lost = sum("but fail" in m for m in tries)
+        yield "break_free", "spend a turn to break loose from what holds you" + \
+            (f", which failed {lost} of {len(tries)} times in this fight" if tries else ", it works two times in five") + \
+            ("; they are faster and take hold again at once" if any(f.foes.pace(c) >= 1.25 for c in t.near) else "") + \
+            "; blows are possible while held; held hands can drop the weapon and a held head gets no air", \
+            lambda: f.game.do("act pause")["ok"]
+
+
+@move
+def shoot(f, t):
+    for mode, (cost, chance, words) in sorted(t.aims.items(), key=lambda a: a[1]):
+        if chance >= 5:
+            yield f"shoot_{mode.lower()}", f"fire the {t.guns[0][1]} at the {t.aimed_at or t.foes[0]['name']}, {cost / max(30, t.s['speed']):.1f} " \
+                f"seconds with the aiming, {chance}% to hit ({words}); {t.guns[0][0]} rounds left; the bang is heard far around", \
+                lambda mode=mode: f.guns.shoot(mode)
+
+
+@move
+def draw_gun(f, t):
+    if t.guns and not t.in_hand and not t.near and not t.held and not t.crawls and t.foes[0]["dist"] >= 3 and seconds_off(f, t) >= 3:
+        rounds, gun = t.guns[0]
+        yield "draw_gun", f"take the {gun} in hand, {rounds} rounds in it, to shoot while they come" \
+            f"{'' if t.s['wielding'] == 'nothing' else '; what is in hand now is put away or laid down here'}", lambda: f.gear.wield(gun)
+
+
+@move
+def take_weapon(f, t):
+    plain = f.guns.plain
+    if t.in_hand and f.weapon and plain(f.weapon) != plain(t.s["wielding"]) and not t.held and "take_weapon" not in f.useless and \
+            f.game.ask(f"look 1 {plain(f.weapon)}").get("items"):
+        t.near_by = True
+        yield "take_weapon", f"put the gun away and take up your {f.weapon}, it lies at your feet: the better one when they are next to " \
+            "you; whoever walks off leaves it behind", lambda: f.gear.wield(plain(f.weapon))
+    elif t.s["wielding"] == "nothing" and not f.unarmed:
+        t.near_by = bool(f.weapon and f.game.ask(f"look 1 {f.weapon}").get("items"))
+        yield "take_weapon", f"spend a turn to pick up your own {f.weapon}, it lies at your feet; whoever walks off leaves it behind" \
+            if t.near_by else "spend a turn to take up a weapon, bare hands do little", f.gear.arm
+
+
+@move
+def wait(f, t):
+    if not t.near:
+        yield "wait", "stand still, turned to them, and strike when they come; it cannot be outrun" if t.pressed else \
+            "stand still to catch breath and let them come, so that the first blow is yours", lambda: f.game.wait(t.foes)
+
+
+@move
+def approach(f, t):
+    c = t.foes[0]
+    if not t.near and (2 < c["dist"] <= 12 or f.ignored > 2) and not t.crawls:  # at 2 m, waiting gives the first blow and climbs no window
+        yield "approach", f"walk up to the {c['name']}, {c['dist']} m away", lambda: f.game.do(f"goto {c['dx']} {c['dy']} 1 3")["ok"]
+
+
+@move
+def narrow_place(f, t):
+    if t.gap and not t.crawls:
+        yield "narrow_place", f"{t.gap[0]} steps to a narrow place where only one of them can reach you at a time", \
+            lambda: f.walking.steps_to(t.s, t.gap[1:], 15)
+
+
+@move
+def behind_a_door(f, t):
+    shut_out = f.house.SHUT_OUT
+    if all(re.search(shut_out, c["name"], re.I) for c in t.foes[:3]) and (door := f.house.open_door(t.s, t.foes)):
+        yield "shut_door", "shut the open door next to you, with all of them on the other side: they cannot open doors", \
+            lambda: not f.house.shut(*door)
+    elif not t.crawls and t.pressed and any(re.search(shut_out, c["name"]) for c in t.foes) and \
+            not 0 <= f.sky.hours(t.s) - f.combat.sheltered < .5 and (door := f.house.shelter(t.s)):
+        yield "indoors", f"{door[0]} steps through a door, and shut it: it cannot open doors", lambda: f.house.go_in(*door[1:])
+
+
+@move
+def over_fence(f, t):
+    if not t.crawls and not t.held and not t.near and t.foes[0]["dist"] <= 20 and (fence := f.walking.fence_out(t.s, t.foes)):
+        yield "over_fence", f"{fence[0]} steps to a chain link fence and climb it, some five seconds in all: most of the " \
+            "dead cannot climb, they have to break it or go around, and it gives a long lead", lambda: f.walking.climb_over(*fence[1:])
+
+
+@move
+def go_home(f, t):
+    home, pos = f.notes.base_tile(), t.s["pos"]
+    if not t.can_leave or not home or home[2] != pos[2]:
+        return
+    far = max(abs(home[0] - pos[0]), abs(home[1] - pos[1]))
+    if 3 < far <= 200 and f.foes.ahead_of(t.slow, *(max(-6, min(6, home[i] - pos[i])) for i in (0, 1))) > 0:
+        run = t.breath >= 2.5 and (t.foes[0]["dist"] <= 8 or any(
+            f.foes.pace(c) >= 1.25 or "feral" in c["name"] for c in t.foes if c["dist"] <= 30))
+        yield "go_home", f"ten steps toward the house, {far} m away; its walls and doors slow them down, few can reach you there at once", \
+            lambda: f.walking.steps_home(t.s, home, run)
+
+
+@move
+def walk_away(f, t):
+    if t.can_leave and (places := f.house.way_out(t.s, t.slow)):
+        close = [c for c in t.foes if c["dist"] <= 3 and f.foes.pace(c) >= .6]
+        yield "walk_away", f"six steps away at a walk, ending {places[0][0]:.0f} m ahead of {'the slow ones' if len(t.slow) < len(t.foes) else 'them'}; " \
+            "breath comes back slowly" + (f"; the {close[0]['name']} keeps up with a walk and takes hold again" if close else ""), \
+            lambda: f.house.leave(t.s, places)
+
+
+@move
+def run_away(f, t):
+    if t.can_leave and t.breath >= 1.5 and t.s.get("can_run", True) and (places := f.house.way_out(t.s, t.slow, True)):
+        yield "run_away", f"six steps away at a run, ending {places[0][0]:.0f} m ahead of them; costs breath", \
+            lambda: f.house.leave(t.s, places, True)
+
+
+@move
+def carry_on(f, t):
+    """Ends the fight, see `Fight.turn`."""
+    if f.combat.aim and t.foes[0]["dist"] > 6 and not t.held and not t.crawls and not f.body.sore_abroad(t.s):
+        yield "carry_on", f"take no further notice of them and go on {f.combat.aim}", lambda: True

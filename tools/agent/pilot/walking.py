@@ -19,6 +19,7 @@ class Walking(Part):
 
     def start(self):
         self.climbs = None  # whether he steps over wire, once that was asked
+        self.hurried = False  # whether he runs for now, see hurry()
         self.refused = ""  # why the last walk was not possible
         self.dragged = None  # (names, where they belong) of what follows him along the floor
 
@@ -66,14 +67,25 @@ class Walking(Part):
             for a in (-1, 0, 1) for b in (-1, 0, 1)) if some]
         there = far(0, 0)
         nearest = sorted(t for t in nearest if t[0] - .4 * 12 < there)
-        if run:
-            self.game.do("act toggle_run")
-        try:
+        with self.hurry(run):
             return self.steps_to(s, home, 10) or \
                 any(self.steps_to(s, (px + x, py + y), 10) for _far, x, y in nearest[:4])
+
+    @contextmanager
+    def hurry(self, run=True):
+        """At a run in here: that empties the breath in a hundred steps, so never longer than it takes."""
+        before, self.hurried = self.hurried, run or self.hurried
+        try:
+            self.gait()
+            yield
         finally:
-            if run and self.game.ask("state")["move_mode"] == "run":
-                self.game.ask("act toggle_run")
+            self.hurried = before
+            self.gait()
+
+    def gait(self):
+        """Run or walk, as it should be now; asked before every walk, as the game keeps what was set last."""
+        if self.game.ask("state").get("move_mode", wanted := "run" if self.hurried else "walk") != wanted:
+            self.game.ask("act toggle_run")
 
     def away(self, s):
         """Whether the house is not right here."""

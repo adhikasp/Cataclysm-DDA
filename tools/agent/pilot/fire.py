@@ -282,7 +282,7 @@ class Fire(Part):
     def drag_planks(self, piles, home):
         """From the farthest pile to the nearest, each added to what already follows, then home; says how many came along."""
         far = lambda a, b: max(abs(a[0] - b[0]), abs(a[1] - b[1]))
-        z, got, at = self.game.state()["pos"][2], 0, None
+        z, got, at, stuck = self.game.state()["pos"][2], 0, None, []
         while piles and got < self.PLANKS:
             nearer = [p for p in piles if at is None or far(p, home) <= far(at, home) + 2]
             if not nearer:
@@ -293,6 +293,7 @@ class Fire(Part):
                 continue
             if self.walking.grab("plank", f"@{home[0]},{home[1]}")["ok"]:
                 got, at = got + n, goal
+                stuck.append(list(goal))
             self.notes.seen.pop(f"{goal[0]},{goal[1]},{z}", None)
         if not got:
             return 0
@@ -300,11 +301,11 @@ class Fire(Part):
         x, y = self.game.state()["pos"][:2]
         self.walking.let_go()
         self.notes.note_items(self.game.do("look 12"))
-        came = self.fuel(3).get(tuple(home[:2]), {}).get("plank", 0)
-        came = came or far((x, y), home) <= 14
+        # they stop at a window or a fence without a word: only what lies round him now has come along
+        came = far((x, y), home) <= 14 and any("plank" in lot and far(p, (x, y)) <= 1 for p, lot in self.fuel(16).items())
         if not came:
-            self.notes.trips.setdefault("no_haul", []).append([x, y])
-        self.game.say(f"dragged {got} planks, " + ("they are home" if came else f"they stayed behind near @{x},{y}"))
+            self.notes.trips.setdefault("no_haul", []).extend(stuck)
+        self.game.say(f"dragged {got} planks, " + ("they are home" if came else "they got stuck on the way"))
         return got
 
     def gather_wood(self, group):
