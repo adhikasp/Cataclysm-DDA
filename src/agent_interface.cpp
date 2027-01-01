@@ -1624,7 +1624,8 @@ wait_result drop_items( const std::string &line, const std::vector<std::string> 
     for( const item_location &worn : u.worn.top_items_loc( u ) ) {
         item_location outer = worn;
         // a bag with all that is in it, the quick way to get rid of the load
-        const std::string as_shown = plain_name( *worn );  // "backpack (filthy)"
+        std::string as_shown = plain_name( *worn );  // "backpack (filthy)", not what is in it
+        as_shown = as_shown.substr( 0, as_shown.find( " > " ) );
         if( !all && std::any_of( names.begin(), names.end(), [&]( const std::pair<std::string, int> &n ) {
         return lcmatch( worn->type_name(), n.first ) || lcmatch( as_shown, n.first );
         } ) ) {

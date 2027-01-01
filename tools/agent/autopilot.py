@@ -810,7 +810,8 @@ class Autopilot:
         # a change costs time and leaves the old one lying about: only for something clearly better
         mine = max((b[0] for b in best if b[2] == "wielded"), default=0)
         house = self.base_tile() and not self.away(self.ask("state"))  # there the better one may lie beside the stove
-        best = [b for b in best if b[2] == "wielded" or b[0] > 1.3 * mine and (hard or not mine or house or b[2] == "carried")]
+        best = [b for b in best if b[2] == "wielded" or b[0] > (1.1 if house else 1.3) * mine and
+                (hard or not mine or house or b[2] == "carried")]
         for _score, weapon, where, cost in sorted(best, reverse=True)[:4]:
             if where == "wielded" or self.wield(weapon):
                 self.heavy = cost > 3
@@ -888,6 +889,12 @@ class Autopilot:
         if self.plain(self.do("state")["wielding"]).lower() == self.plain(weapon).lower():
             return True  # asked again the game would put it away
         r = self.ask("wield " + weapon)
+        if "within reach" in r.get("error", "") and not self.hostiles(self.do("state"), 30):  # a few steps away in the same house
+            look, name = self.do("look 12"), self.plain(weapon)
+            spots = [(max(abs(i["dx"]), abs(i["dy"])), look["center"][0] + i["dx"], look["center"][1] + i["dy"])
+                     for i in look["items"] if any(self.plain(n) == name for n in i["names"])]
+            if spots and self.do("goto @{},{} 1".format(*min(spots)[1:])).get("ok"):
+                r = self.ask("wield " + weapon)
         entries = [re.sub(r"^>? *\d+: ", "", e) for e in r.get("menu", {}).get("entries", []) if "(disabled)" not in e]
         put = next((e for start in ("Store in ++", "Store", "Drop") for e in entries if e.startswith(start)), None)
         if put:
@@ -3098,7 +3105,10 @@ class Autopilot:
               ("uncooked TV dinner", "cooked TV dinner", True), ("raw (?:macaroni|spaghetti)", "boiled noodles", False),
               ("raw potato", "boiled potato", True), ("dried lentils", "cooked lentils", False),
               ("bread flour", "flatbread", True), (r"(?<!bread )flour", "flatbread", True),
+              ("handfuls? of elderberries", "cooked elderberries", True),
               ("Handful of shelled hickory nuts", "Handful of roasted hickory nuts", True)]
+    # what the game itself calls toxic before it is cooked
+    TOXIC_RAW = r"(?<!cooked )(?:elderberr|fiddlehead|bamboo shoot)|\bsnails?\b|frog's eggs|\broe\b|^[\d ]*morel mushroom|slime glob"
     NUT, NUTS = 30, r"(?<!shelled )(?<!roasted )hickory nuts?\b"  # grams in a handful; those still in the shell
     FLOUR = 12.5  # grams in a spoon
     HEARTH = "oven", "fireplace", "wood stove", "brazier", "fire ring"
@@ -3330,7 +3340,7 @@ class Autopilot:
                     if self.glasses(False):
                         self.boil(tile, 16)
                     n = min(n, self.glasses(True) // need)
-                most = 1 if dish == "flatbread" else 20 if "nuts" in dish else 4
+                most = 1 if dish == "flatbread" else 20 if "nuts" in dish or "berries" in dish else 4
                 while n > 0:
                     some = min(n, most)
                     try:
@@ -3621,6 +3631,7 @@ class Autopilot:
             self.go(f"{dx} {dy}")
         t0, picked, tried, heed, fights, hunts = self.hours(self.state()), 0, set(), 20, 0, 0
         walked = [[p // 24 for p in self.state()["pos"][:2]]]
+        self.full_bags, ate = False, -1
         while self.hours(self.state()) - t0 < float(hours):
             s = self.state()
             if self.hostiles(s, heed):
@@ -3638,6 +3649,17 @@ class Autopilot:
                 continue
             if bad := self.unfit(s):
                 self.say(f"enough picked, {bad}")
+                break
+            if picked and re.search("hungry|famish|starv", s["hunger"], re.I) and self.hours(s) - ate > .5:
+                ate, had = self.hours(s), []
+                while len(had) < 12 and not re.search("satisf|full|engorged", self.state()["hunger"], re.I) and \
+                        not self.hostiles(self.state(), 30) and (got := self.consume(False)):
+                    had.append(got)
+                self.say("ate on the way: " + (", ".join(had) or "nothing at hand"))
+                self.full_bags = self.full_bags and not had
+                continue
+            if self.full_bags and where:
+                self.say("the bags are full: home with it")
                 break
             if where and hunts < 2 and any(re.search(self.FOWL, c["name"]) and c["dist"] <= 25 and not c.get("dz") for c in s.get("creatures", [])):
                 hunts += 1
@@ -4163,6 +4185,12 @@ class Autopilot:
                 break
         return False
 
+    full_bags = False  # something did not fit any more
+
+    def heed_room(self, r):
+        if "fits in no bag" in r.get("error", "") or any("not picked up" in m for m in r.get("messages", [])):
+            self.full_bags = True
+
     def gather(self, lots):
         """Take what was seen, as (x, y, names), on this map tile."""
         for x, y, good in lots:
@@ -4171,7 +4199,9 @@ class Autopilot:
                 self.do(f"goto @{x},{y} 1")
             names = [re.split(r" [(\[]", re.sub(r"^\d+ x |⁺", "", n.split(" > ")[0]))[0].strip() for n in good]
             r = self.do(f"take @{x},{y} " + ", ".join(names))
-            self.say("; ".join(m for m in r.get("messages", []) if "pick up" in m)[:200] or f"nothing taken at @{x},{y}")
+            self.heed_room(r)
+            self.say("; ".join(m for m in r.get("messages", []) if "pick up" in m)[:200] or
+                     f"nothing taken at @{x},{y}: {r.get('error') or 'nothing said why'}"[:200])
             self.seen.pop(f"{x},{y},{self.state()['pos'][2]}", None)
 
     def fetch_from(self, mx, my, lots):
@@ -4223,7 +4253,7 @@ class Autopilot:
                              r"peach|plum|apricot|grape|wild veg|wild root|wild herb|garlic|onion|corn|potato|tomato|"
                              r"carrot|squash|pumpkin|chicory|sunflower|artichoke", n, re.I)]
         for name in dict.fromkeys(food):
-            self.do(f"take {name}")
+            self.heed_room(self.do(f"take {name}"))
         return bool(got or food)
 
     def close(self):
@@ -4659,6 +4689,8 @@ class Autopilot:
         glasses = [h for h in self.trips.get("glasses", []) if now - 6 < h <= now]
         parched = re.search("dehydr|parched|very", s["thirst"], re.I)  # seltzer and beer quench as well as water
         for name, kcal, quench, joy, soon in found:
+            if re.search(self.TOXIC_RAW, name):
+                continue
             strong = bool(re.search(self.ALCOHOL, name, re.I))
             if strong and len(glasses) >= (4 if parched else 1):  # one glass is a drink, ten are a poison
                 continue
@@ -4670,7 +4702,7 @@ class Autopilot:
                 if raw and self.boiling:
                     continue
                 best.append((quench / 5 + joy - 60 * strong - 30 * awake - 20 * raw, name))
-            elif not drink and kcal >= 50 and quench < 40 and not strong:
+            elif not drink and kcal >= (40 if soon else 50) and quench < 40 and not strong:
                 best.append((kcal / 25 + joy + 10 * soon + min(quench, 0) / 4, name))
             elif not drink and kcal >= 15 and -10 < quench < 40 and joy > (-10 if light else -6) and not strong:  # bitter greens feed too
                 spoons.append((kcal / 25 + joy, name))
@@ -4817,7 +4849,7 @@ class Autopilot:
             total = unroasted = 0
             for name, kcal, quench, joy, _soon in found:
                 shelled = "shelled hickory nuts" in name  # roasting makes them good
-                if kcal < 15 or joy < -2 and not shelled or re.search(self.ALCOHOL, name, re.I):
+                if kcal < 15 or joy < -2 and not shelled or re.search(self.TOXIC_RAW, name) or re.search(self.ALCOHOL, name, re.I):
                     continue
                 before = total
                 plain = re.sub(r"^[\d.]+(lbs)? ?|[(].*", "", name).strip()
