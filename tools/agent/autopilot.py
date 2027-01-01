@@ -346,6 +346,9 @@ class Autopilot:
         if self.bars(s["hp"].get("torso", "")):
             self.last = s
         self.enemies |= {c["name"] for c in s.get("creatures", []) if c["attitude"] == "hostile"}
+        for c in s.get("creatures", []):
+            if re.search(r"^(chicken|domestic (duck|goose|turkey))$", c["name"]) and not c.get("dz"):
+                self.trips.setdefault("hens", {})[f"{(s['pos'][0] + c['dx']) // 24},{(s['pos'][1] + c['dy']) // 24}"] = self.hours(s)
         return s
 
     def hostiles(self, s, within=60):
@@ -2198,7 +2201,8 @@ class Autopilot:
         options = {"eat": "eat at home until full", "cook": "cook what is raw and boil water, then eat until full",
                    "treat": "see to the wounds", "rest": "stay in for two hours, xN for longer"}
         spots = [(f"fetch_{i + 1}", a) for i, a in enumerate(self.food_spots()[:4])] + \
-                [(f"forage_{i + 1}", a) for i, a in enumerate(self.wild_places()[:3])]
+                [(f"forage_{i + 1}", a) for i, a in enumerate(self.wild_places()[:3])] + \
+                [(f"eggs_{i + 1}", a) for i, a in enumerate(self.egg_rounds())]
         options |= {k: a[0] for k, a in spots}
         if self.trips.get("water"):
             options["water"] = "fetch water, and boil it"
@@ -2318,6 +2322,7 @@ class Autopilot:
             return False
         todo = {f"fetch_{i + 1}": a for i, a in enumerate(self.food_spots()[:4])}
         todo |= {f"forage_{i + 1}": a for i, a in enumerate(self.wild_places()[:4])}
+        todo |= {f"eggs_{i + 1}": a for i, a in enumerate(self.egg_rounds())}
         for _v, name, x, y, dist, _risk in self.options():  # a house next door is worth a look by day too
             if dist <= 4 and not self.avoided(x, y) and sum(k.startswith("loot") for k in todo) < 3 and (facts := self.way_facts(x, y)):
                 todo[f"loot_{len(todo) + 1}"] = (f"search the {name}, never visited, {facts}",
@@ -2757,7 +2762,7 @@ class Autopilot:
               ("fillet of fish", "cooked fish", True), ("chunk of porkbelly", "cooked fatty meat", True),
               ("scrap of meat", "cooked scrap of meat", False), ("scrap of poultry", "cooked scrap of poultry", False),
               ("scrap of fish", "cooked scrap of fish", False), ("wild vegetables", "cooked wild vegetables", True),
-              (r"(?<!boiled )(?<!fried )(?<!scrambled )egg\b(?! carton)", "boiled egg", True),
+              (r"(?<!boiled )(?<!fried )(?<!scrambled )(?:(?!boiled |fried |scrambled )[a-z]+ ){0,2}egg\b(?! carton)", "boiled egg", True),
               ("uncooked TV dinner", "cooked TV dinner", True), ("raw (?:macaroni|spaghetti)", "boiled noodles", False),
               ("raw potato", "boiled potato", True), ("dried lentils", "cooked lentils", False),
               ("bread flour", "flatbread", True), (r"(?<!bread )flour", "flatbread", True)]
@@ -2973,12 +2978,16 @@ class Autopilot:
                     if self.glasses(False):
                         self.boil(tile, 16)
                     n = min(n, self.glasses(True) // need)
+                most = 1 if dish == "flatbread" else 4
                 while n > 0:
-                    some = min(n, 1 if dish == "flatbread" else 4)
+                    some = min(n, most)
                     self.light(tile, 5)
                     try:
                         self.make(f"{some} {dish}")
                     except Stop as e:
+                        if some > 1:  # two kinds of egg do not go in one pot
+                            most = some // 2
+                            continue
                         self.say(str(e))
                         break
                     n -= some
@@ -3365,6 +3374,66 @@ class Autopilot:
                 what = "; ".join(n for _, _, g in lots for n in g)[:160]
                 out.append((f"fetch food seen there: {what}; {facts}", lambda x=x, y=y, lots=lots: self.fetch_from(x, y, lots)))
         return out
+
+    def egg_rounds(self):
+        """Where hens walked about in the last five days and nobody looked for eggs in the last twelve hours, as
+        (facts, what to call): they lay every day, so this food grows back."""
+        now, home, out = self.hours(self.state()), [p // 24 for p in self.base_tile()[:2]], []
+        been = self.trips.setdefault("egg_rounds", {})
+        hens = [tuple(map(int, at.split(","))) for at, when in self.trips.get("hens", {}).items() if 0 <= now - when < 120]
+        far = lambda a, b: max(abs(a[0] - b[0]), abs(a[1] - b[1]))
+        left = sorted((h for h in hens if far(h, home) <= 7 and not self.avoided(*h) and
+                       not any(now - when < 12 and far(h, tuple(map(int, at.split(",")))) <= 1 for at, when in been.items())),
+                      key=lambda h: far(h, home))
+        while left and len(out) < 2:
+            first = left[0]
+            group = [h for h in left if far(h, first) <= 2]
+            left = [h for h in left if h not in group]
+            if facts := self.way_facts(*first):
+                out.append((f"gather eggs where {len(group)} patches of ground had hens on them, {facts}",
+                            lambda group=group: self.gather_eggs(group)))
+        return out
+
+    def gather_eggs(self, group):
+        """Walk over those map tiles and pick up every egg in sight that is not rotten."""
+        been, got = self.trips.setdefault("egg_rounds", {}), 0
+        self.keep_save()
+        self.chosen = True
+        try:
+            for x, y in group[:5]:
+                here = [p // 24 for p in self.state()["pos"][:2]]
+                been[f"{x},{y}"] = self.hours(self.state())
+                try:
+                    if [x, y] != here:
+                        self.go(f"{x - here[0]} {y - here[1]}")
+                except Stop as why:
+                    if "no known way" not in str(why):
+                        raise
+                    continue  # the other patches may be open
+                tried = set()
+                for _ in range(20):
+                    look = self.ask("look 40 egg")
+                    cx, cy = look["center"][:2]
+                    eggs = [(max(abs(i["dx"]), abs(i["dy"])), cx + i["dx"], cy + i["dy"], n) for i in look["items"] for n in i["names"]
+                            if re.search(r"\begg\b(?! carton)", n) and "rotten" not in n]
+                    eggs = [e for e in eggs if e[1:3] not in tried]
+                    if not eggs:
+                        break
+                    _far, ex, ey, name = min(eggs)
+                    tried.add((ex, ey))
+                    self.go(f"@{ex},{ey}")
+                    self.gather([(ex, ey, [name])])
+                    got += 1
+        except Died:
+            raise
+        except Stop as why:
+            self.say(f"cut short: {why}")
+        finally:
+            self.chosen = False
+            self.trips_file.write_text(json.dumps(self.trips))
+        self.say(f"eggs from {got} places")
+        self.home()
+        self.stash()
 
     def fetch_food(self):
         """The nearest of them."""
@@ -3839,14 +3908,15 @@ class Autopilot:
         found, ends = [], None
         for line in lines:
             if "CALORIES" in line and "QUENCH" in line:
-                ends = [line.index(h) + len(h) for h in ("CALORIES", "QUENCH", "JOY/MAX", "HEALTH", "SHELF LIFE")]
+                heads = [h for h in ("CALORIES", "QUENCH", "JOY/MAX", "HEALTH", "SHELF LIFE") if h in line]  # empty columns are left out
+                ends = [line.index(h) + len(h) for h in heads]
             elif re.match(r"\W*Drugs", line):
                 break
             elif ends and re.search(r"[+-]\d", line) and not re.search("rotten|dirty|edible|Can't|tainted", line):
                 name = re.split(r"\s{3,}", re.sub(r"^[|\s]*(\w(?=[ ▶]))?[ ▶]*", "", line))[0].strip()
-                cut = [line[a:b] for a, b in zip([len(name)] + ends, ends)]
-                kcal, quench, joy = (int((re.search(r"[+-]\d+", c) or ["0"])[0]) for c in cut[:3])
-                found.append((name, kcal, quench, joy, bool(re.search(r"day|\b[1-4] week", cut[4]))))
+                cut = dict(zip(heads, (line[a:b] for a, b in zip([len(name)] + ends, ends))))
+                kcal, quench, joy = (int((re.search(r"[+-]\d+", cut.get(h, "")) or ["0"])[0]) for h in ("CALORIES", "QUENCH", "JOY/MAX"))
+                found.append((name, kcal, quench, joy, bool(re.search(r"day|\b[1-4] week", cut.get("SHELF LIFE", "")))))
         self.larder = found
         return found, today, r
 
