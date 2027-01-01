@@ -1071,7 +1071,7 @@ class Autopilot:
             return False
         return self.do("act " + self.STEPS[foe["dx"], foe["dy"]])["ok"]
 
-    PREY = r"^(chicken|rooster|duck|goose|turkey|pheasant|grouse|quail|pigeon|rabbit|hare|cottontail|squirrel|groundhog|woodchuck)"
+    PREY = r"^(\w+ chick$|chick$|chicken|rooster|duck|goose|turkey|pheasant|grouse|quail|pigeon|rabbit|hare|cottontail|squirrel|groundhog|woodchuck)"
 
     def clear_way(self, s):
         """An animal that means no harm stops every walk as long as it stands there. Small ones are food."""
@@ -1259,12 +1259,14 @@ class Autopilot:
     def delayed(self, s, target, place=None):
         """The same way, and again something kept him from it: whether that is still worth it is not for the code to say."""
         if (place or target) != self.bound:  # the place itself: "from here" reads differently at every step
-            self.bound, self.held_up, self.shied = place or target, 0, []
+            self.bound, self.held_up, self.shied, self.held_at = place or target, 0, [], s["pos"]
         self.aim = target
         if len(self.shied) >= 3 and "(home)" not in target:  # not home, where each such step is on the way; the decider has said it three times: setting out once more only overrules it
             names = ", ".join(dict.fromkeys(name for name, _d in self.shied))
             self.bound = None
             raise Stop(f"gave up the way {target}: turned back {len(self.shied)} times from {names}")
+        if max(abs(a - b) for a, b in zip(s["pos"], self.held_at)) >= 12:  # he does get on, if in short stretches
+            self.held_up, self.held_at = 0, s["pos"]
         self.held_up += 1
         if self.held_up % 8 == 0:
             picked, _times = self.handback("trip", f"held up for the {self.held_up}th time on the way {target}",
@@ -1273,8 +1275,20 @@ class Autopilot:
                 raise Stop("given up, too much in the way")
 
     bound = None  # the place he is on the way to
+    held_at = (0, 0, 0)  # where the count of being held up began
+    passed = ()  # (name, metres) of those it was decided to walk on past
     shied = []  # (name, metres) of those he turned back from on this way, and that did not come after him
     weighed = 0  # the odds at which it was last decided to go on
+
+    def walked_past(self, foes):
+        """Are these only the ones it was just decided to take no notice of, none of them much nearer since?"""
+        left = list(self.passed)
+        for c in foes:
+            known = [k for k in left if k[0] == c["name"] and c["dist"] > max(6, k[1] * 2 / 3)]
+            if not known:
+                return False
+            left.remove(min(known, key=lambda k: abs(k[1] - c["dist"])))
+        return True
 
     def go(self, target):
         # "DX DY" counts from where the walk begins, so an interrupted one does not start over from there
@@ -1287,15 +1301,18 @@ class Autopilot:
         for _ in range(60):
             s = self.state()
             foes = self.hostiles(s, 20)
-            if foes:
+            if foes and not self.walked_past(foes):
                 if min(c["dist"] for c in foes) > 6:  # there is still time to leave
                     self.turn_back_from(s, self.hostiles(s))
                 x, y = goal or (0, 0)
                 self.delayed(s, f"to the map tile {x - s['pos'][0] // size} {y - s['pos'][1] // size} from here" if goal else
                              f"to {target}", goal and tuple(goal))
-                self.fight()
+                self.passed = ()
+                how = self.fight()
                 self.soothe()
                 s = self.state()
+                if how == "alone":
+                    self.passed = [(c["name"], c["dist"]) for c in self.hostiles(s)]
                 if bad := self.unfit(s):
                     raise Stop(f"turning back, {bad}: {self.describe(s, [])}")
                 self.rest(20, 4, False)  # the noise brings more of them, and they should find us with breath
@@ -1323,7 +1340,9 @@ class Autopilot:
                 continue
             before = self.state()["pos"]
             r = self.travel(target, s)
-            if r["ok"] and (now := self.state())["pos"] == before and stuck < 3:
+            now = self.state()
+            if r["ok"] and stuck < 3 and (now["pos"] == before or "in the way" in " ".join(r.get("messages", []))) and \
+                    not self.hostiles(now, 6):
                 self.clear_way(now)
             stuck = stuck + 1 if self.state()["pos"] == before else 0
             if stuck > 2:
