@@ -417,7 +417,19 @@ class Autopilot:
         for c in s.get("creatures", []):
             if re.search(r"^(chicken|domestic (duck|goose|turkey))$", c["name"]) and not c.get("dz"):
                 self.trips.setdefault("hens", {})[f"{(s['pos'][0] + c['dx']) // 24},{(s['pos'][1] + c['dy']) // 24}"] = self.hours(s)
+        self.far_off(s)
         return s
+
+    def far_off(self, s):
+        """What was only seen from afar is no encounter, but the next trip should know of it."""
+        home, now = self.base_tile() or s["pos"], round(self.hours(s), 2)
+        for c in self.hostiles(s):
+            at = [(s["pos"][0] + c["dx"]) // 24, (s["pos"][1] + c["dy"]) // 24]
+            if c["dist"] <= 30 or danger_of(c["name"]) < 1.5 or max(abs(at[i] - home[i] // 24) for i in (0, 1)) < 2 or \
+                    any(h[4] == c["name"] and abs(now - h[3]) < 24 and max(abs(h[0] - at[0]), abs(h[1] - at[1])) < 2 for h in self.trips["hazards"]):
+                continue
+            self.trips["hazards"].append([*at, round(danger_of(c["name"]) * self.bars(c["health"]) / 5, 1), now, c["name"]])
+            self.say(f"seen from afar, kept in mind: {c['name']} at map tile {at[0] - home[0] // 24:+d},{at[1] - home[1] // 24:+d}")
 
     def hostiles(self, s, within=60):
         return [c for c in s.get("creatures", []) if c["dist"] <= within and not c.get("dz") and
@@ -1757,20 +1769,22 @@ class Autopilot:
             stuck = stuck + 1 if self.state()["pos"] == before else 0
             if goal and stuck > 1 and "cannot reach" in " ".join(r.get("messages", [])) and self.fenced(leg or target):
                 stuck = 0
+                self.over_wire(now, goal, target)
                 continue
             if stuck > 2:
                 if goal and self.round_to(goal, sides):  # a fence or wall on this side: in from the next map tile
                     stuck = 0
                     continue
                 why = f"no step nearer to {target}: {r.get('stopped') or r.get('error')}"
-                if goal and self.handback("way", why, {"go": "try again, after a step by hand", "home": "give it up, home"},
-                                          self.describe(now, self.hostiles(now, 20)), "home")[0] == "go":
+                if goal and self.blocked(why, now, goal):
                     stuck = 0
                     continue
                 raise Stop(why)
             if not r["ok"]:
                 if "you are there" in r["error"]:
                     return
+                if goal and "'anyway'" in r["error"] and self.wire(now, goal) and self.blocked(r["error"], now, goal):
+                    continue
                 raise Stop(r["error"])
             if "stopped" not in r and leg in (None, target):
                 self.say(f"arrived: {r.get('note', target)}")
@@ -3134,6 +3148,63 @@ class Autopilot:
                 return True
         return False
 
+    WIRE = "more likely than not a cut of 1 to 10 points, less what the clothes hold off"
+    climbs = None  # whether he steps over wire, once that was asked
+
+    def blocked(self, why, s, goal):
+        """Nothing leads on to the map tile @p goal: whoever watches knows a way, or not. True to try again."""
+        over = self.wire(s, goal)
+        answer = self.handback("way", why, {"go": "try again, after a step by hand", "home": "give it up, home"} | (
+            {"over": "step over the barbed wire there: " + self.WIRE} if over else {}), self.describe(s, self.hostiles(s, 20)), "home")[0]
+        return answer == "go" or answer == "over" and self.step_over(*over)
+
+    def straight_on(self, s, goal):
+        """Over open ground as far toward the map tile @p goal as can be seen from here, along the longer side."""
+        (rx, ry), (px, py, _z), rows = s["map_radius"], s["pos"], s["map"]
+        dx, dy = goal[0] - px // 24, goal[1] - py // 24
+        dx, dy = (0, (dy > 0) - (dy < 0)) if abs(dy) > abs(dx) else ((dx > 0) - (dx < 0), 0)
+        for far in range(ry if dy else rx, 2, -1):
+            if rows[ry + far * dy][rx + far * dx] in ".`" and self.do(f"goto {far * dx} {far * dy}")["ok"] and self.state()["pos"] != s["pos"]:
+                return
+
+    def over_wire(self, s, goal, target, rule="round"):
+        """Step over the wire toward the map tile @p goal, if there is some and that is wanted. Whether he is across."""
+        if (over := self.wire(s, goal)) and self.climbs is None:  # thought over once, for every fence on the way
+            self.climbs = self.handback("fence", f"barbed wire is in the way to {target}", {
+                "over": "step over it, here and wherever it is in the way: " + self.WIRE,
+                "round": "look for a way around, which can take long and may not be there"},
+                self.describe(s, self.hostiles(s, 20)), rule)[0] == "over"
+        return bool(over and self.climbs and self.step_over(*over))
+
+    def wire(self, s, goal):
+        """The nearest place to step over a fence of wire toward the map tile @p goal: where to stand, and which way."""
+        (rx, ry), (px, py, _z), rows, ground = s["map_radius"], s["pos"], s["map"], ".`',\""
+        found = []
+        for dx, dy, way in ((0, goal[1] - py // 24, "UP" if goal[1] < py // 24 else "DOWN"),
+                            (goal[0] - px // 24, 0, "LEFT" if goal[0] < px // 24 else "RIGHT")):
+            dx, dy = (dx > 0) - (dx < 0), (dy > 0) - (dy < 0)
+            for y in range(1, len(rows) - 1) if dx or dy else ():
+                for x in range(1, len(rows[y]) - 1):
+                    if rows[y][x] == "^" and rows[y - dy][x - dx] in ground + "@" and rows[y + dy][x + dx] in ground and \
+                            rows[y + dx][x + dy] == "^" == rows[y - dx][x - dy]:  # part of a line across the way
+                        found.append((max(abs(x - dx - rx), abs(y - dy - ry)), [px + x - dx - rx, py + y - dy - ry], way))
+        return min(found)[1:] if found else None
+
+    def step_over(self, at, way):
+        """Over the wire beside the tile @p at. False if it is something else, or he did not get there."""
+        if self.state()["pos"][:2] != at and not self.do(f"goto @{at[0]},{at[1]}")["ok"] or self.state()["pos"][:2] != at:
+            return False
+        r = self.ask("act " + way)
+        if r.get("category") == "YESNO":
+            fence = re.search(r"Really step into (?:\w+ ){0,3}fence", " ".join(re.findall(r"\w+", self.question(r))))
+            self.ask("act YES" if fence else "act NO")
+            if not fence:
+                return False
+        self.do("act " + way)
+        now = self.state()
+        self.say(f"over the fence, now at {now['pos']}: " + "; ".join(n for n in r.get("messages", []) + now.get("messages", []) if "cut" in n))
+        return now["pos"][:2] != at
+
     def travel(self, target, s, must=False):
         """Around the places marked as dangerous if there is a way; what is there sees little by night."""
         while s["pos"][2] < 0:  # no way leads anywhere from a basement
@@ -3198,12 +3269,20 @@ class Autopilot:
     def walk_to(self, pos):
         """To a tile by its absolute position, however far."""
         x, y, z = pos
-        smoke = 0
+        smoke, been = 0, {}
         for _ in range(60):
             s = self.state()
             px, py, pz = s["pos"]
             if (px, py, pz) == (x, y, z):
                 return
+            been[px, py] = been.get((px, py), 0) + 1
+            if been[px, py] in (2, 4) and pz == 0:  # to and fro inside a fence: up to it, straight on, and over
+                goal = x // 24, y // 24
+                if not self.wire(s, goal):
+                    self.straight_on(s, goal)
+                    s = self.state()
+                if self.over_wire(s, goal, f"@{x},{y}", "over"):
+                    continue
             if self.hostiles(s, 15):
                 self.delayed(s, f"to @{x},{y}" + (" (home)" if [x, y, z] == list(self.base_tile() or ()) else ""))
                 if self.fight() != "alone":
@@ -5295,6 +5374,10 @@ class Autopilot:
             if not self.dark(s, -1):
                 todo |= {f"forage_{i + 1}": a for i, a in enumerate(self.wild_places()[:3])}
                 todo |= {f"eggs_{i + 1}": a for i, a in enumerate(self.egg_rounds())}
+                todo |= {f"forage_{i + 1}": a for i, a in enumerate(self.wild_places()[:2])}
+            if self.stock is not None and self.stock < 5 and self.water_known():
+                todo["water"] = ("fetch water from where it was drawn before, and boil it", lambda: (self.water(), self.at_base(), self.cook()))
+            short = ", ".join(f"{k} {self.diet[k]}%" for k in ("iron", "calcium", "vitamin c") if self.diet.get(k, 100) < 60)
             for o in found[:12]:
                 if len(places) < 7 and (facts := self.way_facts(o[2], o[3])):
                     near = sum(max(abs(o[2] - bx), abs(o[3] - by)) <= 3 for bx, by in self.built) - 1
@@ -5308,6 +5391,7 @@ class Autopilot:
             first = next((k for k, (o, _f) in places.items() if o[5] <= 2.6), "stay")
             choice = self.judge("trip", self.house(s) + " Wanted: food, bandages, antiseptic, skill books, a saw, ammunition"
                                 + (", bottles and jugs for water. " if self.stock is not None and self.stock < 3 else ". ")
+                                + (f"The food at home lacks vitamins (of the need: {short}); what grows wild has them. " if short else "")
                                 + ("There is no working lamp: in a dark house nothing is found. " if self.no_lamp else "") +
                                 "The more buildings close together, the more zombies.",
                                 "Where should the survivor go this time, to bring something home and come back alive?",
