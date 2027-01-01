@@ -30,6 +30,9 @@ bool enabled();
 /** Whether the action just given is the first step of a walk whose route must be kept. */
 bool starts_walk();
 
+/** Once a turn: on a walk the survivor looks around for food and ripe plants. */
+void turn_passes();
+
 enum class wait_result : int {
     /** Nothing to hand over yet; pump window events and call again. */
     idle,

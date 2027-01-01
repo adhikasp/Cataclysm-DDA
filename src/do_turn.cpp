@@ -663,6 +663,7 @@ bool game::do_turn()
                                calendar::once_every( time_duration::from_turns( quiet_every ) );
     const bool full_start = full_turn_due || !nothing_goes_on( u, m );
 
+    agent::turn_passes();
     // process avatar activities (ignoring user input)
     u.process_activity();
 

@@ -232,6 +232,7 @@ class Autopilot:
         except (OSError, ValueError):
             self.seen = {}
         self.messages = []
+        self.noticed = {}
         self.last = None  # the latest look around
         self.turns_fought = 0
         self.dropped = {}
@@ -279,6 +280,8 @@ class Autopilot:
             self.dismiss()  # a notice that the command before left open would swallow all that follow
             r = self.ask(line)
         self.messages += [m for m in r.get("messages", []) if "safe mode" not in m]
+        for n in r.get("noticed", []):  # food and ripe plants passed on a walk
+            self.noticed[n["x"], n["y"], n["z"]] = n["name"]
         if re.fullmatch(r"look \d+", line) and not self.dousing:
             self.fire_watch(r)
         if r.get("category") == "POPUP_WAIT":  # only news, such as an achievement
@@ -3605,7 +3608,8 @@ class Autopilot:
 
     PLANTS = r"cattail|lotus|underbrush$|blueberr|strawberr|blackberr|raspberr|huckleberr|cranberr|grape|apple tree|" \
              r"pear tree|cherry tree|peach tree|plum tree|apricot tree|mulberry|elderberr|hazelnut|walnut|chestnut|" \
-             r"dandelion|burdock|chicory|sunflower|artichoke|wild|bird nest|squash|pumpkin|corn|potato|tomato|carrot|onion|garlic"
+             r"dandelion|burdock|chicory|sunflower|artichoke|wild|bird nest|squash|pumpkin|corn|potato|tomato|carrot|onion|garlic|" \
+             r"asparagus|salsify"
     BARREN = r"harvested|dead|young|sapling|seedling|(?<!sun)flower|stump|wild ?life"
 
     def forage(self, where="", hours=3):
@@ -3641,12 +3645,18 @@ class Autopilot:
                 continue
             look = self.do("look 45")
             cx, cy, _z = look["center"]
-            near = sorted(((max(abs(f["dx"]), abs(f["dy"])) - (8 if re.search("cattail|lotus", f["name"]) else 0), f)
+            near = sorted(((max(abs(f["dx"]), abs(f["dy"])) - self.plant_worth(f["name"]), f)
                            for f in look["features"] if re.search(self.PLANTS, f["name"], re.I) and
                            not re.search(self.BARREN, f["name"], re.I) and (cx + f["dx"], cy + f["dy"]) not in tried),
                           key=lambda a: a[0])
             lying = [(x, y, good) for i in look["items"] if max(abs(i["dx"]), abs(i["dy"])) <= 24 and
                      (x := cx + i["dx"], y := cy + i["dy"]) not in tried and (good := self.food_among(i["names"]))]
+            for x, y, name in self.passed_by([cx, cy, _z], tried) if where else []:
+                if re.search(self.PLANTS, name, re.I) and not re.search(self.BARREN, name, re.I):
+                    near.append((max(abs(x - cx), abs(y - cy)) - self.plant_worth(name), {"dx": x - cx, "dy": y - cy, "name": name}))
+                elif (x, y) not in [lot[:2] for lot in lying] and (good := self.food_among([name])):
+                    lying.append((x, y, good))
+            near.sort(key=lambda a: a[0])
             if where and not lying and (rocks := [(x, y) for i in look["items"] if "large rock" in str(i["names"]) and
                                                   max(abs(i["dx"]), abs(i["dy"])) <= 24 and
                                                   (x := cx + i["dx"], y := cy + i["dy"]) not in tried]) and self.rock_wanted():
@@ -3664,6 +3674,7 @@ class Autopilot:
                 if not where or self.dark(s, -1) or not (on := self.next_wood(walked)) or not self.picks_on(picked, fights, on):
                     break
                 walked.append(on)
+                self.trips.setdefault("foraged", {})[f"{on[0]},{on[1]}"] = self.hours(s)
                 here = [p // 24 for p in s["pos"][:2]]
                 self.go(f"{on[0] - here[0]} {on[1] - here[1]}")
                 continue
@@ -3677,6 +3688,20 @@ class Autopilot:
             picked += self.pick_plant(at)
         self.say(f"picked {picked} plants" if tried else "nothing to pick in sight")
         return picked
+
+    @staticmethod
+    def plant_worth(name):
+        """How many steps further a plant is worth walking: a berry bush always gives a meal, searched underbrush one time in ten."""
+        return -2 if "underbrush" in name else 0 if re.search("dandelion|burdock|chicory", name) else 12
+
+    def passed_by(self, here, tried, most=60):
+        """What there was to eat along the way, seen in walking; what lies at home is no find."""
+        base = self.base_tile() or [-999, -999, 0]
+        for at in [a for a in self.noticed if a[:2] in tried]:
+            del self.noticed[at]
+        return [(x, y, name) for (x, y, z), name in self.noticed.items()
+                if z == here[2] and max(abs(x - here[0]), abs(y - here[1])) <= most and
+                max(abs(x - base[0]), abs(y - base[1])) > 24 and not self.avoided(x // 24, y // 24)]
 
     def picks_on(self, picked, fights, on):
         """Whether to go on looking for wild food at that map tile or to take home what he has: for the decider."""
@@ -3776,7 +3801,9 @@ class Autopilot:
                  if re.search(r"\bpond|spring|swamp|lake shore|river bank|farm|garden", name)]
         rows = r["overmap"]
         mid = len(rows) // 2
-        woods = [(x - mid, y - mid) for y, row in enumerate(rows) for x, c in enumerate(row) if c == "F"]
+        # what was picked bare is left out before the thinning, or the fresh wood next to it is never offered
+        woods = [(x - mid, y - mid) for y, row in enumerate(rows) for x, c in enumerate(row) if c == "F" and
+                 now - been.get(f"{here[0] + x - mid},{here[1] + y - mid}", -999) >= 240]
         # the edge of the wood is enough, and one of every three tiles to choose from
         for dx, dy in sorted(woods, key=lambda a: max(map(abs, a))):
             if all(max(abs(dx - a), abs(dy - b)) >= 3 for n, a, b in found if n == "forest"):
@@ -5071,6 +5098,7 @@ class Autopilot:
             hx, hy = (p // 24 for p in self.base_tile()[:2])
             places, todo = {}, {f"fetch_{i + 1}": a for i, a in enumerate(self.food_spots()[:3])}
             if not self.dark(s, -1):
+                todo |= {f"forage_{i + 1}": a for i, a in enumerate(self.wild_places()[:3])}
                 todo |= {f"eggs_{i + 1}": a for i, a in enumerate(self.egg_rounds())}
             for o in found[:12]:
                 if len(places) < 7 and (facts := self.way_facts(o[2], o[3])):

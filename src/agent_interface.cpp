@@ -795,6 +795,14 @@ void write_unexplored( JsonOut &json, int radius )
     json.end_array();
 }
 
+// A bush, tree or flower with something to pick now, or underbrush to search.
+bool can_forage( const tripoint_bub_ms &p )
+{
+    static const ter_str_id ter_t_underbrush( "t_underbrush" );
+    const map &here = get_map();
+    return here.is_harvestable( p ) || here.ter( p ) == ter_t_underbrush;
+}
+
 void write_surroundings( JsonOut &json, int radius, const std::string &filter )
 {
     map &here = get_map();
@@ -892,7 +900,8 @@ void write_surroundings( JsonOut &json, int radius, const std::string &filter )
         } else {
             const ter_t &t = here.ter( p ).obj();
             const char glyph = ter_glyph( t );
-            if( glyph != '+' && glyph != '\'' && glyph != '<' && glyph != '>' && glyph != '"' ) {
+            if( glyph != '+' && glyph != '\'' && glyph != '<' && glyph != '>' && glyph != '"' &&
+                !can_forage( p ) ) {
                 continue;
             }
             name = t.name();
@@ -1032,6 +1041,9 @@ struct running_command {
     std::optional<tripoint_abs_omt> target_omt;
     // Said with the result, without calling it a stop.
     std::string note;
+    // Food and ripe plants passed on a walk, by place.
+    std::map<tripoint_abs_ms, std::string> noticed;
+    std::optional<tripoint_abs_ms> noticed_from;
     // For find: the text wanted, and what was selected at first.
     std::string wanted;
     std::vector<std::pair<int, std::string>> first_selected;
@@ -1139,6 +1151,44 @@ void begin( running_command cmd )
         cmd.pos = get_avatar().pos_abs();
     }
     running = std::move( cmd );
+}
+
+// Between the steps of a walk: what there is to eat in plain sight, as anyone walking by would notice it.
+void notice( running_command &cmd )
+{
+    map &here = get_map();
+    avatar &u = get_avatar();
+    // Every few steps are enough: the view reaches much further.
+    if( cmd.noticed_from && rl_dist( *cmd.noticed_from, u.pos_abs() ) < 4 ) {
+        return;
+    }
+    cmd.noticed_from = u.pos_abs();
+    for( const tripoint_bub_ms &p : here.points_in_radius( u.pos_bub(), 14 ) ) {
+        const tripoint_abs_ms at = here.get_abs( p );
+        if( cmd.noticed.size() >= 40 ) {
+            return;
+        }
+        if( cmd.noticed.count( at ) ) {
+            continue;
+        }
+        const bool ripe = here.is_harvestable( p );
+        const bool items = here.has_items( p );
+        if( ( !ripe && !items ) || !u.sees( here, p ) ) {
+            continue;
+        }
+        if( items && here.sees_some_items( p, u ) ) {
+            for( const item_location &it : items_at( p ) ) {
+                if( it->is_food() && !it->rotten() && it->tname().find( "tainted" ) == std::string::npos &&
+                    it->get_comestible()->has_calories() ) {
+                    cmd.noticed[at] = name_with_volume( *it );
+                    break;
+                }
+            }
+        }
+        if( ripe && !cmd.noticed.count( at ) ) {
+            cmd.noticed[at] = here.has_furn( p ) ? here.furnname( p ) : here.tername( p );
+        }
+    }
 }
 
 // Why a command with steps left should not go on, or an empty string.
@@ -2526,6 +2576,13 @@ void report_error( const std::string &text )
     }
 }
 
+void turn_passes()
+{
+    if( running && ( running->name == "goto" || running->name == "travel" ) && in_game() ) {
+        notice( *running );
+    }
+}
+
 bool starts_walk()
 {
     return running && running->name == "goto" && running->done == 1;
@@ -2604,6 +2661,19 @@ wait_result wait_for_command( int inputdelay )
             }
             if( !cmd.note.empty() ) {
                 json.member( "note", cmd.note );
+            }
+            if( !cmd.noticed.empty() ) {
+                json.member( "noticed" );
+                json.start_array();
+                for( const auto &[at, name] : cmd.noticed ) {
+                    json.start_object();
+                    json.member( "x", at.x() );
+                    json.member( "y", at.y() );
+                    json.member( "z", at.z() );
+                    json.member( "name", name );
+                    json.end_object();
+                }
+                json.end_array();
             }
             write_result( json, "" );
         } );
