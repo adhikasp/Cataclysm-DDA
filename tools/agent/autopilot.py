@@ -224,12 +224,10 @@ class Autopilot:
         if "Diving will destroy" in str(r.get("menu", "")):  # the way led into deep water
             self.ask("act QUIT")
             r = {**self.ask("state"), "stopped": "deep water ahead"}
-        if r.get("category") == "YESNO" and "Really step into" in self.question(r):  # acid, fire, a trap
-            why = re.search(r"Really step into ([^?]*)", self.question(r))[1]
-            slime = re.fullmatch(r"(thin |thick )?sludge trail", why.strip())  # it only slows
-            r = {**self.ask("act YES" if slime else "act NO"), "stopped": f"{why} in the way"}
-            if not slime:
-                r = {**self.ask("state"), "stopped": f"{why} in the way"}
+        for _ in range(12):  # acid, fire, a trap; one question for each such tile
+            if r.get("category") != "YESNO" or "Really step into" not in self.question(r):
+                break
+            r = self.step_into(r)
         if r.get("category") == "UILIST" and not line.startswith("act"):  # a menu that was left open
             self.ask("act QUIT")
             r = self.ask(line)
@@ -242,6 +240,14 @@ class Autopilot:
                 return {**self.ask("state"), "stopped": "sorted out by hand"}
             raise Stop("the game asks something, see `state`")
         return r
+
+    def step_into(self, r):
+        """Slime only slows, so walk on; out of anything else."""
+        why = re.search(r"Really step into ([^?]*)", self.question(r))[1].strip()
+        if re.fullmatch(r"(thin |thick )?sludge trail", why):
+            return {**self.ask("act YES"), "stopped": f"{why} in the way"}
+        self.ask("act NO")
+        return {**self.ask("state"), "stopped": f"{why} in the way"}
 
     def handback(self, kind, why, options, text="", rule=None):
         """The circuit breaker: what is too unclear for a rule goes to whoever watches (`cdda-agent watch`), who may
@@ -502,7 +508,7 @@ class Autopilot:
                 return [px + x, py + y]
         return None
 
-    HEAVY = r"speaker cabinet|filing cabinet|glass front cabinet|refrigerator|dresser|wardrobe|bookcase|locker|washing machine|clothes dryer|display rack"
+    HEAVY = r"speaker cabinet|glass front cabinet|refrigerator|dresser|wardrobe|bookcase|locker|washing machine|clothes dryer|display rack"
 
     def block(self, x, y):
         """Drag the nearest thing that nobody climbs over into that gap; answers how it went."""
@@ -1332,6 +1338,8 @@ class Autopilot:
             elif where == "YESNO" and re.search("Stop (waiting|resting)", self.question(r)):  # tired: go to bed
                 self.ask("act YES")
                 return False
+            elif where == "YESNO" and "Really step into" in self.question(r):
+                r = self.step_into(r)
             elif where == "INVENTORY" and re.search(r"Pour .* into", str(lines := self.ask("screen").get("text"))):
                 r = self.pour(lines)
             elif other == "no" and where == "INVENTORY":  # eaten, and back in the menu
