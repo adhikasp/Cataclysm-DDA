@@ -76,6 +76,24 @@ class OwnDoor(unittest.TestCase):
         self.p.house.lock_up()
         self.assertFalse(self.p.house.gaps)
 
+    def test_a_companion_in_the_doorway_is_no_hole(self):
+        """Aug 14: Francisco stood in the den's doorway; it was noted as a hole for good, and moving out was on offer."""
+        self.p.notes.trips["doors"] = [list(DOOR)]
+        self.g.s["pos"] = [100, 101, 0]
+        ask = self.p.game.ask
+        self.p.game.ask = lambda line, *a, **k: {"ok": True, "messages": ["There is nothing that can be closed nearby."]} \
+            if line == "act close" else {**ask(line), "features": []} if line == "look 2" else ask(line, *a, **k)
+        self.p.house.shut = lambda *a: ""
+        self.p.house.block = lambda x, y: " and nothing to block it with"
+        self.p.house.gaps.add(DOOR)
+        self.g.s["creatures"] = [{"name": "Francisco", "person": True, "follows": True, "dist": 1, "dx": 0, "dy": 1, "mood": "Following",
+                                     "attitude": "friendly"}]
+        self.p.house.close_up()
+        self.assertFalse(self.p.house.gaps)
+        self.g.s["creatures"] = []  # the same door with nobody in it
+        self.p.house.close_up()
+        self.assertEqual({DOOR}, self.p.house.gaps)
+
 
 if __name__ == "__main__":
     unittest.main()
