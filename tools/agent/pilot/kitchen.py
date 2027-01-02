@@ -35,8 +35,8 @@ class Kitchen(Part):
     NUT, NUTS = 30, r"(?<!shelled )(?<!roasted )hickory nuts?\b"  # grams in a handful; those still in the shell
     ANVIL = ("large rock", "bench vise")  # hard enough to crack them on
     FLOUR = 12.5  # grams in a spoon
-    COOKS = r"(?<!flower )(?<!flower)\b(?:pot|saucepan|frying pan|kettle|mess kit|dutch oven|wok)\b(?! of)(?! roast)"  # a meal can be cooked in it
-    POTS = r"(?:\d+ x )?((?:[a-z]+ )*(?:tin can|pot|saucepan|kettle|frying pan))$"  # only an empty one boils
+    COOKS = r"(?<!flower )(?<!flower)\b(?:pot|saucepan|frying pan|kettle|mess kit|survival kit box|dutch oven|wok)\b(?! of)(?! roast)"  # a meal can be cooked in it
+    POTS = r"(?:\d+ x )?((?:[a-z]+ )*(?:tin can|pot|saucepan|kettle|frying pan|kit box))$"  # only an empty one boils
     # one keeps awake, five slow to a crawl for hours
     STIMULANT = r"cola|energy drink|coffee|caffein|Roy Rogers|Foodplace|Sugar Chomps|karsk"
     NO_FOOD = r"rotten|knife|bruised|masher|grater|wheel|board|flour|seeds|cookbook|empty"  # named after food, or not yet food
