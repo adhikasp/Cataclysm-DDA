@@ -2,8 +2,9 @@
 import json
 import unittest
 
-from pilot.days import Homeless
+from pilot.days import Homeless, day
 from pilot.errands import OFFERS
+from pilot.guard import Interrupted
 from pilot.part import Died, Stop
 from .fake import Game, pilot
 
@@ -270,6 +271,89 @@ class Moves(unittest.TestCase):
         self.assertEqual(([1, 2, 0], 9), (self.p.notes.trips["hearth"], self.p.notes.trips["stock"]))
         self.assertEqual(({}, {}), (self.p.notes.trips["unfit"], self.p.notes.trips["old_homes"]))
         self.assertTrue(self.p.lodging.moves())
+
+
+    def test_a_fight_on_the_way_does_not_lead_back(self):
+        """What cuts a walk short is no Stop: the wreck that he had just left was made his home again, with him out on the street."""
+        self.p.house.gaps.add((103, 104))
+        self.p.lodging.houses = lambda: {"house1": ("house", 9, 9)}
+
+        def fought(_to):
+            raise Interrupted("after a fight")
+        self.p.walking.go = fought
+        with self.assertRaises(Interrupted):
+            self.p.lodging.another_home()
+        self.assertIsNone(self.p.notes.store_tile())
+        now = self.p.machine.now()
+        self.assertIn("Homeless", [s.name for s in self.p.machine.made(day()) if s.__class__.__name__ != "Chore" and s.wanted(now)])
+        self.p.lodging.houses = lambda: {}
+        with self.assertRaises(Stop):  # nothing else far and wide: then the old one after all
+            self.p.lodging.find_home()
+        self.assertEqual(self.old, (self.p.notes.base_file.read_text(), self.p.notes.den_file.read_text()))
+        self.assertNotIn("given_up", self.p.notes.trips)
+
+
+class CannotBeHeld(unittest.TestCase):
+    """Aug 6: fifteen lost fights in and around a house that was open on four sides. To move out was an errand, errands are for
+    who is well, and he was hurt every time, as they came in through the holes."""
+
+    def home(self, clock=1.0, holes=((103, 104),), storms=(), **state):
+        g = Game(**{"pain": "Distressing pain", "light": "very dark", **state})
+        p = pilot(g)
+        p.sky.clock = lambda _s: clock
+        p.sky.out_hours = lambda _s, _margin=0: not 5 < clock < 20
+        p.house.gaps |= set(holes)
+        now = p.sky.hours(p.game.state())
+        p.notes.trips["stormed"] = [now - h for h in storms]
+        p.places.unready = lambda _s: None
+        return g, p
+
+    def first(self, p):
+        now = p.machine.now()
+        return next((s.name for s in p.machine.made(day()) if s.__class__.__name__ != "Chore" and s.wanted(now)), None)
+
+    def test_hurt_in_an_open_house_at_night(self):
+        self.assertEqual("Untenable", self.first(self.home()[1]))
+        self.assertEqual("Recovering", self.first(self.home(holes=())[1]))
+
+    def test_shut_doors_that_they_come_through_all_the_same(self):
+        self.assertEqual("Untenable", self.first(self.home(holes=(), storms=(3, 20, 50))[1]))
+        self.assertEqual("Recovering", self.first(self.home(holes=(), storms=(3, 20, 90))[1]))  # one of them long ago
+
+    def test_not_when_he_would_not_get_there(self):
+        for why, home in {"by day": self.home(clock=12.0), "at the end of the night": self.home(clock=4.0),
+                          "pain": self.home(pain="Severe pain"), "bleeding": self.home(wounds=[{"part": "torso", "bleeding": 1}]),
+                          "somebody there": self.home(creatures=[{"name": "zombie", "attitude": "hostile", "health": "|||||", "dist": 9,
+                                                                  "dx": 9, "dy": 0}])}.items():
+            self.assertNotEqual("Untenable", self.first(home[1]), why)
+
+    def test_once_in_a_while(self):
+        g, p = self.home(storms=(3,))
+        asked = []
+        p.mind.judge = lambda kind, text, ask, options, rule, **more: asked.append((text, rule, more)) or "stay"
+        p.lodging.another_home = lambda: self.fail("he stays")
+        state, = [s for s in p.machine.made(day()) if s.name == "Untenable"]
+        state.act(p.machine.now())
+        (text, rule, more), = asked
+        self.assertIn("@103,104", text)
+        self.assertEqual(("move", {"grave": True}), (rule, more))
+        self.assertEqual("Recovering", self.first(p))
+
+    def test_he_goes_hurt_as_he_is(self):
+        g, p = self.home()
+        p.mind.judge = lambda *_a, **_k: "move"
+        gone = []
+        p.lodging.another_home = lambda: gone.append(p.errands.chosen)
+        state, = [s for s in p.machine.made(day()) if s.name == "Untenable"]
+        state.act(p.machine.now())
+        self.assertEqual(1, len(gone))
+        self.assertTrue(gone[0])
+
+    def test_what_counts_as_a_storm(self):
+        g, p = self.home(holes=())
+        for _ in range(3):  # one and the same
+            p.lodging.storm(g.s | p.game.state())
+        self.assertEqual(1, p.lodging.storms(p.game.state()))
 
 
 if __name__ == "__main__":

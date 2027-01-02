@@ -45,6 +45,9 @@ class Combat(Part):
     def fight(self, within=20):
         """Whoever fights indoors in the dark hits little: there the light is on for as long as it lasts."""
         dark = not self.gear.torch
+        s = self.game.ask("state")
+        if not s["outside"] and not self.walking.away(s) and self.foes.hostiles(s, 6):
+            self.lodging.storm(s)
         try:
             with self.machine.danger():
                 return Fight(self, within).run()

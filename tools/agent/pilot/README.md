@@ -14,6 +14,7 @@ again from the top. So whatever grows urgent meanwhile comes first by itself, an
     no home yet (before any day)      Homeless
     out of breath, thirsty            Breath, Parched
     out for what another one wanted   Outing
+    the house cannot be held          Untenable: asked before he lies down to heal in it; on to Homeless, which a fight does not end
     blows at the den by day           Hammered
     undressed, things lying about     Undressed, Leftovers
     on a walk in the dark             NightEyes: goggles on the helmet and lit (before each leg, like the two above)
@@ -50,6 +51,7 @@ for what another one wanted, and when that is done the list is looked at from th
 | Homeless | anything |  |
 | Breath | handle things, the house |  |
 | Outing | anything |  |
+| Untenable | anything |  |
 | Recovering | handle things, make or read, sleep, the house | Outing |
 | Hammered | anything |  |
 | Parched | only look | Outing |

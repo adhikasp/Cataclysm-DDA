@@ -2,6 +2,8 @@
 import re
 from typing import NamedTuple
 
+from .machine import State
+from .may import ALL
 from .part import Died, Part, Stop
 from .skills import skill
 
@@ -230,7 +232,9 @@ class Lodging(Part):
         return None
 
     # what the notes hold about the house itself; where its things stand in another one is found out anew
-    OF_A_HOME = ("doors", "breach", "hearth", "hearthless", "washer", "bright", "larders", "too_heavy", "stock", "portions", "cook_later", "at_fire")
+    STORMS = 72  # hours that such a thing is remembered
+    OF_A_HOME = ("doors", "breach", "hearth", "hearthless", "washer", "bright", "larders", "too_heavy", "stock", "portions", "cook_later", "at_fire",
+                 "stormed", "move_asked")
 
     def open_at(self):
         """What of this house nothing closes, in words, or ""."""
@@ -243,6 +247,17 @@ class Lodging(Part):
             return []
         return [(f"give this house up and find another one to live in: it stands open at {holes}, and nothing at hand closes that. He takes along "
                  "what he can carry, comes back for the rest later, and has no safe place to sleep until a new one is found", self.another_home)]
+
+    def storm(self, s):
+        """They are in the house, or at the door of his den: noted once an hour, for whether this house can be lived in at all."""
+        now, known = self.sky.hours(s), self.notes.trips.get("stormed", [])
+        if not any(0 <= now - at < 1 for at in known):
+            self.notes.trips["stormed"] = [at for at in known if 0 <= now - at < self.STORMS] + [round(now, 2)]
+            self.notes.keep_notes()
+
+    def storms(self, s):
+        """How often that was of late."""
+        return sum(0 <= self.sky.hours(s) - at < self.STORMS for at in self.notes.trips.get("stormed", []))
 
     def left_homes(self):
         """What lies in the houses he has lived in."""
@@ -265,32 +280,48 @@ class Lodging(Part):
         if not (store := notes.store_tile()):
             raise Stop("he has no home to move from: `auto settle` finds him one")
         self.places.pack()
-        files = {f: f.read_text() for f in (notes.base_file, notes.den_file, notes.post_file) if f.exists()}
+        files = [f for f in (notes.base_file, notes.den_file, notes.post_file) if f.exists()]
         known = {k: notes.trips.pop(k) for k in self.OF_A_HOME if k in notes.trips}
         gaps, x, y = set(house.gaps), store[0] // 24, store[1] // 24
-        why = f"he moved out, it stood open at {', '.join(f'@{a},{b}' for a, b in sorted(gaps | {tuple(d) for d in [known.get('breach')] if d}))}"
+        holes = ", ".join(f"@{a},{b}" for a, b in sorted(gaps | {tuple(d) for d in [known.get("breach")] if d}))
+        why = "he moved out, " + (f"it stood open at {holes}" if holes else "they came in again and again")
+        notes.trips["given_up"] = {"at": f"{x},{y}", "files": {f.name: f.read_text() for f in files}, "known": known, "gaps": sorted(gaps)}
         notes.trips.setdefault("old_homes", {})[f"{x},{y}"] = {"store": store, "fetched": 0}
         for f in files:
             f.unlink()
         for part in (self.kitchen, self.water, self.fire, house):  # what each remembers is about the old house
             part.start()
         self.reject(x, y, "the old house", why)
-        try:
-            self.find_home()
-        finally:
-            if not notes.store_tile():
-                self.game.say("no other home was found: the old one stays his")
-                for f, text in files.items():
-                    f.write_text(text)
-                notes.trips.update(known)
-                notes.trips.get("old_homes", {}).pop(f"{x},{y}", None)
-                self.unfit().pop(f"{x},{y}", None)
-                house.gaps |= gaps
-                notes.keep_notes()
+        notes.keep_notes()
+        self.find_home()
+
+    def take_back(self):
+        """No other home was found: the one he gave up stays his."""
+        notes = self.notes
+        if notes.store_tile() or not (old := notes.trips.pop("given_up", None)):
+            return
+        self.game.say("no other home was found: the old one stays his")
+        for f in (notes.base_file, notes.den_file, notes.post_file):
+            if f.name in old["files"]:
+                f.write_text(old["files"][f.name])
+        notes.trips.update(old["known"])
+        notes.trips.get("old_homes", {}).pop(old["at"], None)
+        self.unfit().pop(old["at"], None)
+        self.house.gaps |= {tuple(d) for d in old["gaps"]}
+        notes.keep_notes()
 
     @skill("settle")
     def find_home(self):
         """Find a home for who has none: choose a house, walk through it, and set `base`, `den` and `door` by what is there."""
+        try:  # a fight on the way is no reason to turn back: `Homeless` goes on from wherever that left him
+            self.choose_home()
+        except Stop:
+            self.take_back()
+            raise
+        self.notes.trips.pop("given_up", None)
+        self.notes.keep_notes()
+
+    def choose_home(self):
         if self.notes.store_tile():
             raise Stop("he has a home already; `auto move` looks for another, and `auto base`, `auto den` and `auto door` change this one")
         s = self.game.state()
@@ -332,3 +363,51 @@ class Lodging(Part):
                 return
             self.reject(x, y, "it", why)
         raise Stop("six houses looked at and none to live in: " + "; ".join(self.unfit().values()))
+
+
+class Untenable(State):
+    """The house cannot be held. Besieged he was always hurt, hurt he always stayed in, and so he never came to the errand of
+    moving out: fifteen times they got him in or around a house that stood open on four sides."""
+    may = ALL
+    OFTEN = 3  # times they were in, or at his door, within `Lodging.STORMS`: then shut doors do not help either
+    AGAIN = 12  # hours until it is asked again
+    NIGHT = 3  # hours of dark that the way and the look through a new house need
+
+    def wanted(self, now):
+        s, holes, storms = now.s, self.lodging.open_at(), self.lodging.storms(now.s)
+        if now.away or not self.notes.store_tile() or 0 <= now.hours - self.notes.trips.get("move_asked", -99) < self.AGAIN:
+            return None
+        bad = self.refuge.plight(s)
+        if not (holes and (storms or bad) or storms >= self.OFTEN) or self.unable(now, bad):
+            return None
+        return "the house cannot be held: " + (f"open at {holes}" if holes else f"they came {storms} times in three days")
+
+    def unable(self, now, bad):
+        """Why he cannot set out at this moment, or None."""
+        s = now.s
+        left = (self.sky.daylight(s)[0] - self.sky.clock(s)) % 24
+        return ("bleeding, or weak from it" if "blood" in str(bad) or self.body.bleeding(s) else
+                "badly hurt" if self.body.worst_hp(s) < 3 else
+                "a leg does not carry him" if min((self.body.bars(v) for k, v in s["hp"].items() if "leg" in k), default=5) < 3 else
+                "too much pain to walk" if re.search("severe|intense|unmanag", s["pain"], re.I) else
+                "too heavy" if self.gear.load(s) > 100 else
+                "no time for it" if not self.sky.out_hours(s, 1) or (left < self.NIGHT if now.dark else bool(bad)) else
+                "somebody is right there" if self.foes.hostiles(s, 15) or sum(self.foes.hammered(s, 10)) else None)
+
+    def act(self, now):
+        s, holes, storms = now.s, self.lodging.open_at(), self.lodging.storms(now.s)
+        self.notes.trips["move_asked"] = now.hours
+        guns = ", ".join(f"{n} in the {name}" for n, name in self.guns.at_hand()[:2]) or f"none, only {s['wielding']}"
+        text = (f"{self.foes.describe(s, [])} {now.clock}, {s['light']}. The house he lives in "
+                + (f"stands open at {holes}, and nothing at hand closes that. " if holes else "can be shut. ")
+                + (f"They were in it or at the door of his den in {storms} different hours of the last three days. " if storms else "")
+                + f"He is {self.refuge.plight(s) or 'not badly hurt'}; {s['thirst'] or 'not thirsty'}, {s['hunger'] or 'fed'}, load {self.gear.load(s)}% of what he "
+                f"can carry. Rounds: {guns}. {self.body.why_shut_in(s) if self.foes.stalked(s) else 'Nothing was heard near the house lately'}. "
+                + (f"Dark for {(self.sky.daylight(s)[0] - self.sky.clock(s)) % 24:.0f} more hours: most of them see 40 m by day and 3 m in the dark." if now.dark else ""))
+        answer = self.mind.judge("move_out", text, "Can this house still be lived in, or does he move out now?", {
+            "move": "give this house up and look for another one right now, with what he can carry; the rest is fetched later. No safe place to sleep until one is found",
+            "stay": "stay in the den behind its one door and heal first: whoever comes through the open house stands at that door, and there is no second way out"},
+            "move" if holes and storms or storms >= self.OFTEN else "stay", grave=True)
+        if answer == "move":
+            with self.errands.meant():  # the rules that keep a hurt man in the house are about this house
+                self.lodging.another_home()

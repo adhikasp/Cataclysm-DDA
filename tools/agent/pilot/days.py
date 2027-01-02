@@ -3,6 +3,7 @@ import re
 import traceback
 
 from .loose import TAKEN_OFF
+from .lodging import Untenable
 from .machine import Chore, Outing, State
 from .may import ALL, HOME, INSIDE, NOTHING, STEPS, WORK, May, told
 from .part import Died, Fenced, Part, Stop
@@ -82,8 +83,8 @@ class Days(Part):
 
 def day():
     """What a day is made of, the most urgent first."""
-    return [Breath(), Outing(), Recovering(), Hammered(), Parched(), Undressed(), Leftovers(), Overloaded(), Homeward(), Laden(), Hurt(), Hungry(),
-            Chore("progress", NOTHING, lambda me, now: me.body.no_progress(now.s, now.clock)),
+    return [Breath(), Outing(), Untenable(), Recovering(), Hammered(), Parched(), Undressed(), Leftovers(), Homeless(), Overloaded(), Homeward(), Laden(), Hurt(),
+            Hungry(), Chore("progress", NOTHING, lambda me, now: me.body.no_progress(now.s, now.clock)),
             Chore("health", HOME, lambda me, now: me.body.health_watch(now.s, now.clock), then=OUTING),
             Chore("dead weight", INSIDE, lambda me, now: me.gear.dead_weight(now.s)),
             Chore("the kit", INSIDE, lambda me, now: me.inventory.review(now.s)),
@@ -140,6 +141,8 @@ class Homeless(State):
         return None if self.notes.store_tile() else "no home yet"
 
     def act(self, now):
+        if self.body.bleeding(now.s):
+            self.body.treat()
         self.lodging.find_home()
 
 
@@ -150,7 +153,7 @@ class Parched(State):
 
     def wanted(self, now):
         return "no water" if re.search("dehydr|parched", now.s["thirst"], re.I) and self.water.water_left() < .5 and \
-            now.hours - self.notes.trips.get("dry_trip", -99) > 2 else None
+            now.hours - self.notes.trips.get("dry_trip", -99) > 2 and self.notes.store_tile() else None
 
     def act(self, now):
         self.notes.trips["dry_trip"] = now.hours

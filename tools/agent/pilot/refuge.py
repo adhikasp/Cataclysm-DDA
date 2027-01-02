@@ -208,6 +208,7 @@ class Hammered(State):
         s, self.blows = now.s, (0, 0)
         if self.refuge.pressed(s):
             self.pressing, self.blows = True, self.foes.hammered(s)
+            self.lodging.storm(s)
             return "the door of the den is being beaten down"
         self.pressing = False
         if 0 <= now.hours - self.refuge.answered < self.AGAIN or not self.able(now) or self.foes.hostiles(s, 8):
