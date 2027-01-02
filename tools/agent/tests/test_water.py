@@ -110,6 +110,18 @@ class Water(unittest.TestCase):
                 self.assertEqual(default, rule)
                 self.assertEqual(bool(noise), "NOT QUIET OUTSIDE: groans or blows" in told)
 
+    def test_a_lone_groan_does_not_keep_the_dry_from_water(self):
+        """Aug 6: a groan every ten minutes from somewhere in town, and water was not offered from nine till noon."""
+        groan, blow = "From the west you hear growling.", "From the north you hear whump!"
+        for noise, thirst, stock, kept in (([groan], "Very thirsty", 0, False), ([groan], "Very thirsty", 2, True), ([groan], "Thirsty", 0, True),
+                                           ([groan] * 3, "Very thirsty", 0, True), ([blow], "Very thirsty", 0, True), ([], "Thirsty", 2, False)):
+            with self.subTest((noise, thirst, stock)):
+                p = pilot(Game(pos=[1473, 1047, 0], thirst=thirst))
+                p.notes.base_tile = lambda: [1473, 1047, 0]
+                p.notes.trips["stock"] = stock  # a pilot only just started has counted nothing yet
+                p.foes.recent = lambda _s, _m, noise=noise: noise
+                self.assertEqual(kept, bool(p.water.kept_from(p.game.state())))
+
     def test_he_goes_to_the_near_one(self):
         p, went = self.p, []
         p.house.home = p.house.to_den = lambda *_a: went.append("home")

@@ -728,7 +728,8 @@ class House(Part):
             self.lock_up()
         near = self.put_off or self.water.kept_from(s)
         return (f"HE HAS JUST GONE INTO HIDING, out of their sight but not rid of them: {self.put_off}. " if self.put_off else
-                f"NOT QUIET OUTSIDE: {near}; whoever opens the door now may walk into them. " if near else "") + (
+                f"NOT QUIET OUTSIDE: {near}; whoever opens the door now may walk into them. " if near else
+                "Now and then something groans, out of sight. " if self.foes.heard(s) else "") + (
                 f"{self.foes.describe(s, [])} {s['date'].split(', ')[-1]} {s['time']}, "
                 f"{self.sky.seen_from(s)}"
                 f", {s.get('weather')}. "

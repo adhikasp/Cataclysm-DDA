@@ -335,7 +335,10 @@ class Water(Part):
         if re.search("dehydr|parched", s["thirst"], re.I) or self.walking.away(s) or \
                 0 <= now - self.notes.trips.get("let_out", -99) < self.refuge.LET_OUT:  # `Recovering` asked, and was told of it
             return None
-        return coming or ("groans or blows were heard at the house in the last ten minutes" if self.foes.heard(s) else
+        stock = self.notes.trips.get("stock", 9) if self.stock is None else self.stock
+        dry = re.search("very", s["thirst"], re.I) and stock < .25  # waiting for silence, he dries out
+        noise = self.foes.at_the_house(s) if dry else self.foes.heard(s)
+        return coming or ("groans or blows were heard at the house in the last ten minutes" if noise else
                 "about the house: " + ", ".join(sorted({c["name"] for c in near})) if (near := self.foes.hostiles(s, 20)) else
                 "something quick, or armed, was seen near it in the last two hours"
                 if 0 <= now - self.notes.trips.get("stalked", -99) < 2 else None)

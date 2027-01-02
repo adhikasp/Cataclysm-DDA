@@ -172,6 +172,11 @@ class Foes(Part):
         return not self.walking.away(s) and any(
             (self.HEARD.search(text) or self.house.BLOWS.search(text)) and "rom your position" not in text for text in self.recent(s, minutes))
 
+    def at_the_house(self, s, minutes=10):
+        """Blows, or groan upon groan: in a town one groan every ten minutes comes from somewhere all day long."""
+        told = [] if self.walking.away(s) else [text for text in self.recent(s, minutes) if "rom your position" not in text]
+        return any(self.house.BLOWS.search(text) for text in told) or sum(bool(self.HEARD.search(text)) for text in told) > 2
+
     def hammered(self, s, minutes=30):
         """Blows heard in that time: (at a place in his sight, such as the door of the room he sits in, and elsewhere). The game
         names the direction only of what he does not see."""
