@@ -604,8 +604,47 @@ class House(Part):
         yield from sorted(found, key=lambda d: d[0])
 
     def shelter(self, s):
-        """The first of them, or None."""
-        return next(self.shelters(s), None)
+        """The first of them, or None. From inside, the doors to the street are none."""
+        street = [] if s["outside"] else self.notes.trips.get("doors", [])
+        return next((found for found in self.shelters(s) if list(found[1][:2]) not in street), None)
+
+    def stairs_to_den(self, s, foes, run=False):
+        """(steps, where, 1 up or -1 down) for the stairs of his own house that lead toward the den on another floor, if he is on
+        them before any of @p foes, or None. Who is beside him on the stairs comes along."""
+        den, (px, py, z) = self.notes.den_tile(), s["pos"]
+        if not den or den[2] == z or s["outside"] or self.walking.away(s) or self.air.fouled(den):
+            return None
+        up, steps, best = 1 if den[2] > z else -1, self.spread(s, [(0, 0)]), None
+        for at, way in self.walking.note_stairs(s).items():
+            x, y, level = map(int, at.split(","))
+            x, y = x - px, y - py
+            n = steps.get((x, y), 99)
+            if level == z and way == up and n <= 15 and (not best or n < best[0]) and all(
+                    max(abs(x - c["dx"]), abs(y - c["dy"])) - n * self.foes.pace(c) / (2 if run else 1) > (2 if n else 1) for c in foes):
+                best = n, (px + x, py + y), up
+        return best
+
+    def flee_to_den(self, at, up, steps, run=False):
+        """Those stairs, and the den's door shut behind him. Like `go_in`: not tried again soon if it fails."""
+        s = self.game.state()
+        before, self.combat.sheltered = self.combat.sheltered, self.sky.hours(s)
+        if tuple(s["pos"][:2]) != tuple(at):
+            with self.walking.hurry(run):
+                if not self.walking.press_on(list(at), steps):
+                    return False
+            if tuple(self.game.state()["pos"][:2]) != tuple(at):  # stopped by the sight of one more: looked at anew from here
+                self.combat.sheltered = before
+                return True
+        self.game.do("act " + ("LEVEL_UP" if up > 0 else "LEVEL_DOWN"))
+        now = self.game.state()
+        if now["pos"][2] == s["pos"][2]:
+            return False
+        self.combat.sheltered = before
+        self.walking.note_stairs(now)
+        self.walking.steps_to(now, self.notes.den_tile(), 20)
+        self.own_door()
+        self.refuge.hidden()
+        return True
 
     def hideout(self, s, foes, run=False, reach=7):
         """The first of the `shelters` that he is through and has shut before any of @p foes is there, or None. From inside, the

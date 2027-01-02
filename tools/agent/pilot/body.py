@@ -224,7 +224,7 @@ class Body(Part):
         shut, end = False, None
         self.treat()
         self.soothe()
-        for _ in range(minutes * 2):
+        for _ in range(minutes * 20):
             s = self.game.state()
             end = end or self.sky.hours(s) + minutes / 60
             if self.sky.hours(s) >= end:
@@ -235,7 +235,8 @@ class Body(Part):
             if not tired and not (pain and re.search(self.BAD_PAIN, s["pain"], re.I)):
                 return
             if tired or self.foes.hostiles(s):
-                self.game.do("act pause 30")
+                # Aug 27: half a minute at a time outside the door, and the cow she had run from was upon her before it was over
+                self.game.do(f"act pause {3 if s['outside'] and self.combat.outdone(s) else 30}")
                 continue
             self.needs()
             if not shut or self.notes.den_tile() and not self.house.in_den(self.game.state()):  # food and drink stand outside of it

@@ -15,6 +15,16 @@ class OnHisTrack(unittest.TestCase):
     def fled(self):
         self.p.combat.fled = {"who": WOLF, "at": [(214, 200)], "hour": self.p.sky.hours(self.g.reply())}
 
+    def test_outside_with_the_stronger_one_about_he_looks_up_every_few_seconds(self):
+        """Aug 27: half a minute at a time before her own door, and the cow was upon her before it was over."""
+        for outside, line in (True, "act pause 3"), (False, "act pause 30"):
+            self.g.asked.clear()
+            self.g.s["outside"] = outside
+            self.p.combat.outmatched = self.p.sky.hours(self.g.reply())
+            self.p.body.rest(2)
+            self.assertIn(line, self.g.asked)
+            self.assertEqual(1, len({a for a in self.g.asked if a.startswith("act pause")}))
+
     def pauses(self):
         return sum(a == "act pause 30" for a in self.g.asked)
 

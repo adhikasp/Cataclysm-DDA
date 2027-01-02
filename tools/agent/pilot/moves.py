@@ -204,6 +204,16 @@ def run_for(t):
 
 
 @move
+def to_den(f, t):
+    """Down (or up) the stairs to the den, from inside the house. Aug 27: a zombie cow at the open west door, the stairs four steps
+    behind her, and the only door offered was the one to the street: she ran out, shut it behind her, and the cow came around."""
+    if not t.held and not t.crawls and not t.tried and (way := f.house.stairs_to_den(t.s, t.foes, t.runs)):
+        n, at, up = way
+        yield "to_den", f"{n} steps to the stairs, {'up' if up > 0 else 'down'} to the den, and shut its door, before any of them is at the stairs", \
+            lambda: f.house.flee_to_den(at, up, n + 3, t.runs)
+
+
+@move
 def behind_a_door(f, t):
     shut_out = f.house.SHUT_OUT
     if all(re.search(shut_out, c["name"], re.I) for c in t.foes[:3]) and (door := f.house.open_door(t.s, t.foes)):
@@ -213,6 +223,8 @@ def behind_a_door(f, t):
         n, door, behind = t.haven
         yield "indoors", f"{n} steps to the door of your own house, in, and shut it behind you before any of them is there", \
             lambda: f.house.go_in(door, behind, n + 3, t.runs)
+    elif "to_den" in t.options:
+        return
     elif not t.crawls and t.pressed and any(re.search(shut_out, c["name"]) for c in t.foes) and \
             not t.tried and (door := f.house.shelter(t.s)):
         yield "indoors", f"{door[0]} steps through a door, and shut it: it cannot open doors", lambda: f.house.go_in(*door[1:])
@@ -261,7 +273,7 @@ def go_home(f, t):
 def has_door(f, t):
     """Under his own roof, with a door he can have shut before they are there: then six steps to somewhere are no way out. He ran from
     one room of the open house to the next, and they came in behind him."""
-    return not t.s["outside"] and not f.walking.away(t.s) and bool({"indoors", "shut_door"} & set(t.options))
+    return not t.s["outside"] and not f.walking.away(t.s) and bool({"indoors", "shut_door", "to_den"} & set(t.options))
 
 
 @move
