@@ -13,6 +13,7 @@ class Water(Part):
     EMPTIES = "empty gallon jug, 12 empty plastic bottle, 4 empty glass jar, 4 empty tupperware, 4 empty canteen, 4 empty waterskin, " \
         "4 empty glass bottle, 2 empty jerrycan, 4 empty clay jug"
     HALF = "in progress clean water"
+    LADEN = 88  # percent: one more gallon is 9, and over 100 he crawls
     EMPTY = re.compile(r"^(?!.*very small)\W*(?:\d+ x )?(?:[\w. ]+ )?(?:gallon jug|plastic bottle|glass jar|canteen|tupperware|waterskin|glass bottle|jerrycan|clay jug)$")
     WATER_TRIP = "fetch water from where it was drawn before, and clean it"
 
@@ -151,7 +152,10 @@ class Water(Part):
     def draw(self):
         done, odd, drained = {}, False, False
         for _ in range(60):
-            self.game.state()  # so that what comes near is seen to between two bottles
+            s = self.game.state()  # so that what comes near is seen to between two bottles
+            if done and self.gear.load(s) > self.LADEN:
+                self.game.say(f"the rest stays empty, {s['carry']} of what can be carried is on him")
+                break
             r = self.game.ask("act examine")
             if "Examine terrain" in str(r.get("windows")):  # which tile: his own
                 r = self.game.ask("act pause")

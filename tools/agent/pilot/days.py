@@ -52,16 +52,16 @@ class Days(Part):
         self.campaign(hours or 24)
 
     @skill("wait [MINUTES]")
-    def pass_time(self, minutes=60, den=False):
+    def pass_time(self, minutes=60, den=False, awake=False):
         """Let time pass at home: eat, sleep, train, and get up for whatever attacks."""
         self.body.treat()
-        self.machine.run(self.machine.made(rest(minutes, den)), self.sky.hours(self.game.state()) + minutes / 60)
+        self.machine.run(self.machine.made(rest(minutes, den, awake)), self.sky.hours(self.game.state()) + minutes / 60)
 
-    def sit_in(self, minutes):
-        """The same, in the safest room."""
+    def sit_in(self, minutes, awake=False):
+        """The same, in the safest room; @p awake for what has an hour of its own, and would be slept through."""
         if not self.house.in_den(self.game.state()):
             self.house.to_den()
-        self.pass_time(minutes, den=True)
+        self.pass_time(minutes, den=True, awake=awake)
 
     def get_ready(self):
         """Whatever has to be done before a trip, and the right time for it."""
@@ -106,9 +106,9 @@ def ready():
             Chore("cooking", lambda me, now: me.kitchen.serve(), 2), Unready()]
 
 
-def rest(minutes, den=False):
+def rest(minutes, den=False, awake=False):
     """What an hour at home is made of."""
-    return [Undressed(), Needs(), Tired(), Chore("clothes for the weather", lambda me, now: me.fire.cool_off())] + \
+    return [Undressed(), Needs()] + [Tired()] * (not awake) + [Chore("clothes for the weather", lambda me, now: me.fire.cool_off())] + \
         ([Train()] if minutes >= 60 else []) + [InDen()] * den + [Wait(minutes)]
 
 

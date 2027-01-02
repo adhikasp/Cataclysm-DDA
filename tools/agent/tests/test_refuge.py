@@ -135,6 +135,18 @@ class Waiting(unittest.TestCase):
         self.assertEqual([("recovering", "stay"), ("recovering", "water")], [a[:2] for a in asked])
         self.assertIn("until dark", asked[0][2])
 
+    def test_he_does_not_sleep_through_the_dark_he_waits_for(self):
+        g = Game(**{**SHOCK, "thirst": "Dehydrated", "tiredness": "Tired"})
+        g.minutes = 20 * 60
+        p = pilot(g)
+        p.notes.den_file.write_text("[99, 94, 0]")
+        p.water.water_left, p.kitchen.food_left, p.water.water_known = lambda: 0, lambda: 9, lambda: True
+        done = []
+        p.body.sleep = lambda *_a: done.append("slept") or g.s.update(tiredness="")
+        p.mind.handback = lambda kind, why, options, _text="", rule=None: done.append(rule) or ["stay", 1]
+        p.refuge.sit_out(3)
+        self.assertEqual(["stay", "water", "slept"], done[:3])
+
     def test_unwatched_he_goes_for_water_only_when_no_blood_comes_back_any_more(self):
         self.recovering(0, thirst="Very thirsty")
         self.assertEqual("stay", self.ruled[0])

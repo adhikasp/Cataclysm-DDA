@@ -121,4 +121,6 @@ class Recovering(State):
                     self.counted = -99
                     self.water.provide(True)
                 return True
-        self.days.sit_in(self.PIECE)
+        # who waits for the dark to fetch water does not go to bed before it: that night passed in sleep
+        self.days.sit_in(self.PIECE, awake=not self.night and self.sky.clock(s) > 14 and self.water.water_known() and
+                         bool(re.search("dehydr|parched", s["thirst"], re.I)))
