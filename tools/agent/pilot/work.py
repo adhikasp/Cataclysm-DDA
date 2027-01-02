@@ -25,7 +25,7 @@ class Work(Part):
         self.missing = ""
         r, no_vessel = self.game.ask(line), False
         # a wound that bleeds hurts by itself, and half a bandage stops nothing
-        staunching = re.search("staunch|emergency bandage|pressure", line, re.I)
+        staunching = re.match("pick .*(staunch|emergency bandage|pressure)", line, re.I)
         for _ in range(300 if staunching else 60):
             self.game.messages += r.get("messages", [])
             where = r.get("category", "DEFAULTMODE")
@@ -35,6 +35,9 @@ class Work(Part):
                 return r["ok"] and not (line.startswith("goto") and "interrupted" in str(r.get("stopped")))
             if where == "UILIST":
                 asked = str(r.get("menu", ""))
+                if "Treat which wound" in asked and line.startswith("pick "):  # it lies over the work, which begins once it is shut
+                    r = self.game.ask("act QUIT")
+                    continue
                 # out of breath, half built already, or a step of a craft
                 for choice in ("Continue after a break", "Resume", "Wait for it to finish",
                                "Put it down and start working", "Pour into a container",

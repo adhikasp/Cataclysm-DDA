@@ -1,4 +1,5 @@
 """Wood, water and meals at home."""
+import re
 import unittest
 
 from .fake import Game, pilot
@@ -171,6 +172,57 @@ class Household(unittest.TestCase):
             self.assertFalse(self.broken_off("pick Staunch the blood", question, foes), question)
         self.assertTrue(self.broken_off("pick Staunch the blood", "You were attacked by something you can't see!"))
         self.assertTrue(self.broken_off("pick Staunch the blood", "Ouch, something hurts!", [("zombie", 2)]))
+
+    def wounded(self, part, carried, entries):
+        """Treat one bleeding wound that the first thing picked stops. @return what was asked of the game"""
+        game, lines, worn = self.game, [], []
+        game.s["wounds"] = [{"part": part, "name": "bleeding stab", "bleeding": True, "can_treat": True}]
+
+        def call(line):
+            lines.append(line)
+            if line == "inv":
+                return game.reply(inventory=carried)
+            if line == "gear":
+                return game.reply(worn=[f"tourniquet ({p})" for p in worn])
+            if line == "wear tourniquet":
+                worn.append(part)
+            elif line == "takeoff tourniquet":
+                worn.clear()
+            elif line == f"treat {part}":
+                return game.reply(menu={"entries": entries})
+            elif line.startswith("pick "):
+                game.s["wounds"] = []
+            return game.reply()
+        self.pilot.game.ask = self.pilot.game.do = call
+        self.pilot.body.disinfect = lambda: None
+        self.pilot.body.treat()
+        return [line for line in lines if re.match("wear|treat|pick|takeoff", line)]
+
+    def test_a_tourniquet_comes_before_the_bandage_and_off_after_it(self):
+        """Aug 1: two bandages took 18 minutes, and the blood was gone in less."""
+        slow = ["1: Staunch bleeding stab (only bandages) (x1)", "3: Apply hand pressure to stab (x1)"]
+        self.assertEqual(["wear tourniquet", "treat left leg", "pick Staunch bleeding stab (only bandages)", "takeoff tourniquet"],
+                         self.wounded("left leg", ["tourniquet"], slow))
+        self.assertEqual(["treat torso", "pick Staunch bleeding stab (only bandages)"], self.wounded("torso", ["tourniquet"], slow))
+        self.assertEqual(["treat left leg", "pick Staunch bleeding stab (only bandages)"], self.wounded("left leg", [], slow))
+
+    def test_the_bandage_that_takes_seconds_comes_first(self):
+        entries = ["1: Staunch bleeding stab (only bandages) (x1)", "4: Apply emergency bandage to stab (x1)"]
+        self.assertIn("pick Apply emergency bandage to stab", self.wounded("torso", [], entries))
+        entries[1] += " (disabled)"
+        self.assertIn("pick Staunch bleeding stab (only bandages)", self.wounded("torso", [], entries))
+
+    def test_the_menu_over_a_treatment_is_shut_and_the_work_seen_through(self):
+        """The wounds are listed again right after one is picked, and what the game asked behind that went unanswered."""
+        reply, lines = self.game.reply, []
+        answers = {"pick Staunch the blood": reply(category="UILIST", menu={"title": "Treat which wound?", "entries": ["1: Clean scratch"]}),
+                   "act QUIT": reply(category="CANCEL_ACTIVITY_OR_IGNORE_QUERY", windows=[{"lines": ["You were hurt! Stop using item?"]}])}
+        self.pilot.game.ask = self.pilot.game.do = lambda line: lines.append(line) or answers.get(line, reply())
+        self.assertTrue(self.pilot.work.long_work("pick Staunch the blood", "stop", "DEFAULTMODE"))
+        self.assertEqual(["pick Staunch the blood", "act QUIT", "act NO"], [line for line in lines if line != "state"])
+
+    def test_practice_may_be_broken_off(self):
+        self.assertTrue(self.broken_off("make staunching bleeding (beginner)", "You were hurt!"))
 
     def test_a_biter_far_off_is_no_bite(self):
         self.assertFalse(self.broken_off("craft", "slavering biter spotted!", [("slavering biter", 20)]))

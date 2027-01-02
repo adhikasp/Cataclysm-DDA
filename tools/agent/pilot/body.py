@@ -75,7 +75,7 @@ class Body(Part):
         if self.treating:  # making bandages may lead to a fight, and that back to here
             return
         self.treating = True
-        failed = set()
+        failed, tied = set(), set()
         cleaned = eased = False
         try:
             for _ in range(20):
@@ -95,14 +95,18 @@ class Body(Part):
                 if bleeds and not eased and int(re.sub(r"\D", "", s["carry"]) or 0) >= 85:  # with the blood goes the strength: over the limit he falls each turn
                     self.gear.lighten()
                 eased = True
+                if bleeds and part not in ("torso", "head") and part not in tied:
+                    tied.add(part)
+                    self.tie_off(part)
                 r = self.game.ask(f"treat {part}")
                 can = [re.sub(r"^>? *\d+: | \(x\d+\)$", "", e.strip()) for e in r.get("menu", {}).get("entries", [])
                        if "(disabled)" not in e]
-                best = next((e for word in (("staunch", "emergency bandage") + ("pressure",) * ("bandages" in failed) if bleeds else ("bandage ", "")) for e in can
+                best = next((e for word in (("emergency bandage", "staunch") + ("pressure",) * ("bandages" in failed) if bleeds else ("bandage ", "")) for e in can
                              if word in e.lower()), None)
                 if best:
                     if self.work.activity(f"pick {best}"):
-                        self.game.say(f"treated {part}: {best}")
+                        still = bleeds and any(w["part"] == part for w in self.bleeding(self.game.state()))
+                        self.game.say(f"{'still bleeding' if still else 'treated'} {part}: {best}")
                     continue
                 self.game.ask("act QUIT")
                 if not bleeds and self.house.in_den(s) and self.foes.stalked(s):  # what is missing stands outside of the door
@@ -150,6 +154,36 @@ class Body(Part):
                         self.game.say(f"BLEEDING ({part}) and nothing to stop it with")
         finally:
             self.treating = False
+            self.untie()
+
+    def tied_off(self):
+        """The limbs with a tourniquet around them."""
+        return set(re.findall(r"tourniquet \(([^)]+)\)", str(self.game.ask("gear"))))
+
+    def tie_off(self, part):
+        """A tourniquet is on within seconds and lets no blood through: a bandage takes ten minutes to an hour."""
+        if part in self.tied_off():
+            return
+        if not re.search(r"\btourniquet", str(self.game.ask("inv"))):
+            return
+        self.notes.trips["tied"] = True  # also after a break: it hurts for as long as it is worn
+        self.game.ask("wear tourniquet")
+        self.game.close()
+        self.game.say(f"tourniquet on: {', '.join(sorted(self.tied_off())) or 'no, it did not go on'}")
+
+    def untie(self):
+        """Off again where nothing bleeds any more."""
+        if not self.notes.trips.get("tied"):
+            return
+        on = self.tied_off()
+        if on & {w["part"] for w in self.bleeding(self.game.state())}:
+            return  # `takeoff` cannot be told which one: all of them, once no limb needs it
+        for _ in on:
+            self.work.activity("takeoff tourniquet")
+        left = self.tied_off()
+        if not left:
+            self.notes.trips.pop("tied")
+        self.game.say(f"tourniquet off{', but not from ' + ', '.join(sorted(left)) if left else ''}")
 
     def disinfect(self):
         """A bite festers within hours, unless it is cleaned with the real thing."""
@@ -389,6 +423,15 @@ class Body(Part):
                 not self.foes.hostiles(s, 15) and not self.refuge.kept_in(s):
             self.notes.trips["bandaged"] = now  # made in peace: with a wound that bleeds it is too late to look for cloth
             self.bandages(6)
+            if not re.search(r"\btourniquet", str(self.game.ask("inv"))):
+                try:
+                    self.crafts.make("tourniquet")
+                    self.game.ask(f"take @{pos[0]},{pos[1]} tourniquet")
+                    self.game.close()
+                except Died:
+                    raise
+                except Stop as why:
+                    self.game.say(f"no tourniquet: {why}")
         lean = near and not 0 <= now - self.notes.trips.get("dined", -99) < 4 and self.lean(s)
         if lean:
             self.notes.trips["dined"] = now
@@ -559,7 +602,7 @@ class Body(Part):
 
     def carried_bandages(self):
         return sum(int(n or 1) for n in re.findall(
-            r"(?:(\d+) x )?(?:makeshift |adhesive |bleached |boiled )*bandage", str(self.game.ask("inv")["inventory"])))
+            r"(?:(\d+) x )?(?:makeshift |adhesive |bleached |boiled )*bandage", str(self.game.ask("inv").get("inventory", ""))))
 
     @skill("bandages")
     def bandages(self, enough=9):
