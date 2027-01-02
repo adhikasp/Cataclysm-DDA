@@ -415,7 +415,7 @@ class Body(Part):
     def why_shut_in(self, s):
         ago = self.sky.hours(s) - self.notes.trips.get("stalked", -99)
         return "Groans or blows were heard near the house in the last ten minutes" if self.foes.heard(s) else \
-            f"Something quick, or armed, was seen near the house {ago:.1f} hours ago" if 0 <= ago < 8 else "A portal storm is up"
+            f"{self.foes.who_is_about()} was near the house {ago:.1f} hours ago" if 0 <= ago < 8 else "A portal storm is up"
 
     def stays_in(self, s, why):
         """Whether he bears it behind his shut door. Asked each time, the small model sent him out to a soldier for a handful

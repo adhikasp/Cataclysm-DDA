@@ -9,7 +9,7 @@ from collections import Counter
 
 from .part import Part, Stop
 
-BAGS, TAKEN_OFF, LOAD, TORN, ARMS = "bags", "clothes", "load", "torn", "arms"
+BAGS, TAKEN_OFF, LOAD, TORN, ARMS, UNPACK = "bags", "clothes", "load", "torn", "arms", "unpack"
 
 
 class Loose(Part):
@@ -86,6 +86,11 @@ class Loose(Part):
             for name in [n for n in e["what"] if self.gear.carried(n) or n in self.game.state()["wielding"]]:
                 self.done(ARMS, name, e["at"])
 
+    @property
+    def unpacked(self):
+        """Whether the last load is where it belongs. If not, the state `Laden` sees to it once nobody is after him any more."""
+        return not any(e["kind"] == UNPACK for e in self.open)
+
     def away_from(self, e, s):
         return max(abs(e["at"][i] - s["pos"][i]) for i in (0, 1)) + 50 * abs(e["at"][2] - s["pos"][2])
 
@@ -97,7 +102,7 @@ class Loose(Part):
     @staticmethod
     def told(e):
         return {BAGS: "put down", TAKEN_OFF: "taken off", LOAD: "left on the way", TORN: "torn off in a fight",
-                ARMS: "laid down for another weapon"}[e["kind"]] + ": " + ", ".join(e["what"])
+                ARMS: "laid down for another weapon", UNPACK: "brought home and not yet put away"}[e["kind"]] + ": " + ", ".join(e["what"])
 
     def settle(self, e):
         """Go there and see to it. @return whether that is over."""
@@ -168,7 +173,7 @@ class Loose(Part):
             self.worn_again()
         for e in self.open:
             far = self.away_from(e, s)
-            if e["kind"] == TAKEN_OFF or far <= self.NEAR or e["tries"] >= 2 * self.TRIES or not (facts := self.places.way_facts(*(p // 24 for p in e["at"][:2]))):
+            if e["kind"] in (TAKEN_OFF, UNPACK) or far <= self.NEAR or e["tries"] >= 2 * self.TRIES or not (facts := self.places.way_facts(*(p // 24 for p in e["at"][:2]))):
                 continue
             holds = f", with {', '.join(e['holds'][:6])} in it" if e["holds"] else ""
             hours = self.sky.hours(s) - e["since"]

@@ -340,7 +340,7 @@ class Water(Part):
         noise = self.foes.at_the_house(s) if dry else self.foes.heard(s)
         return coming or ("groans or blows were heard at the house in the last ten minutes" if noise else
                 "about the house: " + ", ".join(sorted({c["name"] for c in near})) if (near := self.foes.hostiles(s, 20)) else
-                "something quick, or armed, was seen near it in the last two hours"
+                f"{self.foes.who_is_about()} was near it in the last two hours"
                 if 0 <= now - self.notes.trips.get("stalked", -99) < 2 else None)
 
     def fetch_water(self):
@@ -407,6 +407,7 @@ class Water(Part):
                     break
                 raise Stop(f"{why}: the water must wait")
             self.game.say(f"to the water @{x},{y}")
+            self.errands.chosen = True  # also the next one, after a trip that was broken off
             try:
                 if not tried:
                     self.notes.keep_save()
@@ -427,8 +428,9 @@ class Water(Part):
                 chased = self.foes.hostiles(self.game.state(), 20)
                 failed[f"{x},{y}"] = now  # the next best place, unless something is after him
                 self.notes.trips_file.write_text(json.dumps(self.notes.trips))
-                if chased:
+                if chased or not self.errands.chosen and not self.desperate:
                     break
+        self.errands.over()
         self.gear.stash()
         if self.bagged:  # it hinders in a fight, and is worn for the water alone
             self.work.undisturbed("takeoff duffel bag")

@@ -143,11 +143,15 @@ class Work(Part):
         return self.game.state()["since_start"] > since
 
     def undisturbed(self, line, times=8, again=None, back=None):
-        """An activity that is taken up again after each fight, with another command if given, and where it was begun."""
+        """An activity that is taken up again after each fight, with another command if given, and where it was begun. But a walk
+        that drove him back into the den is not: the same walk leads to the same enemies."""
+        hid = self.combat.sheltered
         for _ in range(times):
             if self.activity(line):
                 return True
             if self.house.sheltering or self.refuge.refused and line.startswith("goto") or "continue crafting" in self.missing:
+                return False
+            if line.startswith("goto") and self.combat.sheltered != hid and self.house.in_den(self.game.ask("state")):
                 return False
             line = again or line
             if self.body.in_need:

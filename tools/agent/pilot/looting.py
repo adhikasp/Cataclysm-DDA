@@ -292,6 +292,8 @@ class Looting(Part):
                         break
                     here = self.game.do("state")["pos"]
                     self.gear.stash()
+                    if not self.loose.unpacked:
+                        break  # something came after him: the rest lies there tomorrow as well
                     self.gear.wear_bag()  # it was put down with the loot
                     self.walking.walk_to(here)
                     done.discard(at)
