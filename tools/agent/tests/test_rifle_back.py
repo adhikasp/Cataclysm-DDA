@@ -44,7 +44,7 @@ class RifleBack(Turns):
 
     def test_no_other_club_while_the_rifle_is_loaded(self):
         armed = []
-        self.p.gear.arm = lambda hard, tired: armed.append(hard)
+        self.p.gear.arm = lambda hard, tired, **_k: armed.append(hard)
         self.g.s["wielding"] = "|. meat cleaver"
         soldier = {"name": "zombie soldier", "dist": 6, "dx": 6, "harm": .2}
         self.p.gear.suit([soldier])

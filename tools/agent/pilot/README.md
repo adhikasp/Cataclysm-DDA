@@ -144,7 +144,8 @@ Whoever plays somebody else in the same state directory starts with empty notes:
 
 Nobody needs a home set by hand: while there is none, `campaign` is in the state `Homeless` (`auto settle` does it alone). A house near by is
 chosen, its rooms are walked through, and from what was seen come the bed (a room with one door, best without a window), the store (beside what
-holds a fire) and the doors to the outside. A house that stands open or has no such room is noted as unfit, and the next one is tried. `auto base`,
+holds a fire) and the doors to the outside. A house that stands open or has no such room is noted as unfit, and the next one is tried. A home that is broken open for good is left the same way
+(`auto move`, offered while a hole stays unclosed); the old one is kept in mind for up to three trips back for what was left there. `auto base`,
 `auto den` and `auto door @X,Y` still set each of them by hand.
 
 Each setting is a constant of the part that it belongs to, where its usual value stands. To make another constant a setting, add a line to `SETTINGS` in `character.py`.

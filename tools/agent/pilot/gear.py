@@ -62,7 +62,7 @@ class Gear(Part):
         if hard and not broken and any(n >= self.ENOUGH for n, _gun in self.guns.at_hand()):
             return  # the seconds for another club are those for taking up the loaded rifle, see draw_gun()
         self.against = hard
-        self.arm(hard, tired)
+        self.arm(hard, tired, fight=True)
         after = self.game.do("state")["wielding"]
         if after != before:
             self.dropped[self.guns.plain(before)] = s["pos"]
@@ -71,8 +71,11 @@ class Gear(Part):
             self.changed = self.sky.hours(s)
             self.game.say(f"{before} -> {after} for the {first['name']}")
 
-    def arm(self, hard=False, tired=False):
-        """Take up the best weapon in reach. @p hard is for armour, @p tired wants the light weapon."""
+    def arm(self, hard=False, tired=False, fight=False):
+        """Take up the best weapon in reach. @p hard is for armour, @p tired wants the light weapon. Outside of a @p fight a
+        loaded rifle stays in his hands: no bag holds it, so for a hatchet it was left on the floor and he went out without it."""
+        if not fight and self.rifle_in_hand():
+            return True
         best = self.weapons(hard, tired)
         # a change costs time and leaves the old one lying about: only for something clearly better
         mine = max((b[0] for b in best if b[2] == "wielded"), default=0)
@@ -84,6 +87,11 @@ class Gear(Part):
                 self.heavy = cost > 3
                 return True
         return False
+
+    def rifle_in_hand(self):
+        """Whether he holds a long gun with enough rounds in it."""
+        held = self.guns.plain(self.game.ask("state").get("wielding", ""))
+        return bool(self.guns.LONG.search(held)) and any(n >= self.ENOUGH and self.guns.plain(name) == held for n, name in self.guns.at_hand())
 
     def for_blows(self):
         """His own weapon while a gun is in hand: the best one that he carries, or None."""
