@@ -104,5 +104,48 @@ class Holes(unittest.TestCase):
         self.assertEqual("." * 8, s["map"][ry][108 - px + rx:116 - px + rx])
 
 
+    def test_furniture_in_a_room_that_is_shut_off_from_the_house(self):
+        """Its window is gone, so its door counts as one to the outside; the shelf in there was never looked for."""
+        self.g.plan = ["#######",
+                       "#.....#",
+                       "#.....+",
+                       "#......",
+                       "#.....#",
+                       "###+###",
+                       "#.....#",
+                       "#.....#",
+                       "#######"]
+        self.g.things = ((99, 104, "utility shelf"),)
+        self.p.notes.trips["doors"] = [[100, 102]]
+        walks, do = [], self.p.game.do
+
+        def through(line):
+            if line.startswith("look") and not walks:
+                return {"center": self.g.s["pos"], "features": []}
+            if line.startswith("goto"):
+                walks.append(line)
+                x, y = line.split()[1][1:].split(",")
+                self.g.s["pos"] = [int(x), int(y), 0]
+                return self.p.game.ask("state")
+            return do(line)
+        self.p.game.do = through
+        self.assertEqual([(99, 104, "utility shelf")], self.p.house.heavy_things(self.p.game.ask("state")))
+        self.assertTrue(walks[0].endswith("indoors"))
+
+    def test_an_open_door_to_such_a_room_is_shut_and_remembered(self):
+        self.g.plan = [*PLAN[:3], "#.....'", *PLAN[4:]]
+        shut = []
+
+        def close(x, y, _name):
+            shut.append((x, y))
+            self.g.plan = [*PLAN[:3], "#.....+", *PLAN[4:]]
+        self.p.house.shut = close
+        self.p.house.block = lambda *_a: self.fail("nothing belongs in a doorway that has a door")
+        self.p.house.lock_up()
+        self.assertEqual([(103, 100)], shut)
+        self.assertIn([103, 100], self.p.notes.trips["doors"])
+        self.assertNotIn("breach", self.p.notes.trips)
+
+
 if __name__ == "__main__":
     unittest.main()

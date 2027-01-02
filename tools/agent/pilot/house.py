@@ -229,7 +229,12 @@ class House(Part):
                 self.gaps.discard((x, y))
             self.game.say(f"door to the outside @{x},{y}: {why or 'shut'}")
         for x, y in self.breaches():
-            if [x, y] not in self.notes.trips.get("doors", []):  # those had their turn above
+            if [x, y] in self.notes.trips.get("doors", []):  # those had their turn above
+                continue
+            if self.ajar(self.game.state(), (x, y)):  # a room with a broken window, and its door left open
+                self.game.say(f"door to a room that stands open @{x},{y}: {self.shut(x, y, 'open') or 'shut'}")
+                self.notes.trips.setdefault("doors", []).append([x, y])
+            else:
                 self.game.say(f"hole in the wall @{x},{y}{self.block(x, y)}")
         if hole := self.breach():
             if hole != self.notes.trips.get("breach"):
@@ -282,8 +287,8 @@ class House(Part):
         if some := here():
             return some
         (px, py, _z), (rx, ry) = s["pos"], s["map_radius"]
-        rooms = self.spread({**s, "map": [row.replace("+", "'") for row in s["map"]]}, [(0, 0)], *((x - px, y - py) for x, y in self.breaches()),
-                            *((x - px, y - py) for x, y in self.notes.trips.get("doors", [])))
+        # a room whose window is gone counts as outside, yet its shelf serves as well: "indoors" keeps the walk from the meadow
+        rooms = self.spread({**s, "map": [row.replace("+", "'") for row in s["map"]]}, [(0, 0)], *((x - px, y - py) for x, y in self.breaches()))
         marks = sorted((n, x, y) for (x, y), n in rooms.items() if n < 25 and "F" in {
             s["map"][y + b + ry][x + a + rx] for a in (-1, 0, 1) for b in (-1, 0, 1) if abs(x + a) <= rx and abs(y + b) <= ry})
         been = []
