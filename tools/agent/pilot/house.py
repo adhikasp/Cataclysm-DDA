@@ -354,7 +354,7 @@ class House(Part):
         """The ways in that a hand can shut. For a question alone nobody walks to a frame known to have no door in it: he stood
         there to "close" it when five of them came by."""
         doors = self.notes.trips.get("doors", [])
-        known = self.gaps | {tuple(d) for d in [self.notes.trips.get("breach")] if d and d not in doors}
+        known = self.gaps | {tuple(d) for d in [self.notes.trips.get("breach")] if d and not self.ajar(s, d)}
         return [d for d in self.breaches() if tuple(d) not in known and (self.ajar(s, d) or d in doors)]
 
     def breaches(self):
