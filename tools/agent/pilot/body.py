@@ -545,7 +545,10 @@ class Body(Part):
                 wants.insert(0, wants.pop(1))
             why, options = wants[0]
             drank = options is DRINK
-            if options is DRINK and 0 <= now - self.notes.trips.get("dry_house", -99) < 6 and self.water.water_left() < .2:
+            # looked through for water only: once parched, canned fruit counts as a drink too, and the den holds its own
+            looked = f"{why}{' in the den' if self.house.in_den(s) else ''}"
+            if options is DRINK and 0 <= now - self.notes.trips.get("dry_house", -99) < 6 and self.water.water_left() < .2 and \
+                    self.notes.trips.get("dry_when", looked) == looked:
                 failed.add(why)  # the kitchen was looked through and holds nothing to drink: no need to walk or ask
                 continue
             if options is not self.PILLS:
@@ -599,6 +602,7 @@ class Body(Part):
                     failed.add(why)
                     if options is DRINK and not self.kitchen.too_full:
                         self.notes.trips["dry_house"] = now
+                        self.notes.trips["dry_when"] = looked
                 continue
             for what in options:
                 first = len(self.game.messages)

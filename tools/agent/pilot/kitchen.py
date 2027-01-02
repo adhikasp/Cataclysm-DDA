@@ -597,7 +597,8 @@ class Kitchen(Part):
                 spoons.append((kcal / 25 + joy, name))
             elif not drink and kcal >= 15 and -10 < quench < 40 and not strong:
                 grudged.append((kcal / 25 + joy, name))
-        if not drink and today > 3500:  # hunger comes back sooner than the body needs anything
+        # hunger comes back sooner than the body needs anything; who is too light needs more, and an empty stomach is no full one
+        if not drink and today > (5000 if light else 3500) and not starved:
             self.game.close()
             self.too_full = True
             return None
