@@ -1,6 +1,8 @@
 """Famished and parched at once: one glass of water and the game no longer calls him hungry, so he went without the meal."""
 import unittest
 
+from pilot.refuge import Recovering
+
 from tests.fake import Game, pilot
 
 
@@ -72,6 +74,29 @@ class Rich(unittest.TestCase):
 
     def test_else_what_spoils_goes_first(self):
         self.assertIn("huckleberries", self.first(2600, 2600))
+
+
+class Rations(unittest.TestCase):
+    """Aug 5: in the den, a dozen steps from the stores, with army rations in his pack."""
+    MENU = [
+        "| Food                                        CALORIES    QUENCH    JOY/MAX    HEALTH    SHELF LIFE    VOLUME    SATIETY    CONSUME TIME    FRESHNESS |",
+        "| ▶3.11lbs of acorns                               +85        -5     -20/  =                2 seasons     0.07L      ||\\..      12 seconds              |",
+        "|   wheat snack bread (fresh)                     +280                  / +2                 12 weeks     0.13L      ||||.      25 seconds              |",
+        "|   chocolate pudding (fresh) (cold)              +300                +2/ +4                   3 days     0.13L      |||\\.      25 seconds    sealed    |",
+        "|   frankfurters & beans entree (fresh)           +254                -6/  =                   3 days     0.25L      |||\\.      50 seconds    sealed    |",
+        "|   zapplesauce (fresh)                           +220                +5/  =                   3 days     0.25L      |||\\.      50 seconds    sealed    |"]
+
+    def test_what_he_carries_counts_where_he_is_shut_in(self):
+        p = pilot(Game(hunger="Famished", thirst=""))
+        p.notes.base_file.write_text("[105, 105, 0]")
+        p.notes.trips["portions"] = 0
+        ask = p.game.ask
+        p.game.ask = lambda line, *a, **k: {"category": "INVENTORY", "text": self.MENU} if line == "act eat" else ask(line, *a, **k)
+        p.water.water_left = lambda: 9
+        p.body.treat = lambda *_a: None
+        recovering, = p.machine.made([Recovering()])
+        self.assertEqual(0, p.kitchen.food_left())
+        self.assertIsNone(recovering.count(p.machine.now()))
 
 
 class Roots(unittest.TestCase):

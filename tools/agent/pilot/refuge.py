@@ -5,9 +5,10 @@ with half his blood gone and soldiers at the wall. No rule of a single errand kn
 fenced here, all of them, and the day has a state for it that comes before everything but breath.
 """
 import re
+from contextlib import contextmanager
 
 from .machine import State
-from .may import May
+from .may import ALL, May
 from .part import Part
 from .skills import skill
 
@@ -81,13 +82,18 @@ class Refuge(Part):
             return None, refused
         return (line if s["outside"] or line.endswith(" indoors") else line + " indoors"), None
 
-    def out_for_water(self):
-        """Leave is given for this way alone: whoever comes back hurt stays in again."""
+    @contextmanager
+    def leave(self):
+        """Out of the den for this one thing alone: whoever comes back hurt stays in again."""
         self.notes.trips["let_out"] = self.sky.hours(self.game.state())
         try:
-            self.water.provide(True)
+            yield
         finally:
             self.notes.trips["let_out"] = -99
+
+    def out_for_water(self):
+        with self.leave():
+            self.water.provide(True)
 
     @skill("recover_health [HOURS]")
     def sit_out(self, hours=12):
@@ -116,7 +122,7 @@ class Recovering(State):
             return self.short
         self.counted = now.hours
         self.water.bring_water()
-        litres, meals = self.water.water_left(), self.kitchen.food_left()
+        litres, meals = self.water.water_left(), max(self.kitchen.food_left(), self.kitchen.food_at_hand())
         self.short = " and ".join([f"only {litres:.1f} L of water left"] * (litres < self.WATER) +
                                   [f"only {meals} portions of food left"] * (meals < self.FOOD)) or None
         return self.short
@@ -166,3 +172,40 @@ class Recovering(State):
         # who waits for the dark to fetch water does not go to bed before it: that night passed in sleep
         self.days.sit_in(self.PIECE, awake=dry and not self.night and (self.sky.clock(s) > 14 or self.sky.dark(s)) and
                          self.water.water_known())
+
+
+class Hammered(State):
+    """Something beats at the den by day. Left alone it went on for hours, its noise drew others, and at dusk six of them stood
+    there. One at a time at his own door, rested and in the light, is the better fight, as long as there are rounds for it."""
+    may = ALL
+    HERE, THERE = 3, 10  # blows in half an hour: in sight of him, or all of them
+    FROM, TO, DUSK = 7, 18.5, 21.5
+    AGAIN = 1  # hours until it is asked again
+
+    def start(self):
+        self.asked, self.blows = -99, (0, 0)
+
+    def wanted(self, now):
+        s = now.s
+        if now.dark or not self.FROM <= self.sky.clock(s) <= self.TO or 0 <= now.hours - self.asked < self.AGAIN or \
+                not self.house.in_den(s) or self.refuge.plight(s) or self.body.worst_hp(s) < 3 or self.foes.hostiles(s, 8):
+            return None
+        here, there = self.blows = self.foes.hammered(s)
+        return "something beats at the den" if here >= self.HERE or here + there >= self.THERE else None
+
+    def act(self, now):
+        self.asked = now.hours
+        s, (here, there) = now.s, self.blows
+        if self.guns.spent():
+            self.game.say(f"{here + there} blows at the house, but the last rounds are in the gun: the door stays shut")
+            return
+        guns, more = self.guns.at_hand(), self.guns.spare(s["wielding"])
+        text = (f"He sits in the den with its one door shut. Blows in the last half hour: {here} at the door or walls of this room, {there} elsewhere at "
+                f"the house. Rounds: {', '.join(f'{n} in the {name}' for n, name in guns[:2]) or 'none, only ' + s['wielding']}"
+                f"{f', and a magazine with {more[2]}' if more else ''}. Head and torso {self.body.worst_hp(s)} of 5 bars, {s['pain'] or 'no pain'}, "
+                f"stamina {s['stamina']}. Dark in {self.DUSK - self.sky.clock(s):.0f} hours. Who beats there is not seen.")
+        if self.mind.judge("hammering", text, "Does he answer the door?", {
+                "answer": "open the door from inside and meet them one at a time in the doorway, in daylight; shut it again when he is hurt or the last magazine is in",
+                "stay": "keep the door shut and wait: one alone may lose interest, but its noise goes on drawing others, and by dusk several may stand there"},
+                "stay", grave=True) == "answer":
+            self.combat.answer_door()

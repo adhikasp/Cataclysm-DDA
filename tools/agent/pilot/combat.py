@@ -4,7 +4,7 @@ import re
 
 from .fight import Fight
 from .guard import unguarded
-from .part import Died, Part, Stop
+from .part import Died, Interrupted, Part, Stop
 from .skills import skill
 from .tables import danger_of
 
@@ -427,12 +427,7 @@ class Combat(Part):
         """Smash the corpses around, or they get up again. @p how is added to each walk, as "indoors"."""
         failed = {}
         while True:
-            look = self.game.do(f"look {radius} corpse of")
-            cx, cy, _z = look["center"]
-            todo = [(max(abs(i["dx"]), abs(i["dy"])), (cx + i["dx"], cy + i["dy"]))
-                    for i in look["items"]
-                    if any(re.search("zombie|skelet|zombear|amalgam", n) and "pulped" not in n for n in i["names"])]
-            todo = [t for t in todo if failed.get(t[1], 0) < 3]
+            todo = [t for t in self.whole(radius) if failed.get(t[1], 0) < 3]
             if not todo:
                 break
             at = min(todo)[1]
@@ -444,8 +439,82 @@ class Combat(Part):
                 self.game.ask("act smash")
                 self.work.activity("act pause")
             failed[at] = failed.get(at, 0) + 1
-        if failed:
-            self.game.say(f"pulped the corpses on {len(failed)} tiles")
+        if failed:  # by another look: eight tiles were once told of as done, and seven of those bodies could still rise
+            x, y = self.game.ask("state")["pos"][:2]
+            left = {at for _n, at in self.whole(max(max(abs(a - x), abs(b - y)) for a, b in failed))} & set(failed)
+            self.game.say(f"pulped the corpses on {len(failed) - len(left)} tiles" + f", on {len(left)} they are still whole" * bool(left))
+
+    def whole(self, radius):
+        """The tiles around with corpses that can get up again: [(distance, (x, y))]."""
+        look = self.game.do(f"look {radius} corpse of")
+        cx, cy, _z = look["center"]
+        return [(max(abs(i["dx"]), abs(i["dy"])), (cx + i["dx"], cy + i["dy"])) for i in look["items"]
+                if any(re.search("zombie|skelet|zombear|amalgam", n) and "pulped" not in n for n in i["names"])]
+
+    QUIET, SALLY = 6, 40  # looks with nobody there before the door is shut again, and looks at most
+    SHUTS = 5  # tries to shut it
+
+    @skill("answer_door")
+    def answer_door(self):
+        """Open the door of the den to whoever hammers at it, from the tile behind it, where one at a time can come: and shut it
+        again when nobody more comes, when he is hurt, or when the last magazine is in the gun."""
+        s = self.game.state()
+        if not (door := self.house.den_door(s)):
+            self.game.say("there is no single door to the den to answer")
+            return
+        den = self.notes.den_tile()
+        inside = min(((door[0] + x, door[1] + y) for x, y in ((1, 0), (-1, 0), (0, 1), (0, -1))), key=lambda t: abs(t[0] - den[0]) + abs(t[1] - den[1]))
+        self.guns.arm()
+        self.guns.fill()
+        if (guns := self.guns.at_hand()) and self.guns.plain(guns[0][1]) not in self.guns.plain(self.game.state()["wielding"]):
+            self.gear.wield(guns[0][1])
+        if self.guns.spent():
+            self.game.say("does not open the door: the last rounds are in the gun")
+            return
+        before, over = self.killed, "nobody more came"
+        with self.refuge.leave(), self.guard.off_duty():  # he looks after them himself here, and the door is shut whatever comes
+            try:
+                if tuple(s["pos"][:2]) != inside and not self.walking.steps_to(s, inside, 5):
+                    return
+                if not self.house.ajar(self.game.state(), door):
+                    self.game.ask("act " + self.STEPS[door[0] - inside[0], door[1] - inside[1]])
+                quiet = 0
+                for _ in range(self.SALLY):
+                    s = self.game.state()
+                    if why := self.refuge.plight(s) or "hurt" * (self.body.worst_hp(s) < 3) or "the last rounds are in the gun" * self.guns.spent():
+                        over = why
+                        break
+                    if self.foes.hostiles(s, 12):
+                        self.fight(12)
+                        quiet = 0
+                    elif quiet >= self.QUIET:
+                        self.pulp(6, "indoors")
+                        break
+                    else:
+                        self.game.ask("act pause 5")
+                        quiet += 1
+            except Interrupted as why:
+                over = str(why)
+            self.game.say(f"answered the door, {self.killed - before} of them fell; shuts it again: {over}")
+            self.shut_behind(inside, door)
+        self.house.to_den()
+
+    def shut_behind(self, inside, door):
+        """Back to that tile and the door shut, from the inside only: who stands in the doorway is fought out of it first."""
+        why = "did not get back inside"
+        for _ in range(self.SHUTS):
+            s = self.game.state()
+            if s["pos"][:2] != list(inside):
+                self.walking.steps_to(s, inside, 15)
+                s = self.game.state()
+            if s["pos"][:2] == list(inside) and not (why := self.house.shut(door[0], door[1], "open")):
+                return
+            if self.foes.hostiles(s, 2):
+                try:
+                    self.fight(2)
+                except Interrupted:
+                    pass  # the door comes first
+        self.game.say(f"the door of the den is not shut: {why}")
 
     def beset(self):
         """Whether the corpses have to wait. He smashed on at one of them while a soldier walked up to him."""

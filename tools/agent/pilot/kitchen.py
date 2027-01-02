@@ -514,6 +514,35 @@ class Kitchen(Part):
             known[name] = round(kcal / float(weight[1])) if weight and float(weight[1]) else 1600
         return known[name]
 
+    def tally(self, found, count):
+        """The kcal in what pantry() @p found and he eats gladly, those of it still to be roasted, and those that spoil soon;
+        @p count: how many of a thing lie there, where the menu does not tell."""
+        total = unroasted = brief = 0
+        for name, kcal, _quench, joy, _soon in found:
+            raw = bool(re.search(self.UNROASTED, name))
+            if kcal < 15 or joy < -2 and not raw or re.search(self.TOXIC_RAW, name) or re.search(self.body.ALCOHOL, name, re.I):
+                continue
+            before = total
+            plain = re.sub(r"^[\d.]+(lbs)? ?|[(].*", "", name).strip()
+            if plain in count:
+                total += kcal * count[plain]
+            elif m := re.match(r"([\d.]+)lbs", name):  # a heap, told by its weight
+                total += float(m[1]) * self.per_pound(plain, kcal)
+            elif m := re.search(r"\(([\d.]+)(m?)L\)", name):  # by the glass
+                total += kcal * max(1, float(m[1]) * (.004 if m[2] else 4))
+            else:
+                total += kcal * int((re.match(r"(\d+) ", name) or re.search(r"\((\d+)\)", name) or [0, 1])[1])
+            unroasted += (total - before) * raw
+            brief += (total - before) * (name in self.brief)
+        return total, unroasted, brief
+
+    def food_at_hand(self):
+        """Portions of 400 kcal he can eat where he is, packs inside packs too: shut in the den with three army rations
+        on his back he had "0 portions of food left", and was asked whether he had to go out for some."""
+        found = self.pantry()[0]
+        self.game.close()
+        return round(self.tally(found, {})[0] / 400)
+
     def food_left(self):
         """Portions of 400 kcal at home that are eaten gladly, counted from the eating menu when he is there, else as
         last counted: names alone took soy sauce, flowers and a cheese long gone for five meals, and he starved on them."""
@@ -530,23 +559,7 @@ class Kitchen(Part):
             lying = [n.split(" > ")[-1] for at, names in self.notes.seen.items() for n in names
                      if max(abs(a - b) for a, b in zip(map(int, at.split(",")), base)) <= 1]
             count = {m[2].strip(): int(m[1]) for n in lying if (m := re.match(r"(\d+) x ([^(]+)", n))}
-            total = unroasted = brief = 0
-            for name, kcal, _quench, joy, _soon in found:
-                raw = bool(re.search(self.UNROASTED, name))
-                if kcal < 15 or joy < -2 and not raw or re.search(self.TOXIC_RAW, name) or re.search(self.body.ALCOHOL, name, re.I):
-                    continue
-                before = total
-                plain = re.sub(r"^[\d.]+(lbs)? ?|[(].*", "", name).strip()
-                if plain in count:
-                    total += kcal * count[plain]
-                elif m := re.match(r"([\d.]+)lbs", name):  # a heap, told by its weight
-                    total += float(m[1]) * self.per_pound(plain, kcal)
-                elif m := re.search(r"\(([\d.]+)(m?)L\)", name):  # by the glass
-                    total += kcal * max(1, float(m[1]) * (.004 if m[2] else 4))
-                else:
-                    total += kcal * int((re.match(r"(\d+) ", name) or re.search(r"\((\d+)\)", name) or [0, 1])[1])
-                unroasted += (total - before) * raw
-                brief += (total - before) * (name in self.brief)
+            total, unroasted, brief = self.tally(found, count)
             self.notes.trips["counted"], self.notes.trips["portions"], self.notes.trips["unroasted"] = now, round(total / 400), unroasted // 400
             self.notes.trips["brief"] = round(brief / 400)
             self.notes.trips_file.write_text(json.dumps(self.notes.trips))
