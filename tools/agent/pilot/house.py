@@ -381,12 +381,16 @@ class House(Part):
                 break
             holes.append(at)
         self.note_windows(s)
-        for wx, wy, wz in self.notes.trips.get("bare", []):
+        for wx, wy, wz in self.bare():
             x, y = wx - px, wy - py
             if wz == home[2] and max(abs(wx - home[0]), abs(wy - home[1])) <= self.NEAR and \
                     any((x + a, y + b) in inside for a in (-1, 0, 1) for b in (-1, 0, 1)):
                 holes.append((x, y))
         return [[px + x, py + y] for x, y in holes]
+
+    def bare(self):
+        """The windows without glass that nothing stands in."""
+        return [w for w in self.notes.trips.get("bare", []) if w not in self.notes.trips.get("filled", [])]
 
     def note_windows(self, s):
         """Which windows in sight have no glass is kept, for on the map they look like any other; says where there are windows at all."""
@@ -394,6 +398,10 @@ class House(Part):
         seen = {(px + f["dx"], py + f["dy"]): f["name"] for f in self.game.ask("look 14 window").get("features", [])}
         bare[:] = [w for w in bare if w[2] != z or tuple(w[:2]) not in seen] + \
             [[x, y, z] for (x, y), name in seen.items() if re.search("empty window|window frame|broken", name)]
+        if bare:  # the map draws the window there, not the shelf he pushed into it: he came back to that "hole" every half day
+            filled = self.notes.trips.setdefault("filled", [])
+            stands = [[px + f["dx"], py + f["dy"], z] for f in self.game.ask("look 14").get("features", []) if re.search(self.HEAVY, f["name"], re.I)]
+            filled[:] = [w for w in bare if w in stands or w in filled and tuple(w[:2]) not in seen]
         return set(seen)
 
     def look_round(self):
@@ -423,11 +431,13 @@ class House(Part):
 
     def heavy_things(self, s):
         """What nobody climbs over, as (x, y, name): in sight, and if nothing is, in the rooms the map shows furniture in."""
+        full = self.notes.trips.get("doors", []) + [w[:2] for w in self.notes.trips.get("filled", [])]
+
         def here():
             look = self.game.do("look 12")
             cx, cy = look["center"][:2] if look.get("center") else self.game.state()["pos"][:2]
             return [(cx + f["dx"], cy + f["dy"], f["name"]) for f in look["features"] if re.search(self.HEAVY, f["name"], re.I)
-                    and [cx + f["dx"], cy + f["dy"]] not in self.notes.trips.get("doors", [])]  # that one fills a gap already
+                    and [cx + f["dx"], cy + f["dy"]] not in full]  # that one fills a gap already
         if some := here():
             return some
         (px, py, _z), (rx, ry) = s["pos"], s["map_radius"]
@@ -478,9 +488,12 @@ class House(Part):
         if self.sky.dark(s) or self.body.worst_hp(s) < 3 or self.walking.away(s) or not home or self.later():
             return
         if max(abs(home[i] - s["pos"][i]) for i in (0, 1)) > 2:  # from behind the shut door of the den no hole is seen
-            if self.notes.trips.get("whole", -99) >= self.sky.hours(s) - 6:
+            now, trips = self.sky.hours(s), self.notes.trips
+            if trips.get("whole", -99) >= now - 6 and trips.get("round", -99) >= now - 12 and not self.bare():
                 return
             self.walking.steps_to(s, home, 60)
+            if max(abs(a - b) for a, b in zip(home, self.game.state()["pos"])) > 2:
+                return  # he stays behind that door: what cannot be seen from there is not whole for that
         tried = self.notes.trips.setdefault("unmended", {})
         if not (holes := self.breaches()) and self.notes.trips.get("round", -99) < self.sky.hours(s) - 12:
             self.look_round()
@@ -508,6 +521,9 @@ class House(Part):
             return next((f["name"] for f in look["features"] if (cx + f["dx"], cy + f["dy"]) == (x, y)), "")
         if not feature() and [x, y] in [w[:2] for w in self.notes.trips.get("bare", [])]:
             self.game.do(f"goto @{x},{y} 1 indoors")  # behind a wall from here
+            self.note_windows(s := self.game.state())
+            if [x, y, s["pos"][2]] in self.notes.trips.get("filled", []):
+                return ", blocked already"
         if not re.search("empty window|window frame", feature()):
             return self.block(x, y)
         for reach in (5, 5, 5, 12, 12):
@@ -865,6 +881,25 @@ class House(Part):
         return {**s, "map_radius": wide, "map": ["".join(glyph(x, y) for x in range(-wide[0], wide[0] + 1))
                                                  for y in range(-wide[1], wide[1] + 1)]}
 
+    def homeward(self, s, spot, goal):
+        """Whether the way home is open to whoever stands at @p us, the heavy thing from @p spot being at @p f. He pulled a fridge
+        behind him into the only gap to the den, and when they came by the window at his back he had to go out past them."""
+        home = self.notes.den_tile() or self.notes.base_tile()
+        if not home or home[2] != s["pos"][2]:
+            return lambda _f, _us: True
+        (px, py, _z), (rx, ry), known = s["pos"], s["map_radius"], {}
+        rows = [row.replace("+", "'") for row in s["map"]]  # a door he opens; the holes in the walls are no way home
+        if abs(spot[0] - px) <= rx and abs(spot[1] - py) <= ry:
+            row = rows[spot[1] - py + ry]
+            rows[spot[1] - py + ry] = row[:spot[0] - px + rx] + "." + row[spot[0] - px + rx + 1:]
+        holes = {goal, *(tuple(w[:2]) for w in self.notes.trips.get("bare", []) if w[2] == s["pos"][2]), *map(tuple, self.breaches())}
+
+        def open_way(f, us):
+            if f not in known:
+                known[f] = self.spread({**s, "map": rows}, [(home[0] - px, home[1] - py)], *((x - px, y - py) for x, y in holes | {f}))
+            return (us[0] - px, us[1] - py) in known[f]
+        return open_way
+
     @skill("push TILE TILE")
     @unguarded  # he has to let go of it first
     def push(self, start, end, *full):
@@ -900,6 +935,8 @@ class House(Part):
         reach = {(px + x, py + y) for x, y in self.spread(s, [(0, 0)])
                  if s["map"][y + ry][x + rx] != "^"}  # slime, fire: goto keeps off those
 
+        homeward = self.homeward(s, spot, goal)
+
         def places(f):  # to hold it from
             return [us for us in ((f[0] + x, f[1] + y) for x, y in self.combat.STEPS)
                     if us in reach and us != spot]
@@ -922,7 +959,7 @@ class House(Part):
                 along = d in ((f[0] - us[0], f[1] - us[1]), (us[0] - f[0], us[1] - f[1]))
                 then = (us[0] + d[0], us[1] + d[1]) if along else us
                 if beside(to, then) and (then == f or then in reach):
-                    heapq.heappush(todo, (cost + 1 + 8 * (to in litter), next(count), to, then, (f, us)))
+                    heapq.heappush(todo, (cost + 1 + 8 * (to in litter) + 30 * (not homeward(to, then)), next(count), to, then, (f, us)))
             for side in places(f):
                 heapq.heappush(todo, (cost + 4, next(count), f, side, (f, us)))
         path = [(f, us)]
@@ -968,6 +1005,9 @@ class House(Part):
                         self.game.ask("act grab")
                         self.combat.fight(8)
                         return self.push(f"@{f[0]},{f[1]}", end)
+                    if why := self.later():  # half a minute for each pull: he lets go while the way to the den is still his
+                        self.game.ask("act grab")
+                        raise Stop(f"let go of it at @{f[0]},{f[1]}: {why}")
                     self.work.activity(f"act {self.combat.STEPS[after[0][0] - f[0], after[0][1] - f[1]]}")
                     if re.search("collides|in the way", " ".join(self.game.messages[-1:])):
                         self.game.ask("act grab")  # something we did not see from afar: another way then
