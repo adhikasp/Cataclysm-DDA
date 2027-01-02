@@ -166,6 +166,8 @@ class Kitchen(Part):
             self.game.say("no cooking now: no wood at home, and trees are broken by day")
             return False
         what = ", ".join(f"{n} {re.sub(r'[(].*?[)]', '', dish)}" for n, _raw, dish, _own in food) or "raw water to boil"
+        # with food for a day and a half or less, what lies raw at home is worth the hour or two at the fire
+        short = bool(food) and self.food_left() < 9 * self.people.mouths()
         if not told and not self.sky.dark(s) and self.water.glasses(True) < 4 and self.water.glasses(False):
             self.game.say("hardly any clean water left: the raw water is boiled now")
             told = True  # nothing to weigh up
@@ -174,7 +176,7 @@ class Kitchen(Part):
                 f"store{', up the stairs' if at[2] > s['pos'][2] else ''}; if it is outdoors, its light and smoke can be seen from far in the dark, "
                 f"and rain puts it out. Ready to eat at home: {self.larder_told()}. Could be cooked: {what}. {self.water_told()}",
                 "Carry the food to the fire place now and cook there? It takes an hour or two.",
-                {"cook": "take it there, cook, and bring it back", "later": "not now; think of it again in three hours"}, "later") != "cook":
+                {"cook": "take it there, cook, and bring it back", "later": "not now; think of it again in three hours"}, "cook" if short else "later") != "cook":
             self.notes.trips["cook_later"] = now
             return False
         names, wet = [], self.water.glasses(False) >= 1
