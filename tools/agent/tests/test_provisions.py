@@ -47,7 +47,7 @@ class Provisions(unittest.TestCase):
     DEN = (100, 90)
 
     def start(self, portions=5, stock=4., **lots):
-        store = {"granola bar": [9, 220], "raw flour": [5, 0], "plastic canteen > 1L clean water": [4, 0], "plastic bottle": [3, 0], "aspirin": [20, 0], **lots}
+        store = {"granola bar": [9, 220], "raw flour": [5, 0], "plastic canteen > 1L clean water": [4, 0], "plastic bottle": [3, 0], "water purification tablet": [7, 0], "aspirin": [20, 0], **lots}
         self.g = House({(100, 100): store})
         self.p = p = pilot(self.g)
         p.notes.den_file.write_text("[100, 90, 0]")
@@ -83,7 +83,7 @@ class Provisions(unittest.TestCase):
     def test_food_water_a_bottle_and_pills_are_laid_by(self):
         p = self.start()
         self.assertEqual("no food and no water in the den", self.go())
-        self.assertEqual({"granola bar": 4, "plastic canteen > 1L clean water": 2, "plastic bottle": 1, "aspirin": 6}, self.den())
+        self.assertEqual({"granola bar": 4, "plastic canteen > 1L clean water": 2, "plastic bottle": 1, "aspirin": 6, "water purification tablet": 3}, self.den())
         self.assertEqual((880, 2.), p.refuge.laid_by())
         p.notes.trips.update(portions=5, stock=4.)
         self.state.tried = -99

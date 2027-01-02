@@ -293,6 +293,8 @@ class Provisions(State):
         picks = [(n, name) for n, name, _one in eats] + (self.water_for(lying, self.refuge.LITRES - litres) if water else [])
         if pill := next((p for p in self.body.PILLS if any(p in n for n in lying)), None):
             picks.append((6, pill))
+        if any(self.water.TABLET in n for n in lying):  # with these the raw water he carries is drinkable behind the shut door
+            picks.append((3, self.water.TABLET))
         if bottle := next((n for n in lying if self.water.EMPTY.search(n.strip())), None):  # the den's own tap or toilet needs one
             picks.append((1, plain_name(bottle)))
         took = [(n, name) for n, name in picks if self.game.ask(f"take {n} {name}").get("ok")]
