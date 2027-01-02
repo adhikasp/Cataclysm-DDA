@@ -124,11 +124,13 @@ class Learning(Part):
         store = self.game.ask("recipes practice")
         taught = self.people.taught(self.game.state())
         if self.house.bright_spot():  # first of all: what can be made depends on what lies near
-            few = self.choice_of([*taught, *self.lessons(s, store)])
+            found = [*taught, *self.lessons(s, store)]
         elif taught:  # words are heard in the dark
-            few = self.choice_of(taught)
+            found = taught
         else:
             return None
+        now, failed = self.sky.hours(s), self.notes.trips.setdefault("failed_lessons", {})
+        few = self.choice_of([one for one in found if failed.get(one[1].split(":")[0], -99) <= now])
         if not few:
             self.notes.trips["no_training"] = self.sky.hours(s) + 6  # skills rust and things come home: not the whole day
             self.game.say("no training: nothing that lies here teaches anything new")
@@ -145,7 +147,7 @@ class Learning(Part):
         if choice == "rest":
             self.notes.trips["no_training"] = self.sky.hours(s) + 2
             return False
-        _level, _what, skill, (how, name, more) = few[int(choice.split("_")[1]) - 1]
+        _level, what, skill, (how, name, more) = few[int(choice.split("_")[1]) - 1]
         try:
             if how == "taught":
                 if not self.people.lesson(name, more):
@@ -165,8 +167,9 @@ class Learning(Part):
             else:
                 self.work.activity(f"read {name}", other="no")
         except Stop as why:
-            self.game.say(str(why))
-            self.notes.trips["no_training"] = self.sky.hours(s) + 12
+            self.game.say(f"no training with {name}: {why}")
+            failed[what.split(":")[0]] = now + 12  # that one; what was in the way of it need not be in the way of all others for the whole day
+            self.notes.trips["no_training"] = now + 1
             return False
         then = self.game.state()
         self.game.say(f"learned by {name}: {skill} {s.get('skills', {}).get(skill, 0)} to {then.get('skills', {}).get(skill, 0)}, "
