@@ -336,6 +336,8 @@ class Walking(Part):
                 x, y = to[0] - here[0] + 15, to[1] - here[1] + 15
                 if not (0 <= y < len(rows) and 0 <= x < len(rows[y])) or rows[y][x] == " " or tuple(sorted((at, to))) in shut:
                     continue
+                if names.get(to) in ("river", "lake") and to != tuple(goal):  # deep from side to side, unlike their banks and shores
+                    continue
                 more = cost + price(to)
                 if more < far.get(to, 1e9):
                     far[to] = more
