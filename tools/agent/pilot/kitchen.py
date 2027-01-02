@@ -182,6 +182,10 @@ class Kitchen(Part):
                 {"cook": "take it there, cook, and bring it back", "later": "not now; think of it again in three hours"}, "cook" if short else "later") != "cook":
             self.notes.trips["cook_later"] = now
             return False
+        if not self.fire.take_starter():
+            self.game.say("nothing to light a fire with, so nothing is cooked")
+            self.notes.trips["cook_later"] = now
+            return False
         names, wet = [], self.water.glasses(False) >= 1
         look = self.game.do("look 1")
         self.notes.note_items(look)  # the club for breaking up a bench may lie here, and is asked for at the fire

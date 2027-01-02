@@ -11,6 +11,8 @@ class Fire(Part):
     BILLETS = ("splintered wood", "small wood block", "straight stick", "stick")  # a fire burns all that lies in it, so these are counted out
     FUEL = re.compile(r"(?:\|. |\\. |\|\\ )?(?:(\d+) x )?(splintered wood|small wood block|straight stick|stick|long stick|plank)\b")
     WOOD = BILLETS + ("long stick", "plank", "wooden panel")
+    DRILL = "bow fire drill"  # a stick and a splinter; five minutes of rubbing
+    STARTERS = "lighter", "matchbook", "matchbox", "survival match", "flint and steel", "fire piston", "pump fire drill", DRILL
     PLANKS = 12  # as many are dragged at once
     seen_from = 0, 0  # from which side of the fire place the last young tree was seen
     TREES = 45  # steps from the fire place to a young tree by day, when wood is stocked: the near ones are soon used up
@@ -250,6 +252,35 @@ class Fire(Part):
             return True
         return False
 
+    def starter(self, dx=None, dy=None):
+        """What lights a fire, out of his pockets; @p dx, dy: it is lit there. In August the lighter ran dry, and for two days no water
+        was boiled, with a matchbox and a flint and steel in the store."""
+        for name in self.STARTERS:
+            if not self.gear.carried(name):
+                continue
+            if "Light where" in self.game.question(self.game.ask(f"use {name}")):  # one that is empty does not ask
+                self.game.ask("act QUIT" if dx is None else "act " + self.combat.STEPS[dx, dy])
+                return name
+        return None
+
+    def take_starter(self):
+        """Before he goes to the fire: whatever lights one, from the store, or else a fire drill is carved."""
+        if self.starter():
+            return True
+        for name in self.STARTERS:
+            if name in str(self.game.ask(f"look 1 {name}").get("items")):
+                self.game.ask(f"take {name}")
+                if self.starter():
+                    self.game.say(f"a fire is lit with the {name} from now on")
+                    return True
+        try:
+            self.crafts.make(self.DRILL)
+        except Died:
+            raise
+        except Stop as why:
+            self.game.say(f"no {self.DRILL}: {why}")
+        return bool(self.starter())
+
     def light(self, tile, wood=4):
         """A fire on the hearth with that much wood."""
         while not self.feed(tile, wood) and not self.wood_on(tile):
@@ -266,9 +297,8 @@ class Fire(Part):
                     raise Stop("not beside the hearth, so no fire is lit")
             if self.burning():
                 return
-            r = self.game.ask("use lighter")
-            if "Light where" in self.game.question(r):
-                self.game.ask("act " + self.combat.STEPS[hx - x, hy - y])
+            if not self.starter(hx - x, hy - y):
+                raise Stop("nothing to light a fire with")
             self.work.activity("state")
         raise Stop("the fire does not catch")
 

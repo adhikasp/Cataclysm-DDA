@@ -13,6 +13,7 @@ class Household(unittest.TestCase):
     def setUp(self):
         self.game = Game(outside=True)
         self.pilot = pilot(self.game)
+        self.take_starter, self.pilot.fire.take_starter = self.pilot.fire.take_starter, lambda: True
 
     def trees(self, *at):
         """Young trees, listed only when they are asked for by name; what smashing does to them, the test says."""
@@ -176,6 +177,26 @@ class Household(unittest.TestCase):
         fire.notes.seen.clear()
         clock[0] += 12
         self.assertFalse(fire.woodless())
+
+    def test_with_an_empty_lighter_the_matches_come_along(self):
+        fire, mine, lying, done = self.pilot.fire, ["lighter"], ["matchbox"], []
+
+        def ask(line):
+            done.append(line)
+            word, _, name = line.partition(" ")
+            if word == "take":
+                mine.append(name)
+            return {"inventory": mine, "items": [n for n in lying if n in line],
+                    "windows": [{"lines": ["Light where?"]}] if word == "use" and name != "lighter" else []}
+        fire.game.ask, fire.crafts.make = ask, lambda what: mine.append(what)
+        self.assertIsNone(fire.starter())
+        self.assertTrue(self.take_starter())
+        self.assertEqual("act QUIT", done[-1])
+        self.assertEqual("matchbox", fire.starter(0, 1))
+        self.assertEqual("act DOWN", done[-1])
+        mine[:], lying[:] = ["lighter"], []
+        self.assertTrue(self.take_starter())
+        self.assertEqual(["lighter", fire.DRILL], mine)
 
     def test_what_was_carried_to_a_fire_without_wood_comes_home(self):
         kitchen, x = self.pilot.kitchen, self.game.s["pos"]
