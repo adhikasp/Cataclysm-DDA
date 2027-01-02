@@ -189,6 +189,21 @@ class Waiting(unittest.TestCase):
             self.assertEqual("boil" if offered else "stay", ruled[0])
             self.assertEqual([(True, None)] if offered else [], cooked[:1])
 
+    def test_raw_water_is_boiled_as_soon_as_it_is_light(self):
+        """Aug 23: litres enough were counted at night, and when the question came at nine she had drunk them raw."""
+        for clean, ruled in ((0, ["boil"]), (3, [])):
+            g = Game(**SHOCK)
+            g.minutes = 10 * 60.
+            p, asked = pilot(g), []
+            p.notes.den_file.write_text("[99, 94, 0]")
+            p.notes.trips["hearth"] = [104, 100, 0]
+            p.water.water_left, p.kitchen.food_left = lambda: 9., lambda: 9
+            p.water.glasses = lambda fit, clean=clean: clean if fit else 5
+            p.fire.woodless, p.kitchen.cook = lambda: False, lambda told=False: None
+            p.mind.handback = lambda _kind, _why, _options, _text="", rule=None, asked=asked: asked.append(rule) or [rule, 1]
+            p.refuge.sit_out(1)
+            self.assertEqual(ruled, asked[:1])
+
     def test_dehydrated_by_day_he_is_told_of_the_dark_and_asked_again_when_it_falls(self):
         """Deaths 6 and 7: sent out for water by day, in shock. The nearer question of `needs` knew only now or never."""
         g = Game(**{**SHOCK, "thirst": "Dehydrated"})

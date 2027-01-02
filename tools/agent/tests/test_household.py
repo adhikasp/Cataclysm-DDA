@@ -685,6 +685,26 @@ class Household(unittest.TestCase):
         self.assertEqual(["treat torso", "pick Staunch bleeding stab (only bandages)"], self.wounded("torso", ["tourniquet"], slow))
         self.assertEqual(["treat left leg", "pick Staunch bleeding stab (only bandages)"], self.wounded("left leg", [], slow))
 
+    def test_the_last_clean_water_is_not_for_scratches(self):
+        """Aug 23: she drank a glass at the fire, was not thirsty for the moment, and two scratches took the other three."""
+        for clean, raw, treated in (3, 0, False), (3, 12, True), (8, 0, True):
+            self.game.s["thirst"] = ""
+            self.game.s["wounds"] = [{"part": "head", "name": "scratch", "bleeding": False, "can_treat": True}]
+            self.pilot.water.glasses = lambda fit, clean=clean, raw=raw: clean if fit else raw
+            lines = []
+
+            def call(line, lines=lines):
+                lines.append(line)
+                if line == "treat head":
+                    return self.game.reply(menu={"entries": ["1: Clean and bandage scratch (x1)"]})
+                if line.startswith("pick "):
+                    self.game.s["wounds"] = []
+                return self.game.reply()
+            self.pilot.game.ask = self.pilot.game.do = call
+            self.pilot.body.disinfect = lambda: None
+            self.pilot.body.treat()
+            self.assertEqual(treated, "treat head" in lines, (clean, raw))
+
     def test_the_bandage_that_takes_seconds_comes_first(self):
         entries = ["1: Staunch bleeding stab (only bandages) (x1)", "4: Apply emergency bandage to stab (x1)"]
         self.assertIn("pick Apply emergency bandage to stab", self.wounded("torso", [], entries))

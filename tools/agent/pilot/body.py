@@ -89,7 +89,8 @@ class Body(Part):
                     cleaned = True
                     self.disinfect()
                     continue
-                if todo and not todo[0].get("bleeding") and self.water.glasses(True) < 8 and s["thirst"].strip():
+                if todo and not todo[0].get("bleeding") and self.water.glasses(True) < 8 and (
+                        s["thirst"].strip() or self.water.glasses(True) + self.water.glasses(False) < 12):  # not thirsty now, but in three hours
                     self.game.say("the clean water left is for drinking, not for scratches")  # a wound takes one to three glasses
                     return
                 if not todo or self.foes.hostiles(s, 3 if todo[0].get("bleeding") else 6):  # blood does not wait for an empty room
@@ -535,6 +536,13 @@ class Body(Part):
                 continue
             if options is not self.PILLS:
                 shut = self.house.in_den(s) and self.foes.stalked(s)
+                if options is DRINK and self.refuge.kept_in(s) and not self.water.glasses(True):
+                    boils = self.refuge.boils(s, by_day=True) is not None  # in a den behind shut doors it may be all there is for days
+                    if not re.search("dehydr|parched" if boils else "very|dehydr|parched", why, re.I) and (boils or not self.house.in_den(s)):
+                        self.game.say(f"{why}, and only raw water in reach: waits with that")  # a sick gut costs more water than it holds
+                        failed.add(why)
+                        full.add(why)
+                        continue
                 if options is DRINK and not drew and self.house.shut_in(s):
                     drew = True  # once a call: without a bottle or a tablet it is drunk as it stands there
                     if self.water.from_den(s):
@@ -544,11 +552,6 @@ class Body(Part):
                     continue
                 if shut and self.stays_in(s, why):
                     self.game.say(f"{why}, but {self.why_shut_in(s)}: stays behind the door for now")
-                    failed.add(why)
-                    full.add(why)
-                    continue
-                if options is DRINK and self.refuge.kept_in(s) and not self.water.glasses(True) and not re.search("very|dehydr|parched", why, re.I):
-                    self.game.say(f"{why}, and only raw water in reach: waits with that")  # a sick gut costs more water than it holds
                     failed.add(why)
                     full.add(why)
                     continue

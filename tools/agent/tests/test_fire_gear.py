@@ -64,6 +64,23 @@ class AtTheFire(unittest.TestCase):
         self.p.body.meet_needs()
         self.assertEqual((["clean water"], side, side), (drunk, self.game.s["pos"], self.p.fire.fire_side))
 
+    def test_raw_water_in_the_den_waits_for_the_morning_if_it_can_be_boiled_then(self):
+        """Aug 23: two and a half litres drunk raw in one night, with the fire ring and its wood before the door."""
+        b = self.p.body
+        b.treat = self.p.people.nurse = self.p.guns.fill = self.p.notes.at_base = lambda *_a: None
+        b.lean = lambda _s: False
+        self.p.refuge.kept_in = lambda _s: "badly hurt"
+        self.p.house.in_den = self.p.house.shut_in = lambda _s: True
+        self.p.water.glasses = lambda clean: 0 if clean else 5
+        self.p.mind.handback = lambda *_a, **_k: ["wait", 1]
+        for thirst, steps, raw in (("Very thirsty", 12, False), ("Parched", 12, True), ("Very thirsty", None, True)):
+            drunk = []
+            self.p.refuge.boils = lambda _s, by_day=False, steps=steps: steps if by_day else None
+            self.p.water.from_den = lambda _s, drunk=drunk: drunk.append("raw") or self.game.s.update(thirst="") or True
+            self.game.s["thirst"] = thirst
+            b.meet_needs()
+            self.assertEqual(["raw"] if raw else [], drunk, (thirst, steps))
+
     def test_back_to_the_fire_when_a_meal_led_away_from_it(self):
         """Counting the water left took her down to the store; she drank there, and the spear waited at the fire."""
         side = [500, 500, 0]

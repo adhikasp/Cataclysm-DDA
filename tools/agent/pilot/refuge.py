@@ -147,11 +147,11 @@ class Refuge(Part):
 
     BOIL_NEAR, BOIL_CLEAR = 15, 30  # steps to the fire place; metres without an enemy
 
-    def boils(self, s):
+    def boils(self, s, by_day=False):
         """Steps to his own fire place, if the raw water at home can be boiled there though he is hurt; or None. She once lay with a
-        litre left and seven raw ones beside her, the ring with its wood before the door, and was offered only the pond 150 m off."""
+        litre left and seven raw ones beside her, the ring with its wood before the door, and was offered only the pond 150 m off. `by_day`: as it will be once it is light."""
         at, store = self.notes.trips.get("hearth"), self.notes.store_tile()
-        if not at or not store or self.sky.dark(s) or self.foes.hostiles(s, self.BOIL_CLEAR) or self.fire.woodless() or not self.water.worth_boiling():
+        if not at or not store or not by_day and self.sky.dark(s) or self.foes.hostiles(s, self.BOIL_CLEAR) or self.fire.woodless() or not self.water.worth_boiling():
             return None
         steps = max(abs(at[0] - store[0]), abs(at[1] - store[1]))
         return steps if steps <= self.BOIL_NEAR else None
@@ -308,6 +308,10 @@ class Recovering(State):
         worse = ("still bleeding" if self.body.bleeding(s) else
                  "worse than half an hour ago" if self.was is not None and hp < self.was else
                  "parched or starving" if re.search("dehydr|parched|starv", s["thirst"] + s["hunger"], re.I) and self.body.lacking else self.count(now))
+        # Aug 23: nobody asked before nine, and by then she had drunk all of it raw
+        raw = self.refuge.boils(s) if not self.foes.stalked(s) and self.water.glasses(True) < 2 else None
+        if raw is not None:
+            worse = worse or "only raw water to drink"
         self.was = hp
         dry = bool(re.search("dehydr|parched", s["thirst"], re.I))  # from here on no blood comes back
         ready = self.sky.dark(s) and not (dry and self.crippled(s))
@@ -327,7 +331,7 @@ class Recovering(State):
                 options["water"] = self.water.trip_words(
                     "fetch water now, straight there and back; weak as he is he outruns nobody, so better rested, and in the dark with night vision: "
                     "by day most see him from 40 m, in the dark from 3")
-            if (dry or "of water" in worse) and (steps := self.refuge.boils(s)) is not None:
+            if (steps := raw if raw is not None else self.refuge.boils(s) if dry or "of water" in worse else None) is not None:
                 options["boil"] = f"boil the raw water that stands at home: {steps} steps to the fire place, an hour or so beside it, nobody in sight"
             answer = self.mind.handback("recovering", f"{self.refuge.plight(s) or 'hurt'}, {worse}", options, self.foes.describe(s, []),
                                         "boil" if "boil" in options else "water" if "water" in options and due else "stay")[0]
