@@ -22,6 +22,11 @@ class Guns(Part):
         self.shots = 0
         self.drained = False  # the stun gun, found out in a fight
 
+    def charged(self, tool):
+        """Whether a battery with something in it is in the tool: without one the game names no charges at all."""
+        told = str(self.game.ask(f"info {tool}").get("info", ""))
+        return not told or bool(re.search(r"Charges: ([2-9]|\d\d)", told))
+
     def at_hand(self):
         """The guns at hand with rounds in them: [(rounds, name)], the one in hand first, then the fullest."""
         text = "\n".join(self.game.ask("inv rounds").get("inventory", []))

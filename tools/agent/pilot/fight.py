@@ -37,7 +37,7 @@ class Fight(Part):
         self.bags, self.bags_at = [], None
         self.lurking, self.unseen = False, 0
         self.gas = "tear gas sprayer" in " ".join(self.game.ask("inv tear").get("inventory", []))
-        self.stunner = "stun gun" in " ".join(self.game.ask("inv stun gun").get("inventory", []))
+        self.stunner = "stun gun" in " ".join(self.game.ask("inv stun gun").get("inventory", [])) and self.guns.charged("stun gun")
         self.sprayed = {}  # name: the turn it got the gas
         self.ignored, self.last = 0, 99  # waits and steps toward them in a row in which nothing came closer
         self.closest = 99  # the closest in this stand-off: whoever swings back and forth behind a fence does not come
@@ -196,6 +196,9 @@ class Fight(Part):
         self.armed = bool(t.guns) or foes[0]["dist"] > 15
         t.in_hand = bool(t.guns) and self.guns.plain(t.guns[0][1]) in self.guns.plain(s["wielding"])
         t.jammed = t.in_hand and self.jammed(s["wielding"])
+        # shot empty it is a slow club that harms nobody: a zombie six metres off, 17 rounds in the pouch, and he stood waiting
+        # with the empty rifle; then he struck with it, five seconds a blow, until they had hold of him
+        t.empty = foes[0]["dist"] <= 15 and not t.in_hand and bool(self.guns.LONG.search(s["wielding"]) or self.guns.SHORT.search(s["wielding"]))
         t.spent = bool(self.guns.LONG.search(s["wielding"]) or self.guns.SHORT.search(s["wielding"])) and self.guns.spent()
         t.odds = self.foes.odds(s, foes, t.sides <= 1, loaded=t.in_hand and not t.jammed) + t.hidden
         # and with his own weapon in place of the gun, also for those that only just went out of sight; the harm that the game
@@ -203,7 +206,7 @@ class Fight(Part):
         dead = [m for m in self.news() if self.DEAD.search(m)]
         behind = [{**c, "health": "|||||"} for c in self.lost(t) if not any(c["name"] in m for m in dead)]
         t.bare = self.foes.odds({**s, "wielding": self.weapon or "nothing"}, [{k: v for k, v in c.items() if k != "harm"} for c in foes] + behind,
-                                t.sides <= 1, loaded=False) + t.hidden if t.in_hand else t.odds
+                                t.sides <= 1, loaded=False) + t.hidden if t.in_hand or t.empty else t.odds
         t.keeps = t.in_hand and not t.jammed and self.keeps_gun(t)
         # the loaded gun, in hand or in the pack, and what they are worth against it; and whether it has to be used: nobody
         # leaves a quick one behind, and he ran two laps around his own house with thirty rounds on his back
@@ -232,8 +235,8 @@ class Fight(Part):
             sum(m.startswith(("hit", "stab")) for m in self.moves[-10:]) >= 7
         # his own door while there is time for it: hurt, or against too many, that is not weighed against anything
         t.runs = t.breath >= 1.5 and s.get("can_run", True)
-        tried = 0 <= self.sky.hours(s) - self.combat.sheltered < .5
-        t.haven = None if t.held or tried else self.house.haven(s, foes) or t.runs and self.house.haven(s, foes, True) or None
+        t.tried = self.combat.just_sheltered(s, bool(t.empty or t.spent or self.refuge.plight(s)))
+        t.haven = None if t.held or t.tried else self.house.haven(s, foes) or t.runs and self.house.haven(s, foes, True) or None
         t.saved = bool(t.haven) and bool(self.refuge.plight(s) or t.odds > 1)
         t.can_leave = not t.crawls and (not t.pressed or t.swarm or t.futile)
         t.holds = t.sides <= 1 and len(foes) == 1 and t.odds <= 2 and self.body.worst_hp(s) >= 3.5  # alone with one, in a doorway
@@ -281,7 +284,7 @@ class Fight(Part):
         yield can("hold_fire", gun and self.moves[-2:] != ["hold_fire"] * 2)
         if sure >= 30:
             yield self.guns.best_shot(t.aims, t.foes, o)
-        yield can("draw_gun", (odds > .6 or afar) and (t.stance == "fight" or t.shoots))
+        yield can("draw_gun", (odds > .6 or afar or t.empty and (odds > .4 or "take_weapon" not in o)) and (t.stance == "fight" or t.shoots))
         yield can("reload_gun", odds > .6 or afar or t.bare > .6 or "take_weapon" not in o)
         yield can("take_weapon", t.near_by)
         yield t.away if t.stance == "leave" else None

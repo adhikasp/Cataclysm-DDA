@@ -16,6 +16,20 @@ class Fence(unittest.TestCase):
         self.p.notes.den_file.write_text("[99, 94, 0]")
         return self.p
 
+    def test_who_has_to_stay_behind_the_door_puts_the_loot_away_later(self):
+        """Home with a full pack and groans at the wall, he stood for eight minutes as if smoke were in the way, then called for help."""
+        p = self.start(pos=[99, 94, 0], carry="91%")
+        p.house.in_den = lambda _s: True
+        groans = [True]
+        p.foes.stalked = p.foes.heard = lambda *_a: groans[0]
+        laden = next(state for state in p.machine.made(day()) if state.name == "Laden")
+        began = p.machine.now().hours
+        self.assertTrue(p.machine.run([laden], began + .3))
+        self.assertNotIn("drop all but", " ".join(self.g.asked))
+        groans[0] = False
+        p.machine.run([laden], p.machine.now().hours + .3)
+        self.assertIn("drop all but", " ".join(self.g.asked))
+
     def walks(self):
         return [line for line in self.g.asked if line.startswith(("goto", "travel"))]
 

@@ -154,6 +154,7 @@ class Places(Part):
         self.body.festers = False
         self.gear.wear_bag()
         self.guns.arm()
+        self.gear.quick_draw()
         self.inventory.pack()
         self.gear.ready_lamp()
         s = self.game.state()

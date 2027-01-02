@@ -1,8 +1,8 @@
 """What comes first, and that nothing goes on for ever."""
 import unittest
 
-from pilot.machine import Chore, State
-from pilot.part import Interrupted, Stop
+from pilot.machine import Chore, Outing, State
+from pilot.part import Fenced, HandOver, Interrupted, Stop
 
 from .fake import Game, pilot
 
@@ -69,6 +69,19 @@ class Order(unittest.TestCase):
             self.g.s["pos"][0] = 100 + there[0]
         with self.assertRaises(Stop):
             self.run_states(Told("hop", lambda now: True, hop, lasting=True))
+
+    def test_a_wish_the_house_rules_forbid_for_now_stops_nothing(self):
+        """Groans at the wall: the trip for water waited, and the whole day with it."""
+        def forbidden():
+            self.did.append("asked")
+            raise Fenced("groans")
+
+        def wish():
+            raise HandOver("fetch water", forbidden)
+        thirst = Chore("water", 0, lambda me, now: wish(), .5)
+        self.assertTrue(self.run_states(Outing(), thirst, Told("work", lambda now: True, self.work("work"), lasting=True), hours=.4))
+        self.assertEqual(1, self.did.count("asked"))
+        self.assertIn("work", self.did)
 
     def test_chores_only_when_due(self):
         chore = Chore("tidy", 0, lambda me, now: self.did.append("tidy"), .5)

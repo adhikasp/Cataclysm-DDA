@@ -55,7 +55,8 @@ class Foes(Part):
         first = min(foes, key=lambda c: c["dist"], default=None)
         blunt = bool(first and re.search(self.ARMOURED, first["name"], re.I) and re.search(self.gear.BLADES, s["wielding"], re.I))
         harm = first.get("harm") if first else None  # the game's figure for this weapon on this enemy, armour taken off
-        vain = 1 if loaded else 2 if blunt else 1 if harm is None else min(4, max(1, 1.5 / max(harm, .1)))
+        club = re.search(self.guns.LONG, s["wielding"]) or re.search(self.guns.SHORT, s["wielding"])
+        vain = 1 if loaded else 2 if blunt or club and harm is None else 1 if harm is None else min(4, max(1, 1.5 / max(harm, .1)))
         return self.danger(foes) * crowd * vain / max(ours, .1)
 
     @staticmethod

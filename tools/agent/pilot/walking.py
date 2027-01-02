@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from .around import legs, nearest_on, stretch
 from .days import before_a_step
 from .loose import LOAD
-from .part import Part, Stop
+from .part import Fenced, Part, Stop
 from .skills import skill
 
 
@@ -708,6 +708,8 @@ class Walking(Part):
             r = None
             if max(abs(x - px), abs(y - py)) <= 55 and pz == z:
                 r = self.game.do(f"goto @{x},{y}")
+                if not r["ok"] and self.refuge.refused:  # no smoke, and no other way either: waiting here clears nothing
+                    raise Fenced(self.refuge.refused)
             if (not r or not r["ok"]) and far != (0, 0):
                 leg = self.past_fences((x // 24, y // 24)) or f"{far[0]} {far[1]}"
                 r = self.travel(leg, s, True)

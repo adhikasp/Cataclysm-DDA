@@ -43,6 +43,10 @@ class Stop(Exception):
     """A skill cannot go on."""
 
 
+class Fenced(Stop):
+    """The way is free, but the house rules keep him in for now: a matter of minutes, not of finding another way."""
+
+
 class Died(Stop):
     """The survivor is dead: nothing left to play."""
 

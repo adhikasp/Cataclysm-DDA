@@ -24,7 +24,7 @@ def hit(f, t):
     blow = f.combat.blow_seconds(t.s) if t.near else 0
     for i, c in enumerate(t.near):
         yield f"hit_{i + 1}", f"strike the {c['name']} next to you, its health is {f.body.bars(c['health'])} of 5" + \
-            ("; with the gun as a club, which does little" if t.in_hand else "") + \
+            ("; with the gun as a club, which does little" if t.in_hand or t.empty else "") + \
             ("; what is in hand does it no harm" if c.get("harm", 9) < 1 else "") + \
             (f"; one blow takes {blow:.0f} seconds now, and they strike all the while" if blow >= 2.5 else ""), \
             lambda c=c: f.combat.strike(c)
@@ -51,7 +51,7 @@ def spray(f, t):
 def zap(f, t):
     for i, c in enumerate(t.near if f.stunner and not f.guns.drained else []):
         armored = f.foes.shrugged.get(c["name"], 0) >= 2 or re.search(f.foes.ARMORED, c["name"], re.I)
-        if armored or t.in_hand or t.s["wielding"] == "nothing":
+        if armored or t.in_hand or t.empty or t.s["wielding"] == "nothing":
             yield f"zap_{i + 1}", f"the stun gun on the {c['name']}: " + ("armor that shrugs off blows does not help it, and" if armored else
                                                                           "does more than what is in hand now does as a club;") + " it is stunned for a moment; " \
                 f"some {200 / max(30, t.s['speed']):.0f} seconds a try, and it often misses when hands are clumsy from pain", lambda c=c: f.guns.zap(c)
@@ -117,8 +117,9 @@ def take_weapon(f, t):
     plain = f.guns.plain
     if t.keeps:
         return  # the change is a turn with neither hand free, and the next one needs the rifle
-    empty = not t.guns and f.guns.LONG.search(t.s["wielding"])  # shot empty it is only a club
-    if (t.in_hand or empty) and f.weapon and plain(f.weapon) != plain(t.s["wielding"]) and not t.held and "take_weapon" not in f.useless:
+    # held, the change is worth it only for a gun without rounds: its blows take as long and do nothing
+    if (t.in_hand or t.empty) and f.weapon and plain(f.weapon) != plain(t.s["wielding"]) and (t.empty or not t.held) and \
+            "take_weapon" not in f.useless:
         t.near_by = bool(f.game.ask(f"look 1 {plain(f.weapon)}").get("items"))
         if t.near_by or f.gear.carried(plain(f.weapon)):
             yield "take_weapon", f"put the gun away and take up your {f.weapon}" + (
@@ -162,10 +163,10 @@ def behind_a_door(f, t):
         yield "indoors", f"{n} steps to the door of your own house, in, and shut it behind you before any of them is there", \
             lambda: f.house.go_in(door, behind, n + 3, t.runs)
     elif not t.crawls and t.pressed and any(re.search(shut_out, c["name"]) for c in t.foes) and \
-            not 0 <= f.sky.hours(t.s) - f.combat.sheltered < .5 and (door := f.house.shelter(t.s)):
+            not t.tried and (door := f.house.shelter(t.s)):
         yield "indoors", f"{door[0]} steps through a door, and shut it: it cannot open doors", lambda: f.house.go_in(*door[1:])
     elif not t.crawls and not t.held and not t.near and t.foes[0]["dist"] <= 15 and (t.odds > .8 or f.body.worst_hp(t.s) < 3 or t.spent) and \
-            (t.spent or not 0 <= f.sky.hours(t.s) - f.combat.sheltered < .5) and (door := f.house.hideout(t.s, t.foes, t.runs)):
+            (t.spent or not t.tried) and (door := f.house.hideout(t.s, t.foes, t.runs)):
         yield "indoors", "the last rounds are in the gun and no fuller magazine is left: " * t.spent + \
             f"{door[0]} steps through a door, and shut it before they are there: they have to beat it in, which gives time to aim, " \
             "to load and to see to wounds; often they lose sight and stay away", lambda: f.house.go_in(door[1], door[2], door[0] + 3, t.runs)
