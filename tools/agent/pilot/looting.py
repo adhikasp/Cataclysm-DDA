@@ -74,7 +74,10 @@ class Looting(Part):
         r = self.game.do(line)
         if "cannot be reached" in r.get("error", "") and self.break_open(x, y):
             r = self.game.do(line)
-        if "fits in no bag" in (told := f"{r.get('error', '')} {r.get('note', '')}"):
+        told = f"{r.get('error', '')} {r.get('note', '')}"
+        if owner := re.search("belongs to (.+?):", told):
+            self.notes.belongs_to(owner[1], x, y)
+        if "fits in no bag" in told:
             long = [n for n in names if self.precious(n) and n.lower() in told.split("free your hands", 1)[1].lower()]
             if long and not self.foes.hostiles(self.game.state(), 20):
                 self.gear.in_hand_instead(long[0])

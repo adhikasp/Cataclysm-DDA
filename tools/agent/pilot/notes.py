@@ -31,9 +31,13 @@ class Notes(Part):
         if r.get("category") != "YESNO" and not taken or not owner:
             return r
         pos = self.game.ask("state")["pos"]
-        self.trips.setdefault("owned", {})[f"{pos[0] // 24},{pos[1] // 24}"] = owner[1]
-        self.game.say(f"what is here belongs to {owner[1]}: leaving it alone")
+        self.belongs_to(owner[1], *pos[:2])
         return {**self.game.ask("act NEVER" if taken else "act NO"), "stopped": f"it belongs to {owner[1]}"}
+
+    def belongs_to(self, owner, x, y):
+        if not self.owned(x, y):
+            self.trips.setdefault("owned", {})[f"{x // 24},{y // 24}"] = owner
+            self.game.say(f"what is here belongs to {owner}: leaving it alone")
 
     def owned(self, x, y):
         return f"{x // 24},{y // 24}" in self.trips.get("owned", {})
