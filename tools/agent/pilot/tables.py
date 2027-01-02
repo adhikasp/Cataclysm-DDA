@@ -64,9 +64,10 @@ UNLOCKS = [
     ("health care", "wounds heal faster and bandages do more"),
     ("athletics", "less breath lost in running away"),
     ("throwing", "birds can be hit for meat"),
-    ("pistol|rifle|shotgun|submachine|marksman", "the strong dead and the gangs fall before they reach him"),
+    ("pistol|handgun|rifle|shotgun|submachine|marksman", "the strong dead and the gangs fall before they reach him"),
     ("mechanics", "cars can be repaired and plated"),
     ("electronics", "lamps, radios and batteries can be built"),
+    ("devices|lockpick|locksmith", "locked doors and safes open without noise, and traps are seen and disarmed"),
     ("tailoring", "clothes are mended and fitted"),
 ]
 

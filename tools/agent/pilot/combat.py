@@ -225,7 +225,7 @@ class Combat(Part):
             self.game.messages += [m for m in r.get("messages", []) if "safe mode" not in m]
 
     def clear_way(self, s):
-        """An animal that means no harm stops every walk as long as it stands there. Small ones are food."""
+        """An animal that means no harm stops every walk as long as it stands there. Small ones are food, and a companion changes places."""
         beside = [c for c in s.get("creatures", []) if c["dist"] <= 1 and not c.get("dz") and c["attitude"] != "hostile"
                   and (c["dx"], c["dy"]) in self.STEPS]
         for c in beside:
@@ -238,6 +238,8 @@ class Combat(Part):
                 self.strike(now[0])
             r = self.game.ask(f"take corpse of a {c['name']}")
             self.game.say(f"killed a {c['name']}" + (", taken along" if r["ok"] else ""))
+            return True
+        if any(c.get("person") and c.get("follows") for c in beside) and self.people.swap_places():
             return True
         if beside:
             self.game.do("act pause")  # it walks on by itself
