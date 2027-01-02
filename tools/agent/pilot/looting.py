@@ -324,7 +324,7 @@ class Looting(Part):
             dens = self.notes.trips.get("provisions", {}) if (stock := self.refuge.of_den(x, y, z)) else {}  # that stays where it is
             if (1 < far <= 14 if z == base[2] else far <= 24) and now - been.get(at, -999) > 48 and \
                     (good := [n for n in self.food_among(names) if plain_name(n) not in dens] or
-                     [n for n in names if not stock and re.search(r"> (?:[\d.]+ ?m?L )?clean water\b", n)]):
+                     [n for n in names if not stock and re.search(self.water.PURE, n)]):
                 lots.append((z, x, y, good))
                 been[at] = now
         if not lots:
@@ -346,7 +346,7 @@ class Looting(Part):
         been, spots = self.notes.trips.setdefault("fetched", {}), {}
         for at, names in self.notes.seen.items():
             x, y, z = map(int, at.split(","))
-            good = self.food_among(names)
+            good = self.food_among(names) + [n for n in names if re.search(self.water.PURE, n)]
             far = max(abs(x - base[0]), abs(y - base[1]))
             if good and z == base[2] and 24 < far < 340 and now - been.get(f"{x // 24},{y // 24}", -999) > 72:
                 spots.setdefault((x // 24, y // 24), []).append((x, y, good))

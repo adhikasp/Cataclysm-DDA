@@ -262,7 +262,7 @@ class Provisions(State):
 
     def water_for(self, lying, lacks):
         """The smallest bottles that hold what is lacking, as [(how many, name)]."""
-        full = sorted((self.water.counted([{"names": [re.sub(r"^\W*\d+ x ", "", n)]}]), n) for n in lying if "clean water" in n)
+        full = sorted((self.water.counted([{"names": [re.sub(r"^\W*\d+ x ", "", n)]}]), n) for n in lying if re.search(self.water.PURE, n))
         picks = []
         for litres, n in full:
             if lacks > 0 and litres > 0:
@@ -340,7 +340,7 @@ class Recovering(State):
                  "worse than half an hour ago" if self.was is not None and hp < self.was else
                  "parched or starving" if re.search("dehydr|parched|starv", s["thirst"] + s["hunger"], re.I) and self.body.lacking else self.count(now))
         # Aug 23: nobody asked before nine, and by then she had drunk all of it raw
-        raw = self.refuge.boils(s) if not self.foes.stalked(s) and self.water.glasses(True) < 2 else None
+        raw = self.refuge.boils(s) if not self.foes.stalked(s) and self.water.drinkable() < 2 else None
         if raw is not None:
             worse = worse or "only raw water to drink"
         self.was = hp

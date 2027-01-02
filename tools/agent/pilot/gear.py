@@ -621,6 +621,7 @@ class Gear(Part):
         r = self.game.do("drop all but " + ", ".join(self.inventory.keeps()))
         self.game.say(r.get("note", r.get("error", "")))
         self.loose.done(UNPACK, "his load")
+        self.notes.trips.pop("counted", None)  # what he brought is food too: "only 0 portions left", with 51 just laid down
         self.inventory.fresh()
         self.lighten()
         self.arm()

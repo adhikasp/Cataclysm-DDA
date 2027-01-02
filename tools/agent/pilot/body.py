@@ -536,7 +536,7 @@ class Body(Part):
                 continue
             if options is not self.PILLS:
                 shut = self.house.in_den(s) and self.foes.stalked(s)
-                if options is DRINK and self.refuge.kept_in(s) and not self.water.glasses(True):
+                if options is DRINK and self.refuge.kept_in(s) and not self.water.drinkable():
                     boils = self.refuge.boils(s, by_day=True) is not None  # in a den behind shut doors it may be all there is for days
                     if not re.search("dehydr|parched" if boils else "very|dehydr|parched", why, re.I) and (boils or not self.house.in_den(s)):
                         self.game.say(f"{why}, and only raw water in reach: waits with that")  # a sick gut costs more water than it holds
@@ -556,7 +556,7 @@ class Body(Part):
                     full.add(why)
                     continue
                 if options is DRINK and near and not boiled and not self.refuge.kept_in(s) and not self.water.boiling and not self.foes.hostiles(s, 15) and \
-                        not self.water.glasses(True) and self.water.glasses(False) >= 2:
+                        not self.water.drinkable() and self.water.glasses(False) >= 2:
                     boiled = True  # once a call: without wood or a pot it is drunk as it is
                     try:
                         self.kitchen.cook()
