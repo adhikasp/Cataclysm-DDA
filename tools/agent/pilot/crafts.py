@@ -164,7 +164,7 @@ class Crafts(Part):
                     raise Stop(f"cannot make {what}: {r.get('error', '')}")
                 self.work.undisturbed("state", again=f"use {half}")
             for _ in range(4):  # an interruption looks like the end of it
-                if not begun():
+                if not begun() or "continue crafting" in self.work.missing:
                     break
                 go_on()
         done = not begun()

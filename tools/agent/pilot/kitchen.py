@@ -136,7 +136,7 @@ class Kitchen(Part):
         if self.foes.hostiles(s, 20) or not told and self.mind.judge(
                 "cook", f"{s['time']}, {s.get('weather')}. {self.foes.describe(s, [])} The fire place is {max(abs(at[0] - s['pos'][0]), abs(at[1] - s['pos'][1]))} steps from the "
                 f"store{', up the stairs' if at[2] > s['pos'][2] else ''}; if it is outdoors, its light and smoke can be seen from far in the dark, "
-                f"and rain puts it out. Ready to eat at home: {self.larder_told()}. Could be cooked: {what}.",
+                f"and rain puts it out. Ready to eat at home: {self.larder_told()}. Could be cooked: {what}. {self.water_told()}",
                 "Carry the food to the fire place now and cook there? It takes an hour or two.",
                 {"cook": "take it there, cook, and bring it back", "later": "not now; think of it again in three hours"}, "later") != "cook":
             self.notes.trips["cook_later"] = now
@@ -193,6 +193,13 @@ class Kitchen(Part):
         if broke:
             raise broke
         return True
+
+    def water_told(self):
+        """How much there is to drink, and what only waits for a fire."""
+        clean, raw = self.water.glasses(True) / 4, self.water.glasses(False) / 4
+        return f"Clean water to drink at home: {clean:g} L" + (", nothing else is safe to drink" if clean < 1 else "") + (
+            f"; {raw:g} L of raw water could be boiled" if raw >= 1 else "") + (
+            "; a pot of water stands half boiled and only needs the fire again" if self.water.half_boiled() else "") + "."
 
     def from_fire(self):
         """Bring home what was carried to the fire place; the wood stays there."""

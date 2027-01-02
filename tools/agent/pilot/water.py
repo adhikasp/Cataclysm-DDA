@@ -13,6 +13,9 @@ class Water(Part):
     EMPTIES = "empty gallon jug, 4 empty half gallon jug, 12 empty plastic bottle, 4 empty glass jar, 4 empty tupperware, 4 empty canteen, 4 empty waterskin, " \
         "4 empty glass bottle, 2 empty jerrycan, 4 empty clay jug"
     HALF = "in progress clean water"
+    HOLDS = {"half gallon": 1.89, "gallon": 3.75, "3 L": 3, "2.5 L": 2.5, "jerrycan": 10, "large plastic": 2, "medium plastic": 1, "small plastic": .35,
+             "small glass": .33, "plastic bottle": .5, "glass jar": .5, "glass bottle": .75, "tupperware": .75, "canteen": 1.5,
+             "small waterskin": 1.5, "waterskin": 3, "clay jug": 1}  # litres; the first that fits
     LADEN = 88  # percent: one more gallon is 9, and over 100 he crawls
     EMPTY = re.compile(r"^(?!.*very small)\W*(?:\d+ x )?(?:[\w. ]+ )?(?:gallon jug|plastic bottle|glass jar|canteen|tupperware|waterskin|glass bottle|jerrycan|clay jug)$")
     WATER_TRIP = "fetch water from where it was drawn before, and clean it"
@@ -103,8 +106,22 @@ class Water(Part):
         if not self.glasses(False) and not self.half_boiled():
             raise Stop("no raw water to boil")  # before any wood is burned for it
         self.free_pot()
-        self.fire.light(tile, 4)
-        for some in (*range(portions, 1, -2), 1):  # as much as there is
+        for _ in range(8):  # four litres take an hour, and a few sticks burn for half of it
+            if self.house.storm_at_work():
+                return False
+            self.fire.light(tile, 3)
+            if self.boil_on(min(portions, max(4, int(self.room() * 4)))):
+                return True
+        return False
+
+    def room(self):
+        """How many litres the empty bottles in reach take: what is boiled beyond that ends on the ground."""
+        return sum(int((re.match(r"(\d+) x ", n) or [0, 1])[1]) * next((much for kind, much in self.HOLDS.items() if kind in n), .25)
+                   for n in self.empties())
+
+    def boil_on(self, portions):
+        """Go on with the pot that is half boiled, or put on that many glasses, or as much as there is."""
+        for some in (*range(portions, 1, -2), 1):
             self.boiling = True  # nobody drinks out of a pond while the clean water is on the fire
             try:
                 return self.crafts.make(f"{some} clean water")

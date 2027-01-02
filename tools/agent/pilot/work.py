@@ -81,10 +81,13 @@ class Work(Part):
                 self.game.say("no bottle was left for it: poured on the ground")
             elif where == "POPUP_WAIT":  # why it cannot go on
                 text = " ".join((r.get("windows") or [{}])[-1].get("lines", []))
-                r = self.game.ask("act ANY_INPUT")
+                r = self.game.dismiss()
                 no_vessel |= "suitable container" in text
                 if "don't have the required" in text:
                     raise Stop(re.sub(r"\s+", " ", text).strip())
+                if re.search("necessary tools|can't continue crafting", text):  # the fire went out: whoever called lights it again
+                    self.missing = re.sub(r"\s+", " ", text).strip()
+                    return False
             elif where == "YESNO" and re.search("Stop (waiting|resting)", self.game.question(r)):  # tired: go to bed
                 self.game.ask("act YES")
                 return False
@@ -140,7 +143,7 @@ class Work(Part):
         for _ in range(times):
             if self.activity(line):
                 return True
-            if self.house.sheltering:
+            if self.house.sheltering or "continue crafting" in self.missing:
                 return False
             line = again or line
             if self.body.in_need:
