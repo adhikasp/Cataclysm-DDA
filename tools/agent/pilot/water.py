@@ -402,7 +402,10 @@ class Water(Part):
                 self.game.say("but there is no empty bottle at home: more of them are wanted")
                 self.notes.trips["water_waits"] = self.sky.hours(s)
                 return
-            if not (self.sky.out_hours(s) or self.walking.away(s) or self.water_indoors() or
+            # A pond is found without a lamp, and most of them see three metres at night: with nothing left to drink he slept
+            # ten hours, very thirsty, for the morning light in which the last one had been caught at his own door.
+            dry_night = much < .5 and s["thirst"] and self.sky.dark(s, 1.5)
+            if not (self.sky.out_hours(s) or self.walking.away(s) or self.water_indoors() or dry_night or
                     re.search("dehydr|parched", s["thirst"], re.I)):
                 # merely thirsty at a quarter to six in August, he went out into six of them, four hours before dark
                 self.game.say("the way to the water waits for the hours he goes out in")

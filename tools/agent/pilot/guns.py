@@ -217,30 +217,50 @@ class Guns(Part):
             self.game.say(f"no line of fire: the aiming window names {(re.search(r'Targets: *([0-9]+)', text) or [0, 'no'])[1]} targets")
         return found, aimed
 
+    SHOT = re.compile(r"^You (shoot|fire|loose)\b|Blam!")
+
     def shoot(self, mode):
-        """One shot, aimed as long as the mode asks; broken off when something comes close."""
-        r = self.game.ask("act fire")
-        if r.get("category") != "TARGET":
+        """One shot, aimed as long as the mode asks. Blows of one in reach spoil the aim again and again: he aimed for
+        seventeen seconds at a biter that had hold of him, and the gun fell from his hands with every round still in it.
+        So at the first of them he fires with what aim he has."""
+        fired = False
+
+        def ask(what):
+            nonlocal fired
+            r = self.game.ask(what)
+            fired = fired or any(self.SHOT.search(m) or self.JAM.search(m) for m in r.get("messages") or [])
+            return r
+
+        if ask("act fire").get("category") != "TARGET":
             self.game.ask("act QUIT")
             return False
         self.at_nearest()
-        r = self.game.ask("act " + self.AIMED[mode])
+        r = ask("act " + self.AIMED[mode])
         for _ in range(8):
             where = r.get("category")
             if where == "CANCEL_ACTIVITY_OR_IGNORE_QUERY":
-                r = self.game.ask("act IGNORE")
-            elif where == "TARGET":  # shot, and the window is back for the next one
-                self.game.ask("act QUIT")
-                break
-            elif where == "DEFAULTMODE":
+                r = ask("act YES" if not fired and self.in_reach() else "act IGNORE")
+            elif where in ("TARGET", "DEFAULTMODE"):
                 break
             else:
-                r = self.game.ask("act QUIT")
-        self.shots += 1
-        return True
+                r = ask("act QUIT")
+        if not fired and mode != "Current" and self.in_reach() and (r.get("category") == "TARGET" or ask("act fire").get("category") == "TARGET"):
+            miss = re.search(r"Miss: *(\d+)%", self.at_nearest()[0])
+            if miss and 100 - int(miss[1]) >= self.HELD:
+                self.game.say(f"the aim is spoiled by blows: fires at once, {100 - int(miss[1])}% to hit")
+                r = ask("act FIRE")
+        for _ in range(4):
+            if self.game.ask("state").get("category") == "DEFAULTMODE":
+                break
+            self.game.ask("act QUIT")
+        self.shots += fired
+        return fired
+
+    def in_reach(self):
+        return any(c["dist"] <= 1 for c in self.foes.hostiles(self.game.ask("state")))
 
     # Per cent to hit that is worth a shot; the later rounds of a burst stray, and a last chance is taken with less.
-    SURE, BURST, NO_BETTER = 60, 75, 40
+    SURE, BURST, NO_BETTER, HELD = 60, 75, 40, 25
 
     def window(self):
         """The aiming window in words, and how far off the one aimed at is."""
