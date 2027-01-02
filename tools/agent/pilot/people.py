@@ -233,9 +233,30 @@ class People(Part):
         if not told:
             return ""
         at, how = told
+        home = self.notes.base_tile() or at
+        far = lambda place: max(abs(place[i] - home[i]) for i in (0, 1))
         if "last" not in known or [p // 24 for p in known["last"][:2]] != [p // 24 for p in at[:2]]:
+            if far(at) + 24 < far(known.get("last", at)):  # every trip brings them nearer: not in vain
+                known.pop("sought", None)
             known["last"] = at
         return how
+
+    def search_round(self, name):
+        """Stand about that companion's map tile for a while. In fog, in a wood or in the dark nobody is seen ten steps off, but
+        who follows comes up to the survivor. @return whether they are in sight."""
+        x, y = self.notes.trips["people"][name]["last"][:2]
+        for dx, dy in (0, 0), (8, 8), (-8, 8), (-8, -8), (8, -8):
+            if dx and not self.game.ask(f"goto @{x + dx},{y + dy} 2")["ok"]:
+                continue
+            for _ in range(3):
+                s = self.game.state()
+                self.welcome(s)
+                if any(c["name"] == name for c in self.mates(s, 60)):
+                    return True
+                if self.foes.hostiles(s, 20):
+                    return False
+                self.game.do("act pause 10")
+        return False
 
     def left_behind(self):
         """Companions who fell behind on a trip: [(what it is, how to do it)], for the errands."""
@@ -243,10 +264,10 @@ class People(Part):
         now, home = self.sky.hours(s), self.notes.base_tile() or s["pos"]
         here = {c["name"] for c in self.mates(s, 60)}
         for name, known in self.notes.trips["people"].items():
-            if not known["follower"] or name in here or "last" not in known or known.get("sought", 0) >= 3:
+            if not known["follower"] or name in here or "last" not in known:
                 continue
             how = self.look_up(name)
-            if "lost" not in known and now - known.get("seen", now) < 3 or \
+            if known.get("sought", 0) >= 3 or "lost" not in known and not how and now - known.get("seen", now) < 3 or \
                     max(abs(known["last"][i] - home[i]) for i in (0, 1)) < 30:  # on guard upstairs
                 continue
             if facts := self.places.way_facts(*(p // 24 for p in known["last"][:2])):
@@ -269,9 +290,7 @@ class People(Part):
                 pos = self.game.state()["pos"]
                 if "cannot get to" not in str(e) or max(abs(at[i] - pos[i]) for i in (0, 1)) > 60:  # nobody can be seen from there
                     raise
-            s = self.game.state()
-            self.welcome(s)
-            if any(c["name"] == name for c in self.mates(s, 60)) or self.foes.hostiles(s, 12):
+            if self.search_round(name) or self.foes.hostiles(self.game.state(), 20):
                 break
             self.look_up(name)
             if known["last"] == at:
@@ -290,6 +309,8 @@ class People(Part):
             self.game.say(f"{name} is not there any more")
         elif c.get("mood") != "Following" and self.order("Tell .* to follow", name):
             self.game.say(f"{name} comes along again")
+        if c and not self.foes.hostiles(self.game.state(), 20):
+            self.wait_for([name], 12)  # hurt or slow: side by side before the walk home begins
         self.house.home()
 
     def walled(self, s, c):

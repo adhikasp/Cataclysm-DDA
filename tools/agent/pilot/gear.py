@@ -180,19 +180,25 @@ class Gear(Part):
         return True
 
     def bag_on(self):
-        return any(BAG.search(text.split(" > ")[0]) for text in self.game.ask("gear").get("worn", []))
+        """The place of the worn bag in the order of what is best, or None when none is worn."""
+        return min((BAG.pattern.split("|").index(m[0].lower()) for text in self.game.ask("gear").get("worn", [])
+                    if (m := BAG.search(text.split(" > ")[0]))), default=None)
 
     def wear_bag(self):
         """Before a trip: the best bag that lies here, or one tied from a sheet, unless one is worn already, and the armour."""
         self.armour()
-        if self.bag_on():
+        order = BAG.pattern.split("|")  # the home-made one last; but the bag that holds the rifle before all
+        worn = self.bag_on()
+        if worn is not None and worn < len(order) - 1:
             return
         lying = {name for item in self.game.do("look 2")["items"] for name in item["names"]
-                 if BAG.search(head := name.split(" > ")[0]) and "filthy" not in head}
-        order = BAG.pattern.split("|")  # the home-made one last; but the bag that holds the rifle before all
+                 if (m := BAG.search(head := name.split(" > ")[0])) and "filthy" not in head and "in progress" not in head
+                 and order.index(m[0].lower()) < (len(order) if worn is None else worn)}  # a sling does not keep a backpack off the back
         for name in sorted(lying, key=lambda n: (not self.guns.LONG.search(n), order.index(BAG.search(n)[0].lower()), n)):
             if self.put_on(self.foes.short(name)):
                 return
+        if worn is not None:
+            return
         here = self.game.state()["pos"]
         if any(self.SHEET.search(name) for item in self.game.do("look 1")["items"] for name in item["names"]) or self.to_sheet(here):
             try:

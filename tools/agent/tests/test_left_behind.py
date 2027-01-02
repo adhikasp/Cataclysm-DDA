@@ -165,6 +165,31 @@ class LeftBehind(unittest.TestCase):
         self.assertEqual([f"@{x * 24 + 12},{y * 24 + 12}", f"@{x * 24 + 84},{y * 24 + 12}", "home"], went)
         self.assertNotIn("lost", self.known)
 
+    def test_in_fog_they_are_waited_for(self):
+        """Sep 3, fog: she stood on the middle of that map tile, saw nobody, turned home and bumped into her friend six steps on."""
+        self.game.s["creatures"], self.known["lost"], waited = [], 0, []
+        self.followers(((self.here[0] - 200) // 24, self.here[1] // 24))
+        self.pilot.walking.go, self.pilot.house.home = lambda _at: None, lambda: None
+
+        def hears(line):
+            if line == "act pause 10":
+                waited.append(line)
+                if len(waited) == 5:
+                    self.friend(dist=2, dx=-2)
+        self.hears = hears
+        self.people.fetch_back(NAME)
+        self.assertEqual(5, len(waited))
+        self.assertNotIn("lost", self.known)
+
+    def test_who_came_nearer_home_is_gone_for_again(self):
+        self.game.s["creatures"], self.known["lost"], self.known["sought"] = [], 0, 3
+        self.pilot.notes.base_tile = lambda: self.here
+        self.known["last"] = [self.here[0] - 400, self.here[1], 0]
+        self.followers(((self.here[0] - 100) // 24, self.here[1] // 24))
+        self.pilot.places.way_facts = lambda *_at: "4 map tiles"
+        self.assertEqual(1, len(self.people.left_behind()))
+        self.assertNotIn("sought", self.known)
+
     def test_at_home_nobody_is_lost_even_behind_a_wall(self):
         self.known["lost"], self.known["sought"] = 0, 1
         self.pilot.notes.base_tile = lambda: self.here
