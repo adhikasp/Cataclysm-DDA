@@ -672,12 +672,12 @@ class Walking(Part):
             self.climb(s, tile[2])
         return False
 
-    def walk_to(self, pos):
-        """To a tile by its absolute position, however far."""
+    def walk_to(self, pos, beside=0):
+        """To a tile by its absolute position, however far, or to within @p beside tiles of it: nobody stands on a tank."""
         with self.guard.on_the_way():
-            self.tile_by_tile(pos)
+            self.tile_by_tile(pos, beside)
 
-    def tile_by_tile(self, pos):
+    def tile_by_tile(self, pos, beside=0):
         x, y, z = pos
         smoke, been = 0, {}
         for _ in range(60):
@@ -685,7 +685,7 @@ class Walking(Part):
             if self.unfinished(s):
                 s = self.game.state()
             px, py, pz = s["pos"]
-            if (px, py, pz) == (x, y, z):
+            if pz == z and max(abs(x - px), abs(y - py)) <= beside:
                 return
             been[px, py] = been.get((px, py), 0) + 1
             if been[px, py] > 20:  # waiting for smoke to clear takes eight of them, a fight or two some more
@@ -707,7 +707,7 @@ class Walking(Part):
             far = (x // 24 - px // 24, y // 24 - py // 24)
             r = None
             if max(abs(x - px), abs(y - py)) <= 55 and pz == z:
-                r = self.game.do(f"goto @{x},{y}")
+                r = self.game.do(f"goto @{x},{y}" + (f" {beside}" if beside else ""))
                 if "may not go there" in r.get("error", ""):  # by what he is at, and that does not change while he waits
                     raise Stop("no way there: " + r["error"])
                 if not r["ok"] and self.refuge.refused:  # no smoke, and no other way either: waiting here clears nothing

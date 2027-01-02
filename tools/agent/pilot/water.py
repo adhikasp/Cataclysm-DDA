@@ -13,6 +13,7 @@ class Water(Part):
     EMPTIES = "empty gallon jug, 4 empty half gallon jug, 12 empty plastic bottle, 4 empty glass jar, 4 empty tupperware, 4 empty canteen, 4 empty waterskin, " \
         "4 empty glass bottle, 2 empty jerrycan, 4 empty clay jug"
     HALF = "in progress clean water"
+    TANK = r"water heater|standing tank|storage tank|wooden keg|collapsible drum"  # shut: what is in it shows only to who looks in
     HOLDS = {"half gallon": 1.89, "gallon": 3.75, "3 L": 3, "2.5 L": 2.5, "jerrycan": 10, "large plastic": 2, "medium plastic": 1, "small plastic": .35,
              "small glass": .33, "plastic bottle": .5, "glass jar": .5, "glass bottle": .75, "tupperware": .75, "canteen": 1.5,
              "small waterskin": 1.5, "waterskin": 3, "clay jug": 1}  # litres; the first that fits
@@ -158,20 +159,26 @@ class Water(Part):
         self.gear.arm()
         self.game.say(f"purified water: {first - self.glasses(False):g} glasses")  # counted raw: he drinks of the clean while he works
 
-    @skill("fill")
-    def fill(self):
-        """Fill every empty container from the water he stands in or next to. In the dark he would not find it."""
+    @skill("fill [TILE]")
+    def fill(self, tile=None):
+        """Fill every empty container from the water he stands in or next to, or from the water heater or tank on @x,y.
+        In the dark he would not find it."""
+        tank = None
+        if tile:
+            tank = [*map(int, tile.lstrip("@").split(",")), self.game.state()["pos"][2]] if isinstance(tile, str) else tile
+            self.walking.walk_to(tank, 1)
+            self.notes.note_items(self.game.do("look 1"))  # by hand he may be sent to one that was never noted
         lit = not self.gear.torch and "dark" in str(self.game.ask("state").get("light")) and not self.gear.goggles(True)
         if lit:
             self.gear.flashlight(True)
         try:
-            self.draw()
+            self.draw(tank)
         finally:
             self.notes.note_items(self.game.do("look 1"))  # an emptied toilet is not a known water any more
             if lit:
                 self.gear.flashlight(False)
 
-    def draw(self):
+    def draw(self, tank=None):
         done, odd, drained = {}, False, False
         for _ in range(60):
             s = self.game.state()  # so that what comes near is seen to between two bottles
@@ -179,11 +186,21 @@ class Water(Part):
                 self.game.say(f"the rest stays empty, {s['carry']} of what can be carried is on him")
                 break
             r = self.game.ask("act examine")
-            if "Examine terrain" in str(r.get("windows")):  # which tile: his own
-                r = self.game.ask("act pause")
+            if "Examine terrain" in str(r.get("windows")):  # which tile: his own, or that of the tank
+                r = self.game.ask("act " + self.combat.STEPS[(tank[0] - s["pos"][0], tank[1] - s["pos"][1]) if tank else (0, 0)])
             if "belongs to" in (r := self.notes.theirs(r)).get("stopped", ""):
                 raise Stop("no water to draw here: " + r["stopped"])
             menu = r.get("menu", {})
+            if tank and (menu or "It is empty" in " ".join(r.get("messages", []))):
+                inside = re.search(r" with (?:clean )?water\b.*?([\d.]+) ?(m?)L */", menu.get("title", ""))
+                much = float(inside[1]) / (1000 if inside[2] else 1) if inside else 0
+                self.notes.tank(tank, much)
+                if inside:
+                    r = self.game.ask("pick Dispense")  # its own menu comes first, then the one of every water
+                    menu = r.get("menu", {})
+                elif not done:
+                    self.game.close()
+                    raise Stop(f"no water in the tank @{tank[0]},{tank[1]}: {menu.get('title') or 'it is empty'}")
             if not menu and not done and not odd:  # once more, and for the notes what it said
                 odd = True
                 self.game.say(f"examining the water gave: {json.dumps(r)[:600]}")
@@ -195,6 +212,8 @@ class Water(Part):
                     drained = True
                     self.game.say("no more to draw: " + (menu.get("title") or " ".join(r.get("messages", [])[-2:]) or str(r.get("windows"))[:150]))
                     break
+                if tank:  # broken up or taken since
+                    self.notes.tank(tank, 0)
                 raise Stop("no water to draw here: " + (menu.get("title") or " ".join(r.get("messages", [])[-2:]) or
                                                         str(r.get("windows") or r.get("error") or "nothing to examine")[:200]))
             r = self.game.ask("pick Pour into")
@@ -214,7 +233,9 @@ class Water(Part):
             self.notes.trips.pop("dry_house", None)
             at = self.game.state()["pos"]
             spots = self.notes.trips.setdefault("water", [])
-            if drained:  # a toilet or a tub: nothing flows in again
+            if tank:  # the tank itself is noted, with what is left in it
+                pass
+            elif drained:  # a toilet or a tub: nothing flows in again
                 spots[:] = [s for s in spots if s != at]
             elif at not in spots:
                 spots.append(at)
@@ -268,11 +289,23 @@ class Water(Part):
                 self.work.undisturbed(f"goto @{home[0]},{home[1]}"):
             self.work.undisturbed("take 1 empty jar, 1 empty bottle", 1)
 
+    UNSEEN = 4  # litres, what a tank nobody has looked into counts for: most hold far more, many hold none
+
+    def standing(self):
+        """What he saw standing in toilets, tubs and tanks: [litres, x, y, z, what it is], and the tanks nobody has looked into."""
+        out = []
+        for at, names in self.notes.seen.items():
+            litres = [re.match(r"(?:\d+ x )?water \[([\d.]+) L\]", n) for n in names]
+            out += [(float(m[1]), *map(int, at.split(",")), "") for m in litres if m]
+        for at, (name, much) in self.notes.trips.get("tanks", {}).items():
+            if much is None or much > 0:
+                out.append((self.UNSEEN if much is None else much, *map(int, at.split(",")),
+                            f"a {name} nobody has looked into yet, they often hold clean water" if much is None else f"{much:g} L in a {name}"))
+        return [one for one in out if not self.notes.owned(one[1], one[2])]
+
     def water_known(self):
-        """A spring he drew from, or a toilet or a tub that he saw holding some."""
-        return bool(self.notes.trips.get("water")) or any(
-            re.match(r"(?:\d+ x )?water \[[\d.]+ L\]", n) for at, names in self.notes.seen.items()
-            if not self.notes.owned(*map(int, at.split(",")[:2])) for n in names)
+        """A spring he drew from, a toilet or a tub that he saw holding some, or a tank that may."""
+        return bool(self.notes.trips.get("water") or self.standing())
 
     def empties(self, store=True):
         """The bottles and jugs at the @p store and on him that hold nothing: the game names no content behind those."""
@@ -300,12 +333,19 @@ class Water(Part):
             self.provide()
 
     def water_indoors(self):
-        """Whether a toilet or tub that still holds some stands in this very house."""
+        """What stands in this very house, in a toilet, a tub or a tank: in words, or "" when there is none that is known."""
         home = self.notes.base_tile()
-        return bool(home) and any(
-            re.match(r"(?:\d+ x )?water \[[\d.]+ L\]", n) for x, y, names in
-            ((*map(int, at.split(",")[:2]), names) for at, names in self.notes.seen.items())
-            if (x // 24, y // 24) == (home[0] // 24, home[1] // 24) and not self.notes.owned(x, y) for n in names)
+        s, failed = self.game.ask("state"), self.notes.trips.get("no_water", {})
+        again = 2 if re.search("dehydr|parched", s["thirst"], re.I) else 24  # hours, as in `fetch_water`
+        here = [(much, words or f"{much:g} L") for much, x, y, _z, words in self.standing()
+                if home and (x // 24, y // 24) == (home[0] // 24, home[1] // 24)
+                and not 0 <= self.sky.hours(s) - failed.get(f"{x},{y}", -99) <= again]
+        return max(here)[1] if here else ""
+
+    def trip_words(self, out):
+        """How a question offers the water: @p out, or that it stands in this very house."""
+        inside = self.water_indoors()
+        return f"fetch water in this very house, without going outside: {inside}" if inside else out
 
     @skill("water")
     def provide(self, settled=False):
@@ -359,9 +399,8 @@ class Water(Part):
                 raise Stop("no room on him for even one empty bottle: a bag is wanted before water")
         hx, hy, hz = self.notes.base_tile()
         spots = [(10, *at) for at in self.notes.trips.get("water", [])]  # a spring, for all that is known
-        for at, names in self.notes.seen.items():
-            litres = [re.match(r"(?:\d+ x )?water \[([\d.]+) L\]", n) for n in names]  # in a toilet or a tub
-            spots += [(float(m[1]), *map(int, at.split(","))) for m in litres if m]
+        words = {one[1:3]: one[4] for one in self.standing() if one[4]}  # the tanks
+        spots += [one[:4] for one in self.standing()]
         now, failed = self.sky.hours(self.game.state()), self.notes.trips.setdefault("no_water", {})
         home = (hx // 24, hy // 24)
         risk = {(x, y): self.foes.met(home, [(x // 24 - home[0], y // 24 - home[1])], now) for _much, x, y, _z in spots}
@@ -380,8 +419,9 @@ class Water(Part):
             for one in left:
                 ponds.setdefault((one[1] // 24, one[2] // 24), one)
             left = list(ponds.values())
-            facts = {(x, y): (f"{min(10, much):.0f} L or more in this very house, a minute's work without going outside" if (x // 24, y // 24) == home else
-                              f"{min(10, much):.0f} L or more at map tile {x // 24 - home[0]:+d},{y // 24 - home[1]:+d}, {way}") for (_s, x, y) in left[:6]
+            facts = {(x, y): (f"{words.get((x, y)) or f'{min(10, much):.0f} L or more'} in this very house, a minute's work without going outside"
+                              if (x // 24, y // 24) == home else
+                              f"{words.get((x, y)) or f'{min(10, much):.0f} L or more'} at map tile {x // 24 - home[0]:+d},{y // 24 - home[1]:+d}, {way}") for (_s, x, y) in left[:6]
                      for much, a, b, _z in spots if (a, b) == (x, y) and (way := self.places.way_facts(x // 24, y // 24))}
             names = {f"water_{i + 1}": at for i, at in enumerate(facts)}
             state = self.game.state()
@@ -416,8 +456,12 @@ class Water(Part):
                 far = (x // 24 - here[0] // 24, y // 24 - here[1] // 24)
                 if far != (0, 0):
                     self.walking.go(f"{far[0]} {far[1]}")
-                self.walking.walk_to([x, y, next(z for _much, a, b, z in spots if (a, b) == (x, y))])
-                self.fill()
+                there = [x, y, next(z for _much, a, b, z in spots if (a, b) == (x, y))]
+                if (x, y) in words:
+                    self.fill(there)
+                else:
+                    self.walking.walk_to(there)
+                    self.fill()
                 if lots := self.looting.food_seen().get((x // 24, y // 24)):  # the food seen there comes along
                     self.wilds.gather(lots)
                 break

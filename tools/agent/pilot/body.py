@@ -354,7 +354,7 @@ class Body(Part):
                 [(f"eggs_{i + 1}", a) for i, a in enumerate(self.hunting.egg_rounds())]
         options |= {k: a[0] for k, a in spots}
         if self.water.water_known():
-            options["water"] = "fetch water, and boil it"
+            options["water"] = self.water.trip_words("fetch water, and boil it")
         options["go"] = "carry on with the day as it is"
         choice, times = self.mind.handback(
             "health", "; ".join(f"{k}: {v[1]}" + (" (new or worse)" if k in worse else "") for k, v in bad.items()), options,
@@ -583,7 +583,7 @@ class Body(Part):
             self.begged = now
             dry = self.water.water_known() and not re.search("starv", " ".join(dying), re.I)
             if self.mind.handback("dying", f"{', '.join(dying)}, and nothing at home against it",
-                             ({"water": "fetch water now"} if dry else {}) | {"go": "carry on"},
+                             ({"water": self.water.trip_words("fetch water now")} if dry else {}) | {"go": "carry on"},
                              self.foes.describe(self.game.state(), []))[0] == "water":
                 self.water.provide(True)
 
