@@ -50,6 +50,12 @@ struct pick_info {
 bool do_pickup( std::vector<item_location> &targets, std::vector<int> &quantities,
                 bool autopickup, bool &stash_successful, Pickup::pick_info &info );
 bool query_thief( item &it );
+/**
+ * What the player put down on a camp's land becomes the camp's, but goes back without a question
+ * within an hour, whatever was answered about stealing from that camp.
+ * @return whether @p it is the player's own again
+ */
+bool reclaim_forfeited( item &it );
 
 enum from_where : int {
     from_cargo = 0,

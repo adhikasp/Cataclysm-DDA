@@ -22,6 +22,7 @@ class Game:
             "map_radius": [20, 20], "map": ["." * 41] * 41, **state}
         self.minutes, self.asked, self.events = 10 * 60., [], []
         self.watch, self.frozen = True, False  # frozen: no wait passes any time
+        self.worn, self.not_his = [], ()  # what belongs to somebody else does not go on, and the game does not say so
         self.things, self.capacity, self.room = [], 50., 60.  # [where, name, count, kg of one, litres of one]
 
     def reply(self, **more):
@@ -43,6 +44,10 @@ class Game:
                 self.ran = getattr(self, "ran", 0) + 1
         elif line == "act toggle_run":
             self.s["move_mode"] = "walk" if self.s["move_mode"] == "run" else "run"
+        elif line.startswith("wear "):
+            self.worn += [line[5:]] if line[5:] not in self.not_his else []
+        elif line == "gear":
+            return self.reply(worn=[f"{name}: encumbrance 2, 0.5 kg" for name in self.worn])
         elif line.startswith("look"):
             return {"ok": True, "category": "DEFAULTMODE", "center": self.s["pos"], "items": [], "features": []}
         elif line == "act wait":

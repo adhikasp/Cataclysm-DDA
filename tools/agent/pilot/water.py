@@ -10,7 +10,7 @@ class Water(Part):
     """Finding, fetching, cleaning and keeping water."""
 
     RAW_WATER = r"(?<!clean )(?<!soapy )(?<!salt )water\b(?! purif| faucet| heater)"
-    EMPTIES = "empty gallon jug, 12 empty plastic bottle, 4 empty glass jar, 4 empty tupperware, 4 empty canteen, 4 empty waterskin, " \
+    EMPTIES = "empty gallon jug, 4 empty half gallon jug, 12 empty plastic bottle, 4 empty glass jar, 4 empty tupperware, 4 empty canteen, 4 empty waterskin, " \
         "4 empty glass bottle, 2 empty jerrycan, 4 empty clay jug"
     HALF = "in progress clean water"
     LADEN = 88  # percent: one more gallon is 9, and over 100 he crawls
@@ -231,9 +231,9 @@ class Water(Part):
             re.match(r"(?:\d+ x )?water \[[\d.]+ L\]", n) for at, names in self.notes.seen.items()
             if not self.notes.owned(*map(int, at.split(",")[:2])) for n in names)
 
-    def empties(self):
-        """The bottles and jugs at the store and on him that hold nothing: the game names no content behind those."""
-        names = [n for i in self.game.ask("look 1").get("items", []) for n in i["names"]]
+    def empties(self, store=True):
+        """The bottles and jugs at the @p store and on him that hold nothing: the game names no content behind those."""
+        names = [n for i in self.game.ask("look 1").get("items", []) for n in i["names"]] if store else []
         names += [n for line in self.game.ask("inv").get("inventory", []) for n in re.split(r", |: ", line)]
         return [n for n in names if self.EMPTY.search(n.strip())]
 
@@ -272,6 +272,9 @@ class Water(Part):
             with self.gear.lamp_at_home():
                 self.big_bag()
                 self.work.undisturbed("take " + self.EMPTIES)
+            if not self.empties(False) and not self.desperate:  # three walks to the pond brought nothing home
+                self.notes.trips["water_waits"] = self.sky.hours(self.game.state())
+                raise Stop("no room on him for even one empty bottle: a bag is wanted before water")
         hx, hy, hz = self.notes.base_tile()
         spots = [(10, *at) for at in self.notes.trips.get("water", [])]  # a spring, for all that is known
         for at, names in self.notes.seen.items():

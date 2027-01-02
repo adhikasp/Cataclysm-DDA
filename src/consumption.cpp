@@ -1994,7 +1994,7 @@ time_duration Character::get_consume_time( const item &it ) const
 
 static bool query_consume_ownership( item &target, Character &p )
 {
-    if( !target.is_owned_by( p, true ) ) {
+    if( !target.is_owned_by( p, true ) && !( p.is_avatar() && Pickup::reclaim_forfeited( target ) ) ) {
         const std::string thief_mode = p.get_value( "THIEF_MODE" ).str();
         if( thief_mode == "THIEF_HONEST" ) {
             return false;

@@ -39,6 +39,17 @@ class LooseEnds(unittest.TestCase):
         self.assertIn("wear army jacket", self.g.asked)
         self.assertEqual([], self.loose.open)
 
+    def test_a_bag_that_did_not_go_on_is_not_settled(self):
+        """Put down on a camp's land it had become the camp's: `wear` went well, and the pistol in it stayed there."""
+        self.g.not_his = ("sling",)
+        self.loose.note(BAGS, ["sling"])
+        seen = self.p.notes.note_items
+        self.p.notes.note_items = lambda look: seen(look) or self.p.notes.seen.update({"100,100,0": ["sling > pistol"]})
+        self.assertFalse(self.loose.settle(self.loose.open[0]))
+        self.assertEqual(["sling"], self.loose.open[0]["what"])
+        self.g.not_his = ()
+        self.assertTrue(self.loose.settle(self.loose.open[0]))
+
     def test_what_a_grab_tore_off_is_picked_up_again(self):
         bag = ["wielding |\\ meat cleaver", "++ assault pack > 2 items [5.9 of 66.2 L]: M4 carbine+1 [30/30 rounds], 3 x makeshift bandage"]
         answers = {"inv": {"ok": True, "inventory": bag}, "look 3": {"ok": True, "center": [100, 100, 0], "features": [], "items": [

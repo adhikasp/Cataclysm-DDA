@@ -413,7 +413,7 @@ class Walking(Part):
         (rx, ry), (px, py, _z), rows = s["map_radius"], s["pos"], s["map"]
         dx, dy = goal[0] - px // 24, goal[1] - py // 24
         dx, dy = (0, (dy > 0) - (dy < 0)) if abs(dy) > abs(dx) else ((dx > 0) - (dx < 0), 0)
-        for far in range(ry if dy else rx, 2, -1):
+        for far in range(ry if dy else rx, 0, -1):  # two steps, too: in the dark the wire shows from beside it only
             if rows[ry + far * dy][rx + far * dx] in ".`" and self.game.do(f"goto {far * dx} {far * dy}")["ok"] and self.game.state()["pos"] != s["pos"]:
                 return
 
@@ -577,6 +577,8 @@ class Walking(Part):
             if (px, py, pz) == (x, y, z):
                 return
             been[px, py] = been.get((px, py), 0) + 1
+            if been[px, py] > 20:  # waiting for smoke to clear takes eight of them, a fight or two some more
+                raise Stop("no way there from here that was found")
             if been[px, py] in (2, 4) and pz == 0:  # to and fro inside a fence: up to it, straight on, and over
                 goal = x // 24, y // 24
                 if not self.wire(s, goal) and not self.link(s, goal):

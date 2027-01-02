@@ -19,6 +19,7 @@ class Gear(Part):
     BULKY = r"bag|pack|purse|makeshift sling|respirator|gauntlet|\bheels\b"
     ARMOUR = {"head": (r"helmet", r"helmet|hard hat"), "chest": (r"ballistic vest|plate carrier", r"ballistic vest|plate carrier")}
     GOGGLES = "night vision goggles"
+    SHEET = re.compile(r"^\W*(?:\d+ x )?\W*(?:sheet|blanket|quilt)$")
     THICK = ("turnout coat", "turnout trousers", "flame-resistant hood", "flame-resistant gloves", "turnout boots",
              "full-face motorcycle helmet", "ballistic vest")
 
@@ -130,17 +131,39 @@ class Gear(Part):
                 self.loose.note(BAGS, names, holds=[n for line in packed for n in line.split(", ")])
         return names
 
+    def has_on(self, name):
+        """Whether that is worn: the game refuses what counts as somebody else's without a word."""
+        return any(name in text.split(" > ")[0].split(": enc")[0] for text in self.game.ask("gear").get("worn", []))
+
+    def put_on(self, name):
+        """Wear it. @return whether it is really on."""
+        if not self.work.activity(f"wear {name}"):
+            return False
+        if not self.has_on(name):
+            self.game.say(f"the {name} did not go on: it counts as somebody else's, or there is no room for it")
+            return False
+        return True
+
+    def bag_on(self):
+        return any(BAG.search(text.split(" > ")[0]) for text in self.game.ask("gear").get("worn", []))
+
     def wear_bag(self):
-        """Before a trip: the best bag that lies here, unless one is worn already, and the armour."""
+        """Before a trip: the best bag that lies here, or one tied from a sheet, unless one is worn already, and the armour."""
         self.armour()
-        if any(BAG.search(text.split(" > ")[0]) for text in self.game.ask("gear").get("worn", [])):
+        if self.bag_on():
             return
         lying = {name for item in self.game.do("look 2")["items"] for name in item["names"]
                  if BAG.search(head := name.split(" > ")[0]) and "filthy" not in head}
         order = BAG.pattern.split("|")  # the home-made one last; but the bag that holds the rifle before all
         for name in sorted(lying, key=lambda n: (not self.guns.LONG.search(n), order.index(BAG.search(n)[0].lower()), n)):
-            if self.work.activity("wear " + self.foes.short(name)):
+            if self.put_on(self.foes.short(name)):
                 return
+        if any(self.SHEET.search(name) for item in self.game.do("look 1")["items"] for name in item["names"]):
+            try:
+                self.crafts.make("makeshift sling")
+                self.put_on("makeshift sling")
+            except Stop as why:
+                self.game.say(f"no bag from a sheet: {why}")
 
     def protection(self, name):
         """What the game's own description of a piece of clothing says about it, in a line."""

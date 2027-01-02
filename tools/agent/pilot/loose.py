@@ -109,7 +109,7 @@ class Loose(Part):
         self.notes.note_items(self.game.do("look 1"))
         lying = " | ".join(self.notes.seen.get(f"{x},{y},{z}", []))
         for name in list(e["what"]):
-            if self.work.activity(f"wear {name}"):
+            if self.gear.put_on(name):
                 self.done(e["kind"], name, e["at"])
                 continue
             self.game.close()
@@ -130,7 +130,7 @@ class Loose(Part):
             self.game.say(f"LEFT BEHIND at @{at[0]},{at[1]}: " + ", ".join(bags))
             return
         for bag in bags:
-            if self.work.activity(f"wear {bag}"):
+            if self.gear.put_on(bag):
                 self.done(BAGS, bag, list(at))
 
     def trips(self):

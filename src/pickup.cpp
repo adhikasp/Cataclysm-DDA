@@ -116,7 +116,7 @@ static pickup_answer handle_problematic_pickup( const item &it, const std::strin
     return static_cast<pickup_answer>( choice );
 }
 
-bool Pickup::query_thief( item &it )
+bool Pickup::reclaim_forfeited( item &it )
 {
     if( it.has_var( "Forfeited_at" ) ) {
         const time_point forfeit_time = time_point::from_turn( it.get_var( "Forfeited_at", 0.0 ) );
@@ -128,6 +128,14 @@ bool Pickup::query_thief( item &it )
             it.set_owner( get_player_character().get_faction_id() );
             return true;
         }
+    }
+    return false;
+}
+
+bool Pickup::query_thief( item &it )
+{
+    if( reclaim_forfeited( it ) ) {
+        return true;
     }
     const bool force_uc = get_option<bool>( "FORCE_CAPITAL_YN" );
     const auto &allow_key = force_uc ? input_context::disallow_lower_case_or_non_modified_letters
@@ -234,7 +242,7 @@ static bool pick_one_up( item_location &loc, int quantity, bool &got_water, bool
         it.erase_var( "activity_var" );
         newit.erase_var( "activity_var" );
     }
-    if( !newit.is_owned_by( player_character, true ) ) {
+    if( !newit.is_owned_by( player_character, true ) && !Pickup::reclaim_forfeited( newit ) ) {
         const std::string thief_mode = player_character.get_value( "THIEF_MODE" ).str();
         if( thief_mode == "THIEF_HONEST" ) {
             return true;

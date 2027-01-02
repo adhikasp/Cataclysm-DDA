@@ -37,6 +37,19 @@ class Gait(unittest.TestCase):
         self.assertEqual(("walk", 0), (self.g.s["move_mode"], getattr(self.g, "ran", 0)))
 
 
+class Fenced(unittest.TestCase):
+    def test_up_to_a_wire_that_shows_from_beside_it_only(self):
+        """Two steps from the fence in the dark, forty times the same walk was tried."""
+        g = Game()
+        p = pilot(g)
+        rows = ["#" * 41] * 41
+        rows[20] = "#" * 20 + "@.." + "#" * 18
+        g.s["map"] = rows
+        g.events = [("^goto 2 0$", lambda g: g.s["pos"].__setitem__(0, 102))]
+        p.walking.straight_on(p.game.state(), (12, 4))
+        self.assertEqual([102, 100, 0], g.s["pos"])
+
+
 class Dragging(unittest.TestCase):
     def test_a_walk_that_stops_halfway_is_taken_up_again(self):
         g = Game()

@@ -119,6 +119,28 @@ class Household(unittest.TestCase):
         water.provide(True)
         self.assertEqual([1], brought)
 
+    def test_no_trip_for_water_without_a_bottle_on_him(self):
+        water = self.pilot.water
+        water.walking.away = lambda _s: False
+        water.house.home = lambda: None
+        water.water_left = lambda: 1.0
+        water.mind.judge = lambda *_a, **_k: self.fail("asked where to fetch water")
+        with self.assertRaisesRegex(Stop, "a bag is wanted"):
+            water.fetch_water()
+        self.assertIn("water_waits", water.notes.trips)
+
+    def test_a_bag_is_tied_from_a_sheet(self):
+        made = []
+        lying = {"ok": True, "center": [100, 100, 0], "features": [], "items": [{"dx": 0, "dy": 0, "names": ["6 x small mild steel sheet", "++ sheet"]}]}
+        for name in ("ask", "do"):
+            setattr(self.pilot.game, name, lambda line, *a, _was=getattr(self.pilot.game, name), **k: lying if line.startswith("look") else _was(line, *a, **k))
+        self.pilot.crafts.make = made.append
+        self.pilot.gear.wear_bag()
+        self.assertEqual(["makeshift sling"], made)
+        self.assertTrue(self.pilot.gear.bag_on())
+        self.pilot.gear.wear_bag()
+        self.assertEqual(1, len(made))
+
     def test_no_tree_with_somebody_about_or_in_the_dark(self):
         self.trees((105, 100))
         self.game.enemy(dx=15, dy=0, dist=15)

@@ -274,7 +274,7 @@ class Looting(Part):
                 if f"{at[0] // 24},{at[1] // 24}" in self.notes.trips.get("owned", {}):
                     break
                 for bag in filter(BAG.search, wanted):
-                    if self.game.do(f"wear {short(bag)}")["ok"]:
+                    if self.game.do(f"wear {short(bag)}")["ok"] and self.gear.has_on(short(bag)):
                         self.game.say(f"wearing the {short(bag)}")
                 left = [m for m in r.get("messages", []) if "not picked up" in m]
                 if left and not got and (new := {short(n) for n in wanted} - refused):

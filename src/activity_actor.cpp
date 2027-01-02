@@ -10461,7 +10461,7 @@ static bool check_stealing( Character &who, item &it )
     if( !who.is_avatar() ) {
         return true;
     }
-    if( !it.is_owned_by( who, true ) ) {
+    if( !it.is_owned_by( who, true ) && !Pickup::reclaim_forfeited( it ) ) {
         const std::string thief_mode = who.get_value( "THIEF_MODE" ).str();
         if( thief_mode == "THIEF_HONEST" ) {
             return false;
