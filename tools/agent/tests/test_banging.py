@@ -24,6 +24,18 @@ class Banged(Game):
         return False
 
 
+class Parched(Banged):
+    """The same warning every turn, until it is ignored."""
+    def __call__(self, line):
+        if line == "act IGNORE":
+            self.asked.append(line)
+            self.minutes += 60
+            return self.reply()
+        r = super().__call__(line)
+        told = {"name": "QUERY_POPUP", "lines": ["You are dangerously dehydrated! Stop waiting? (Case Sensitive)"]}
+        return {**r, "windows": [told]} if r.get("category") == HEARD["category"] else r
+
+
 class Banging(unittest.TestCase):
     def rest(self, game, minutes=60):
         p = pilot(game)
@@ -39,6 +51,14 @@ class Banging(unittest.TestCase):
         since = g.minutes
         self.rest(g)
         self.assertGreaterEqual(g.minutes - since, 59)
+
+    def test_thirst_told_every_turn_does_not_end_the_rest(self):
+        """Aug 14: parched, half an hour behind the door was five minutes, and after each he walked through the dark house."""
+        g = Parched()
+        p = pilot(g)
+        p.work.long_work("pick 1 hour", "", None)
+        self.assertIn("act IGNORE", g.asked)
+        self.assertNotIn("act NO", g.asked)
 
     def test_waiting_bears_more_than_a_minute_of_blows_at_once(self):
         g = Banged()

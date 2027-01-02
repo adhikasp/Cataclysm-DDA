@@ -207,7 +207,8 @@ class House(Part):
             s = self.game.state()
         if self.ajar(s, door):
             why = self.shut(x, y, "open")
-            self.game.say(f"the door of the den stood open: {why or 'shut'}")
+            if why or self.clapped:  # else there was nothing to shut, and only the map was behind
+                self.game.say(f"the door of the den stood open: {why or 'shut'}")
         s = self.game.state()
         if s["pos"] != bed and not self.foes.hostiles(s, 2):
             self.walking.steps_to(s, bed, 5)
@@ -233,6 +234,9 @@ class House(Part):
         if den and den[2] == s["pos"][2] and 0 < max(abs(den[0] - s["pos"][0]), abs(den[1] - s["pos"][1])) <= 60:
             self.walking.steps_to(s, den, 200)
         self.combat.lay_to_rest(self.game.state()["pos"])
+        if kept and self.in_den(self.game.state()):  # a shambler in view had broken off the first walk, and he went round the doors after all
+            self.secure(2)
+            return
         self.lock_up()
         self.secure(3 if self.notes.den_file.exists() else 12)
         if den and self.game.do("state")["pos"] != den:

@@ -43,6 +43,8 @@ allow it. Given by hand, with no state at work, nothing is refused.
 
 **Behind the shut door** is such a place too, whatever the state: with groans or blows near the house in the last minutes, or
 a hunter about, no walk leads out of the den (`refuge.behind_door`, asked by the same channel), whichever errand wants it.
+The same holds for one hardly able to walk whose house stands open, in the dark and as long as anybody hostile was in sight of it in the last hour and a half, unless what he lacks does stand at the store
+(`refuge.open_house`).
 A fight, a fire, an enemy within reach, or leave given for food or water opens it.
 
 **Blows at that door by day** are a matter of their own (`Hammered`): left alone they go on for hours and draw others, and at

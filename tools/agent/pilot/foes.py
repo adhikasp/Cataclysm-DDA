@@ -218,10 +218,22 @@ class Foes(Part):
 
     BEATEN = 1.4  # times his strength: with one that much stronger there is no fight
 
+    def company(self, s, hours=1.5):
+        """Whether anybody hostile that moves about was in sight of the house lately. From the den nothing of them is seen: that
+        nobody is in view there says nothing."""
+        return 0 <= self.sky.hours(s) - self.notes.trips.get("company", -99) < hours
+
     def sighted(self, s):
         """Such a one seen from home is remembered, whatever he is at: a headless horror stood 34 m from the window, and two
         minutes later he left the den for a snack."""
-        if s.get("creatures") and not self.walking.away(s) and (near := self.hunters(s)) and not self.at_large(s, .02):
+        if not s.get("creatures") or self.walking.away(s):
+            return
+        about = self.hostiles(s, 50)
+        idle = self.idle(s, about)
+        if any(c not in idle for c in about) and not self.company(s, .05):
+            self.notes.trips["company"] = self.sky.hours(s)
+            self.notes.trips_file.write_text(json.dumps(self.notes.trips))
+        if (near := self.hunters(s)) and not self.at_large(s, .02):
             self.about(self.sky.hours(s), [c["name"] for c in near])
             self.game.say(f"seen from the house: {self.who_is_about()}")
 
