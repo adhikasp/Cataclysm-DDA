@@ -546,14 +546,26 @@ class Household(unittest.TestCase):
         self.pilot.crafts.make = made.append
         self.pilot.gear.wear_bag()
         self.assertEqual(["makeshift sling"], made)
-        self.assertTrue(self.pilot.gear.bag_on())
+        self.assertIsNotNone(self.pilot.gear.bag_on())
         self.pilot.gear.wear_bag()
         self.assertEqual(1, len(made))
+
+    def test_a_backpack_goes_on_over_a_sling(self):
+        gear, on, worn = self.pilot.gear, [], ["makeshift sling"]
+        gear.armour, gear.put_on = lambda: None, lambda name: on.append(name) or True
+        lying = {"ok": True, "items": [{"dx": 1, "dy": 0, "names": ["in progress wicker backpack", "wicker backpack > stick", "makeshift sling"]}]}
+        gear.game.do = lambda _line: lying
+        gear.game.ask = lambda _line: {"worn": worn}
+        gear.wear_bag()
+        self.assertEqual(["wicker backpack"], on)
+        worn.append("wicker backpack")
+        gear.wear_bag()
+        self.assertEqual(1, len(on))
 
     def test_the_sheet_may_lie_in_another_room(self):
         gear, made, walked = self.pilot.gear, [], []
         here = self.game.s["pos"]
-        gear.armour, gear.bag_on = lambda: None, lambda: False
+        gear.armour, gear.bag_on = lambda: None, lambda: None
         gear.notes.store_tile = lambda: here
         gear.walking.to_floor = lambda tile: walked.append(tile) or True
         gear.crafts.make, gear.put_on = made.append, lambda _name: True
