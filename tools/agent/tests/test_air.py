@@ -44,7 +44,7 @@ class Gassed(Plot):
             self.s["effects"] = []
         r = super().__call__(line)
         if line.startswith("look"):
-            r["features"] = [f for f in r.get("features", []) if "gas" in f["name"]][:3]
+            r["features"] = [f for f in r.get("features", []) if "DANGER" in f["name"]][:3]
         return r
 
 
@@ -151,6 +151,20 @@ class Air(unittest.TestCase):
         self.p.air.met({"stopped": "tear gas in the way"}, "tear gas")
         self.assertGreater(self.g.s["pos"][0], 100)
         self.assertTrue(self.p.air.fouled([98, 99, 0]))
+
+    def test_smoke_bars_no_way(self):
+        """Lost fight no. 22: eight metres from his door he was told of gas there, and it was the smoke of his own fire."""
+        self.g.things = [(x, y, "DANGER: thick smoke") for x in (98, 99) for y in (98, 99, 100)]
+        self.assertTrue(self.p.air.foul(self.g.s, sure=True))
+        self.assertFalse(self.p.air.fouled([98, 99, 0]))
+        self.assertEqual("", self.p.air.no_way("goto @99,98 5"))
+
+    def test_past_the_gas_with_them_at_his_heels(self):
+        self.p.air.clear_out()
+        self.assertEqual("gas there", self.p.air.no_way("goto @100,99 5"))
+        self.g.s["creatures"] = [{**ZOMBIE, "dist": 2, "dx": 2, "dy": 0}]
+        self.assertEqual("", self.p.air.no_way("goto @100,99 5"))
+        self.assertEqual("gas there", self.p.air.no_way("goto @98,99 5"))
 
 
 if __name__ == "__main__":

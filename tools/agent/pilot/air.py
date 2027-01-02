@@ -14,6 +14,7 @@ from .part import Part
 class Air(Part):
     # what the game shows of it: the weakest of each gas has the same name. Thin smoke is that of his own cooking
     GAS = re.compile(r"DANGER: (.*\bgas\b|hazy cloud|hallucinogenic cloud|thick smoke|fungal haze|triffid pollen|.*icidal (mist|haze)|foul-smelling air)")
+    SMOKE = re.compile(r"DANGER: thick smoke")  # not to be stood in, but it poisons nobody who walks through it, and is soon gone
     AILING = re.compile(r"Tear Gas|\bBlind|Smoke Inhalation|Relax|Spores|Poisoned")
     GASP = re.compile(r"\binhal(e|ing)\b|got into your eyes")
     LINGERS, NEAR = 0.5, 2  # hours until he looks again whether it is gone; steps from it that are as bad as in it
@@ -25,11 +26,12 @@ class Air(Part):
 
     def clouds(self, radius):
         """The gas around, as offsets; the game tells of no more than the three nearest tiles of each kind."""
-        found = [(f["dx"], f["dy"]) for f in self.game.ask(f"look {radius}").get("features", []) if self.GAS.match(f["name"])]
-        if found:
+        bad = [(f["dx"], f["dy"], f["name"]) for f in self.game.ask(f"look {radius}").get("features", []) if self.GAS.match(f["name"])]
+        found = [(x, y) for x, y, _name in bad]
+        if lasting := [(x, y) for x, y, name in bad if not self.SMOKE.match(name)]:
             s = self.game.ask("state")
             (px, py, z), now = s["pos"], self.sky.hours(s)
-            self.seen |= {(px + x, py + y, z): now for x, y in found}
+            self.seen |= {(px + x, py + y, z): now for x, y in lasting}
         return found
 
     def fouled(self, tile, s=None):
@@ -47,7 +49,10 @@ class Air(Part):
             return ""
         s = self.game.ask("state")
         tile = [int(to[1]), int(to[2]), s["pos"][2]]
-        return "gas there" if tile != s["pos"] and self.fouled(tile, s) else ""
+        if tile == s["pos"] or not self.fouled(tile, s):
+            return ""
+        # with them at his heels a whiff of it is the lesser evil: barred from the way to his door by it, he ran into the crowd
+        return "" if tuple(tile) not in self.seen and self.foes.hostiles(s, 8) else "gas there"
 
     def met(self, r, why=""):
         """After each command: gas in the way, or a breath of it, whatever he was about to do. @return what goes for its answer then."""

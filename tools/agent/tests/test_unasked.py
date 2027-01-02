@@ -3,6 +3,7 @@ inside, a helper that only wanted the rifle in hand began the fight, and nobody 
 import unittest
 
 from pilot.fight import Fight
+from pilot.moves import go_home
 from pilot.part import Stop
 
 from . import test_fight
@@ -126,6 +127,29 @@ class Asked(test_fight.AFight):
         self.p.notes.base_file.write_text("[92, 100, 0]")
         self.stance = "leave"
         self.assertNotIn("go_home", self.turn({"dist": 2, "dx": 2}, outside=False)[1].every)
+
+    def test_no_way_home_that_only_leads_around_the_crowd(self):
+        """Lost fight no. 22: thirty times "home", from 9 m to 23 m away from it, and the breath gone."""
+        self.p.notes.base_file.write_text("[130, 100, 0]")
+        self.stance = "leave"
+        fight, t = self.turn({"dist": 6, "dx": -6})
+        self.assertIn("go_home", t.every)
+        self.g.s["pos"] = [100, 100, 0]
+        fight.came_nearer([99, 100, 0])
+        self.assertEqual([30, 0], fight.homeward)
+        for x in (92, 84, 76):
+            self.g.s["pos"] = [x, 100, 0]
+            fight.came_nearer([x + 8, 100, 0])
+        self.assertEqual([30, 24], fight.homeward)
+        self.assertNotIn("go_home", self.ways(fight))
+        self.g.s["pos"] = [98, 100, 0]  # ten steps from here lead nearer than ever
+        self.assertIn("go_home", self.ways(fight))
+
+    def ways(self, fight):
+        t = fight.look()
+        fight.weigh(t)
+        t.stance = self.stance
+        return [key for key, _text, _call in go_home(fight, t)]
 
 
 class Ordered(unittest.TestCase):

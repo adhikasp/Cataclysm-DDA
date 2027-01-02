@@ -251,6 +251,9 @@ def over_fence(f, t):
             "dead cannot climb, they have to break it or go around, and it gives a long lead", lambda: f.walking.climb_over(*fence[1:])
 
 
+ROUND = 20  # steps around a crowd, without coming nearer to the house, that will do
+
+
 @move
 def go_home(f, t):
     home, pos = f.notes.base_tile(), t.s["pos"]
@@ -265,7 +268,11 @@ def go_home(f, t):
         way, near = f.walking.way_home(t.s, home, t.foes, run)
         if not way or near < min(2, t.foes[0]["dist"] - 1.5):
             return  # every way leads into their arms
+        best, vain = f.homeward
+        if vain >= ROUND and min(max(abs(pos[0] + x - home[0]), abs(pos[1] + y - home[1])) for x, y in way) >= best:
+            return  # the crowd stands between: he ran "home" thirty times, in a wide arc around it, until his breath was gone
         yield "go_home", f"ten steps toward the house, {far} m away, around all enemies known of, " + \
+            (f"though the last {vain} steps that way have brought him no nearer than {best} m, " if vain >= ROUND / 2 else "") + \
             (f"none nearer than {near:.0f} m on it" if near < 30 else "none near it") + \
             "; its walls and doors slow them down, few can reach you there at once", lambda: f.walking.steps_home(t.s, home, run, way)
 
