@@ -173,12 +173,12 @@ class Picked(unittest.TestCase):
         """Aug 16: "take 20 x wild herbs" was "not there: x wild herbs", and so were eggs and mushrooms, five hundred times."""
         p, asked = pilot(Game()), []
         p.game.ask = lambda _cmd, *_a: {"category": "DEFAULTMODE", "messages": ["You harvest: wild herbs."]}
-        p.game.do = lambda cmd: asked.append(cmd) or {"items": [{"names": ["20 x wild herbs", "3 x painted turtle egg (fresh)"]}]}
+        p.game.do = lambda cmd: asked.append(cmd) or {"items": [{"names": ["200 x wild herbs", "20 x wild garlic (fresh)", "3 x painted turtle egg (fresh)"]}]}
         p.game.state = lambda: {"pos": [500, 500, 0]}
         p.gear.heed_room = lambda _r: None
         p.wilds.worth_taking = lambda names: names
         self.assertTrue(p.wilds.pick_plant([501, 500]))
-        self.assertEqual(["take wild herbs", "take painted turtle egg"], asked[1:])
+        self.assertEqual(["take wild garlic", "take painted turtle egg"], asked[1:])  # herbs feed nobody, and 200 of them took the room of four handfuls of berries
 
 
 class Bags(unittest.TestCase):

@@ -17,7 +17,7 @@ class Wilds(Part):
     BARREN = r"harvested|dead|young|sapling|seedling|(?<!sun)flower|stump|wild ?life"
     LEASH = 4  # map tiles from where the picking began
     BERRY = r"(?:straw|black|rasp|huckle|blue|mul|elder|goose|cran)berr|mayapple"
-    MOST_BERRIES = 50  # they keep for two days and a half: no more than is eaten by then
+    MOST_BERRIES = 100  # for each: they keep for two days and a half, and forty of them are a day's food
     REGROWS = 240  # hours
 
     def start(self):
@@ -81,7 +81,7 @@ class Wilds(Part):
                 continue
             look = self.game.do("look 45")
             cx, cy, _z = look["center"]
-            if where and not sated and self.berries() >= self.MOST_BERRIES:
+            if where and not sated and self.berries() >= self.MOST_BERRIES * self.people.mouths():
                 sated = True
                 self.game.say("berries enough for two days: only what keeps from here on")
             spoils = lambda name: sated and re.search(self.BERRY, name, re.I)
@@ -310,7 +310,7 @@ class Wilds(Part):
         look = self.game.do("look 1")
         food = [self.foes.short(n) for i in look["items"] for n in i["names"]
                 if re.search(r"cattail|lotus|berr|egg|mushroom|dandelion|burdock|acorn|nut\b|nuts\b|apple|pear|cherr|"
-                             r"peach|plum|apricot|grape|wild veg|wild root|wild herb|garlic|onion|corn|potato|tomato|"
+                             r"peach|plum|apricot|grape|wild veg|wild root|garlic|onion|corn|potato|tomato|"
                              r"carrot|squash|pumpkin|chicory|sunflower|artichoke", n, re.I)]
         for name in dict.fromkeys(self.worth_taking(food)):
             self.gear.heed_room(self.game.do(f"take {name}"))
