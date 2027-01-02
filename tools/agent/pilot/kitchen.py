@@ -233,21 +233,38 @@ class Kitchen(Part):
         at = self.notes.trips.get("at_fire")
         if not at or self.foes.hostiles(self.game.state(), 20):
             return
-        self.walking.to_floor(at)
-        self.work.undisturbed(f"goto @{at[0]},{at[1]}")
-        if self.game.state()["pos"] != at:
-            return
-        here = [n for i in self.game.ask("look 1")["items"] if (i["dx"], i["dy"]) == (0, 0) for n in i["names"]]
-        names = [re.sub(r"^\d+ x |^[\d.]+ ?(?:m?L|lbs) ", "", n).split(" > ")[0] for n in here
-                 if not re.search(r"splintered wood|plank|wood block|stick$|twig|log$|ash|rock$|water.* \[[\d.]+ L\]", n)]  # nor what was spilled
-        if names:
-            self.walking.grab(", ".join(dict.fromkeys(names)), "@{},{}".format(*self.notes.store_tile()))
-            self.walking.to_floor(self.notes.store_tile())
+        brought, store = [], self.notes.store_tile()
+        for _ in range(3):  # on Aug 3 the load was let go at the second step, and all the water stood outside for eleven hours
+            self.walking.to_floor(at)
+            self.work.undisturbed(f"goto @{at[0]},{at[1]}")
+            if self.game.state()["pos"] != at:
+                return
+            names = [n for n in self.underfoot()
+                     if not re.search(r"splintered wood|plank|wood block|stick$|twig|log$|ash|rock$|water.* \[[\d.]+ L\]", n)]  # nor what was spilled
+            if not names:
+                break
+            self.walking.grab(", ".join(dict.fromkeys(names)), "@{},{}".format(*store))
+            self.walking.to_floor(store)
             self.notes.at_base()
             self.walking.let_go()
-        if self.game.state()["pos"] == self.notes.store_tile() or not names:
-            del self.notes.trips["at_fire"]
-            self.game.say("brought home from the fire place: " + (", ".join(names) or "nothing"))
+            if self.game.state()["pos"] != store:
+                return
+            bare = lambda n: re.sub(r" \(.*", "", n)
+            home = {bare(n) for n in self.underfoot()}
+            brought += [n for n in names if bare(n) in home]
+            left = [n for n in names if bare(n) not in home]
+            if not left:
+                break
+            self.game.say("did not come along from the fire place: " + ", ".join(left))
+        else:
+            return
+        del self.notes.trips["at_fire"]
+        self.game.say("brought home from the fire place: " + (", ".join(dict.fromkeys(brought)) or "nothing"))
+
+    def underfoot(self):
+        """What lies on his own tile, by name without numbers and contents."""
+        return [re.sub(r"^\d+ x |^[\d.]+ ?(?:m?L|lbs) ", "", n).split(" > ")[0] for i in self.game.ask("look 1")["items"]
+                if (i["dx"], i["dy"]) == (0, 0) for n in i["names"]]
 
     def bring_pot(self):
         """Nothing boils without a pot: one that lies elsewhere on this floor of the house is fetched to the fire."""
