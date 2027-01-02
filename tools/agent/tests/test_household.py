@@ -141,6 +141,19 @@ class Household(unittest.TestCase):
         kitchen.walking.grab = lambda *_a: self.fail("carried")
         self.assertFalse(kitchen.cook_apart(True))
 
+    def test_with_little_ready_to_eat_what_is_raw_is_cooked(self):
+        kitchen, asked = self.pilot.kitchen, []
+        kitchen.notes.trips["hearth"] = self.game.s["pos"]
+        kitchen.to_cook = lambda: [(38, "handfuls? of elderberries", "cooked elderberries", True)]
+        kitchen.sky.dark = lambda *_a: False
+        kitchen.people.mouths = lambda: 2
+        kitchen.mind.judge = lambda _topic, _facts, _ask, _options, rule, **_k: asked.append(rule) or "later"
+        for left in (11, 40):
+            kitchen.food_left = lambda left=left: left
+            kitchen.notes.trips.pop("cook_later", None)
+            self.assertFalse(kitchen.cook_apart())
+        self.assertEqual(["cook", "later"], asked)
+
     def test_one_that_holds_is_left_for_the_next(self):
         self.trees((105, 100), (110, 100))
         self.pilot.crafts.smash_on = lambda tile, name: tile == "@110,100" and self.standing.discard((110, 100))
