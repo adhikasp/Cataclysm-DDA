@@ -16,14 +16,20 @@ class Foes(Part):
     SHOOTS = "thorny|spitter|shocker|feral|turret|soldier"
     BREATHES = r"^(?!.*(?:zombi|skelet)).*(?:feral|maniac|murderer|scientist|survivalist|militia|bandit|raptor|wolf|coyote|cougar|bear|moose)"  # the dead do not mind the gas
     ARMORED = r"amalgamation|soldier|armou?red|kevlar|skeletal juggernaut|riot|swat"
+    SWIMMERS = r"jawed terror|abyssal terror|seweranha|naiad|nether fish|waterbed skulker|giant (?:carp|salmon|water )|(?:huge|leaper) salmon"  # never leave the water
     PREY = r"^(\w+ chick\b|chick\b|chicken|rooster|duck|goose|turkey|pheasant|grouse|quail|pigeon|rabbit|hare|cottontail|squirrel|groundhog|woodchuck)"
 
     def start(self):
         self.enemies = set()  # kinds that were hostile; one that bites and backs off is "neutral" meanwhile
         self.shrugged = self.notes.trips.setdefault("shrugged", {})  # name: how often the usual weapon did it no harm
 
+    def bound(self, s, c):
+        """Whether it swims over there and cannot come after him: an undead shark at 70 times his strength is nothing to whoever
+        stands two steps from the bank."""
+        return c["dist"] > 2 and "water" not in s.get("standing_on", "") and bool(re.search(self.SWIMMERS, c["name"]))
+
     def hostiles(self, s, within=60):
-        return [c for c in s.get("creatures", []) if c["dist"] <= within and not c.get("dz") and
+        return [c for c in s.get("creatures", []) if c["dist"] <= within and not c.get("dz") and not self.bound(s, c) and
                 (c["attitude"] == "hostile" or c["attitude"] == "neutral" and not c.get("person") and
                  # one that stands right here in between bites blocks the way just the same
                  (c["name"] in self.enemies or c["dist"] <= 25 and "raptor" in c["name"] or c["dist"] <= 2 and first_match(DANGER, c["name"], None) is not None))]
