@@ -578,6 +578,9 @@ void write_creatures( JsonOut &json )
             json.member( "person", true );
             json.member( "follows", person->is_player_ally() );
             json.member( "mood", npc_attitude_name( person->get_attitude() ) );
+            if( person->in_sleep_state() ) {  // they still "follow", and stay where they lie
+                json.member( "asleep", true );
+            }
             const item_location held = person->get_wielded_item();
             json.member( "wields", held ? plain( held->tname() ) : "" );
         }

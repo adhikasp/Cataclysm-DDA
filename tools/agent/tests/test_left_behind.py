@@ -48,6 +48,48 @@ class LeftBehind(unittest.TestCase):
         self.assertIn("lost", self.known)
         self.assertEqual(1, self.people.mouths())
 
+    def asleep(self, **more):
+        """Sep 5: she lay beside the store and still "followed": he went up the stairs and out of the house without her."""
+        self.friend(asleep=True, **more)
+        self.orders = []
+
+        def order(text, name):
+            self.orders.append(text)
+            if "wake" in text:
+                self.friend(**more)
+            return True
+        self.people.order = order
+
+    def test_who_sleeps_is_woken_before_a_trip_together(self):
+        self.asleep(dist=2, dx=-2)
+        self.pilot.mind.judge = lambda *_a, **_k: "along"
+        self.people.company("pick berries")
+        self.assertEqual(["Tell .* to wake up"], self.orders)
+
+    def test_who_guards_the_house_may_sleep_on(self):
+        self.asleep(dist=2, dx=-2, mood="Ignoring")
+        self.pilot.mind.judge = lambda *_a, **_k: "guard"
+        self.people.company("pick berries")
+        self.assertEqual([], self.orders)
+
+    def test_who_sleeps_at_home_is_not_waited_for_on_the_way_to_the_fire(self):
+        self.asleep(dist=9, dx=-9)
+        self.pilot.walking.away = lambda _s: False
+        self.assertEqual([], self.people.party(self.pilot.game.state()))
+        self.assertEqual([], self.orders)
+
+    def test_who_fell_asleep_on_the_road_is_woken_and_comes(self):
+        self.asleep(dist=9, dx=-9)
+        self.pilot.walking.away = lambda _s: True
+        self.assertEqual([NAME], self.people.party(self.pilot.game.state()))
+        self.assertEqual(["Tell .* to wake up"], self.orders)
+
+    def test_nobody_is_shouted_awake_with_an_enemy_near(self):
+        self.asleep(dist=2, dx=-2)
+        self.game.s["creatures"].append(self.game.enemy(dist=9, dx=9, dy=0))
+        self.people.wake(self.pilot.game.state())
+        self.assertEqual([], self.orders)
+
     def test_nobody_is_waited_for_with_an_enemy_about(self):
         self.game.s["creatures"].append(self.game.enemy(dist=9, dx=9, dy=0))
         self.people.regroup([NAME])
