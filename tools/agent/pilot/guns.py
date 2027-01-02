@@ -18,6 +18,7 @@ class Guns(Part):
 
     def start(self):
         self.shots = 0
+        self.drained = False  # the stun gun, found out in a fight
 
     def at_hand(self):
         """The guns at hand with rounds in them: [(rounds, name)], the one in hand first, then the fullest."""
@@ -240,10 +241,15 @@ class Guns(Part):
         r = self.game.ask("use stun gun")
         if r.get("category") == "UILIST":  # which one of them
             r = self.game.ask("pick 1")
-        if not r.get("ok") or "irection" not in json.dumps(r):
+        if r.get("ok") and "irection" in json.dumps(r):
+            r = self.game.do("act " + self.combat.STEPS[foe["dx"], foe["dy"]])
+            if "nothing happens" not in str(r.get("messages")):
+                return r["ok"]
+        elif r.get("category", "DEFAULTMODE") != "DEFAULTMODE":
             self.game.ask("act QUIT")
-            return False
-        return self.game.do("act " + self.combat.STEPS[foe["dx"], foe["dy"]])["ok"]
+        # The empty one costs no time, so it was tried twenty times over while two of them held him
+        self.drained = self.drained or bool(re.search(r"\b0 charges|nothing happens", str(r.get("messages"))))
+        return False
 
     def reload(self, name):
         """Load it, with the fullest magazine at hand, else with the first that fits; answers whether that worked."""

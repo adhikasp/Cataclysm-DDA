@@ -2,7 +2,7 @@
 import unittest
 
 from pilot.fight import Fight, Turn
-from pilot.moves import MOVES, draw_gun, take_weapon
+from pilot.moves import MOVES, draw_gun, take_weapon, zap
 
 from .fake import ZOMBIE, Game, pilot
 from .test_mind import Model
@@ -47,11 +47,64 @@ class AFight(unittest.TestCase):
                 t.options[key], t.calls[key] = text, call
         t.every = dict(t.options)
         fight.keep_to(t)
-        t.away = next((k for k in ("go_home", "walk_away", "run_away") if k in t.options), None)
+        t.away = next((k for k in fight.AWAY if k in t.options), None)
         return fight, t
+
+    def outside_his_door(self, *foes, **state):
+        """Where death No. 7 began: he stands six steps from the door in the east wall of his house."""
+        rows = [list("." * 41) for _ in range(41)]
+        for x in range(2, 15):
+            for y in range(10, 27):
+                rows[y][x] = "#" if x in (2, 14) or y in (10, 26) else "."
+        rows[18][14] = "+"
+        self.p.notes.trips["doors"] = [[100, 98]]
+        self.p.notes.base_file.write_text("[92, 100, 0]")
+        return self.turn(*foes, pos=[106, 100, 0], outside=True, map=["".join(r) for r in rows], **state)
+
+    CHASE = {"name": "zombie child", "dist": 6, "dx": 6, "dy": 6, "pace": 1.4}, {"dist": 14, "dx": 14, "dy": -9, "pace": 1.1}
 
     def rule(self, fight, t):
         return next(k for k in fight.rules(t) if k)
+
+    def test_his_own_door_is_nearer_than_they_are(self):
+        self.odds, self.p.refuge.plight = 1.5, lambda _s: "has lost much blood"
+        self.p.combat.encounter = lambda *_a: self.fail("nothing to weigh")
+        self.stance = "leave"
+        fight, t = self.outside_his_door(*self.CHASE)
+        self.p.mind.pick = lambda *_a: self.fail("nor to pick")
+        self.assertEqual(("indoors", "indoors"), (t.away, fight.choose(t)))
+        shut, self.p.house.shut = [], lambda *door: shut.append(door) or ""
+        t.calls["indoors"]()
+        self.assertEqual(([99, 98], [(100, 98, "open")]), (self.g.s["pos"][:2], shut))
+
+    def test_not_to_a_door_where_they_are_first(self):
+        _fight, t = self.outside_his_door({"name": "zombie dog", "dist": 5, "dx": -5, "dy": 2, "pace": 1.8})
+        self.assertNotIn("indoors", t.options)
+
+    def test_hale_and_against_few_his_door_is_one_way_of_several(self):
+        fight, t = self.outside_his_door({"dist": 6, "dx": 6, "pace": .9})
+        self.assertIn("indoors", t.options)
+        self.assertFalse(t.saved)
+        self.assertNotEqual("indoors", self.rule(fight, t))
+
+    def test_stopped_on_the_way_to_the_door_he_tries_again(self):
+        _fight, t = self.outside_his_door(*self.CHASE)
+        self.p.walking.steps_to = lambda *_a: self.g.s.update(pos=[103, 99, 0]) or True
+        self.assertTrue(t.calls["indoors"]())
+        self.assertIn("indoors", self.outside_his_door(*self.CHASE)[1].options)
+
+    def test_an_empty_stun_gun_is_tried_once(self):
+        guns, said = self.p.guns, ["Your stun gun has 0 charges, but needs 2."]
+        ask, guns.game = guns.game, type("G", (), {"ask": lambda _s, line: self.g.asked.append(line) or {"ok": True, "category": "DEFAULTMODE", "messages": said}})()
+        self.assertFalse(guns.zap({"dx": 1, "dy": 0}))
+        guns.game = ask
+        self.assertTrue(guns.drained)
+        self.assertNotIn("act QUIT", self.g.asked)
+        fight, t = self.turn({"dist": 1, "dx": 1}, wielding="nothing")
+        fight.stunner = True
+        self.assertEqual([], list(zap(fight, t)))
+        guns.drained = False
+        self.assertEqual(1, len(list(zap(fight, t))))
 
     def test_struck_until_it_is_dead(self):
         self.g.enemy(dist=1, dx=1)

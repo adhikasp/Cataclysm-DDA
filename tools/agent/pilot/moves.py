@@ -46,7 +46,7 @@ def spray(f, t):
 
 @move
 def zap(f, t):
-    for i, c in enumerate(t.near if f.stunner else []):
+    for i, c in enumerate(t.near if f.stunner and not f.guns.drained else []):
         armored = f.foes.shrugged.get(c["name"], 0) >= 2 or re.search(f.foes.ARMORED, c["name"], re.I)
         if armored or t.in_hand or t.s["wielding"] == "nothing":
             yield f"zap_{i + 1}", f"the stun gun on the {c['name']}: " + ("armor that shrugs off blows does not help it, and" if armored else
@@ -141,6 +141,10 @@ def behind_a_door(f, t):
     if all(re.search(shut_out, c["name"], re.I) for c in t.foes[:3]) and (door := f.house.open_door(t.s, t.foes)):
         yield "shut_door", "shut the open door next to you, with all of them on the other side: they cannot open doors", \
             lambda: not f.house.shut(*door)
+    elif t.haven:
+        n, door, behind = t.haven
+        yield "indoors", f"{n} steps to the door of your own house, in, and shut it behind you before any of them is there", \
+            lambda: f.house.go_in(door, behind, n + 3, t.runs)
     elif not t.crawls and t.pressed and any(re.search(shut_out, c["name"]) for c in t.foes) and \
             not 0 <= f.sky.hours(t.s) - f.combat.sheltered < .5 and (door := f.house.shelter(t.s)):
         yield "indoors", f"{door[0]} steps through a door, and shut it: it cannot open doors", lambda: f.house.go_in(*door[1:])

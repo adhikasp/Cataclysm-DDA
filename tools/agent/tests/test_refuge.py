@@ -104,8 +104,9 @@ class Waiting(unittest.TestCase):
                 x, y = map(int, line.split()[1][1:].split(","))
                 self.assertLessEqual(min(max(abs(x - 100), abs(y - 100)), max(abs(x - 99), abs(y - 94))), 4, line)
 
-    def recovering(self, litres, meals=9, **state):
+    def recovering(self, litres, meals=9, hour=10, **state):
         g = Game(**{**SHOCK, **state})
+        g.minutes = hour * 60.
         p = pilot(g)
         p.notes.den_file.write_text("[99, 94, 0]")
         p.water.water_left, p.kitchen.food_left, p.water.water_known = lambda: litres, lambda: meals, lambda: True
@@ -125,6 +126,10 @@ class Waiting(unittest.TestCase):
         self.recovering(0, thirst="Very thirsty")
         self.assertEqual("stay", self.ruled[0])
         self.recovering(0, thirst="Dehydrated")
+        self.assertEqual("stay", self.ruled[0])  # by day, where all of them see him: death No. 7
+        self.recovering(0, hour=22, thirst="Dehydrated")
+        self.assertEqual("water", self.ruled[0])
+        self.recovering(0, thirst="Parched")  # he would not live to see the night
         self.assertEqual("water", self.ruled[0])
 
     def test_short_of_food_is_said_and_plenty_is_not(self):

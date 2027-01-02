@@ -174,8 +174,11 @@ class Combat(Part):
             self.weighed = 0
             return
         near = min(foes, key=lambda c: c["dist"])
+        # What is at home will keep: in this state nobody is asked, and a "walk on" from before does not count any more.
+        # Only whoever dies of thirst or hunger there has something to gain by going on.
+        back = bool(hurt) and not re.search("parched|starving", s["thirst"] + s["hunger"], re.I)
         # thought over already, and not worse: of a far crowd one more comes into view at every step
-        if odds <= (1.25 if near["dist"] < .75 * self.weighed_at else 1.6) * self.weighed:
+        if not back and odds <= (1.25 if near["dist"] < .75 * self.weighed_at else 1.6) * self.weighed:
             return
         x, y, _z = s["pos"]
         at = [(x + near["dx"]) // 24, (y + near["dy"]) // 24]
@@ -186,7 +189,7 @@ class Combat(Part):
         if at != [x // 24, y // 24]:
             options["go_around"] = "walk on, but in a wide circle around them"
         fast = [c["name"] for c in foes if self.foes.pace(c) >= 1.25]
-        choice = self.mind.judge("way", f"{self.foes.describe(s, foes)} Together they are {odds:.1f} times as strong as the survivor "
+        choice = "turn_back" if back else self.mind.judge("way", f"{self.foes.describe(s, foes)} Together they are {odds:.1f} times as strong as the survivor "
                             f"in the open (1 is an even fight). Faster than the survivor: {', '.join(fast) or 'none of them'}. "
                             f"{f'In what state he is: {hurt}; slow and weak, one fight may be the last. ' if hurt else ''}"
                             f"{'It is dark, few see farther than 3 tiles.' if self.sky.dark(s) else 'It is light, they see far.'} "

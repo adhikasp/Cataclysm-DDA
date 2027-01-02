@@ -248,6 +248,25 @@ class House(Part):
                     best = n + 2, (px + x, py + y, f["name"]), (px + behind[0], py + behind[1])
         return best
 
+    def haven(self, s, foes, run=False):
+        """The nearest door of his own house that he is through and has shut before any of @p foes is there, like `shelter`, or None.
+        Away from "them" is no goal: that once led him six steps from his own door all around the house, with the quick ones behind him."""
+        home, (px, py, z), (rx, ry) = self.notes.base_tile(), s["pos"], s["map_radius"]
+        if not s["outside"] or not home or home[2] != z:
+            return None
+        steps, best = self.spread(s, [(0, 0)]), None
+        for x, y in ((a - px, b - py) for a, b in self.notes.trips.get("doors", [])):
+            if abs(x) > rx or abs(y) > ry or s["map"][y + ry][x + rx] not in "+'":
+                continue
+            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                front, behind = (x + dx, y + dy), (x - dx, y - dy)
+                n = steps.get(front, 99) + 2
+                if n <= 22 and (not best or n < best[0]) and abs(behind[0]) <= rx and abs(behind[1]) <= ry and \
+                        s["map"][behind[1] + ry][behind[0] + rx] in ".`',!$" and \
+                        all(max(abs(x - c["dx"]), abs(y - c["dy"])) - n * self.foes.pace(c) / (2 if run else 1) > 1 for c in foes):
+                    best = n, (px + x, py + y, "open"), (px + behind[0], py + behind[1])
+        return best
+
     def open_door(self, s, foes):
         """An open door next to us that has all of @p foes on its other side, or None."""
         px, py = s["pos"][:2]
@@ -258,12 +277,16 @@ class House(Part):
                 return px + x, py + y, f["name"]
         return None
 
-    def go_in(self, door, behind):
+    def go_in(self, door, behind, steps=12, run=False):
         """Through that door, and shut it at once. Not tried again soon if it fails: what came in with us has to be fought."""
         before, self.combat.sheltered = self.combat.sheltered, self.sky.hours(self.game.state())
-        if not self.walking.steps_to(self.game.state(), behind, 12):
-            return False
+        with self.walking.hurry(run):
+            if not self.walking.steps_to(self.game.state(), behind, steps):
+                return False
         s = self.game.state()
+        if s["outside"] and s["pos"][:2] != list(behind):  # stopped on the way by the sight of one more: looked at anew from here
+            self.combat.sheltered = before
+            return True
         if s["pos"][:2] == list(behind) and not any((s["pos"][0] + c["dx"], s["pos"][1] + c["dy"]) == door[:2]
                                                     for c in self.foes.hostiles(s, 2)):
             if not self.shut(*door):

@@ -1,12 +1,15 @@
 """Enemies near the way: thought over once, and again only when it gets worse."""
 import unittest
 
+from pilot.part import Stop
+
 from .fake import Game, pilot
 
 
 class NearTheWay(unittest.TestCase):
     def setUp(self):
-        self.p, self.asked = pilot(Game()), []
+        self.g = Game()
+        self.p, self.asked = pilot(self.g), []
         self.p.mind.judge = lambda kind, *_a, **_k: self.asked.append(kind) or "walk_on"
 
     def meet(self, odds, dist):
@@ -34,13 +37,18 @@ class NearTheWay(unittest.TestCase):
         self.assertEqual("go_around", ruled[0][0])
 
     def test_badly_hurt_he_turns_back_at_the_first_one(self):
-        """Death No. 6: half his blood gone, he walked on in a wide circle around what he could not outrun."""
-        ruled = []
-        self.p.mind.judge = lambda _kind, _text, _ask, options, rule, **_k: ruled.append(rule) or rule
+        """Deaths No. 6 and 7: half his blood gone, he walked on past what he could not outrun, the second time because
+        the decider had overruled the rule. Nobody is asked any more, and no earlier "walk on" counts."""
+        self.meet(.9, 25)
         self.p.foes.pace, self.p.refuge.plight = lambda _c: 1.5, lambda _s: "has lost much blood"
-        with self.assertRaises(Exception):
-            self.meet(.3, 25)
-        self.assertEqual(["turn_back"], ruled)
+        for _ in range(2):
+            with self.assertRaisesRegex(Stop, "too many on the way"):
+                self.meet(.3, 25)
+        self.assertEqual(["way"], self.asked)
+
+    def test_badly_hurt_and_dying_of_thirst_he_may_go_on(self):
+        self.g.s["thirst"], self.p.refuge.plight = "Parched", lambda _s: "has lost much blood"
+        self.assertEqual(1, self.meet(.3, 25))
 
     def test_few_are_no_question(self):
         self.assertEqual(0, self.meet(.5, 10))

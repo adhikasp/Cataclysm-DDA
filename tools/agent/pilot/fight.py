@@ -46,6 +46,8 @@ class Fight(Part):
         self.asked_odds = 0  # ask about the odds again only when they got worse than this
         self.dents = []  # health of the nearest one, turn by turn: blows that change nothing are given up
 
+    AWAY = "indoors", "go_home", "walk_away", "run_away"  # his own door first: every other way only goes on
+
     def news(self):
         """The game's messages since it began."""
         return self.game.messages[self.first:]
@@ -80,7 +82,7 @@ class Fight(Part):
             for key, text, call in possible(self, t):
                 if key not in self.useless:
                     t.options[key], t.calls[key] = text, call
-        t.stance, fresh = self.combat.encounter(t.s, t.foes, t.options, t.odds) if t.options else (None, False)
+        t.stance, fresh = ("leave", False) if t.saved else self.combat.encounter(t.s, t.foes, t.options, t.odds) if t.options else (None, False)
         if fresh:  # the answer may have taken a while, and moves by hand
             return AGAIN
         t.every = dict(t.options)
@@ -94,7 +96,7 @@ class Fight(Part):
                                self.foes.describe(t.s, t.foes))
             self.useless.clear()
             return AGAIN
-        t.away = next((k for k in (("carry_on", "walk_away") if t.plods else ()) + ("go_home", "walk_away", "run_away") if k in t.options), None)
+        t.away = next((k for k in (("carry_on", "walk_away") if t.plods else ()) + self.AWAY if k in t.options), None)
         choice = self.choose(t)
         if not choice:
             return AGAIN
@@ -187,6 +189,11 @@ class Fight(Part):
         self.dents = (self.dents + [((foes[0]["name"], killed), self.body.bars(foes[0]["health"]))])[-11:]  # the next of its kind is another one
         t.futile = len(self.dents) == 11 and len({d[0] for d in self.dents}) == 1 and self.dents[-1][1] >= self.dents[0][1] and \
             sum(m.startswith(("hit", "stab")) for m in self.moves[-10:]) >= 7
+        # his own door while there is time for it: hurt, or against too many, that is not weighed against anything
+        t.runs = t.breath >= 1.5 and s.get("can_run", True)
+        tried = 0 <= self.sky.hours(s) - self.combat.sheltered < .5
+        t.haven = None if t.held or tried else self.house.haven(s, foes) or t.runs and self.house.haven(s, foes, True) or None
+        t.saved = bool(t.haven) and bool(self.refuge.plight(s) or t.odds > 1)
         t.can_leave = not t.crawls and (not t.pressed or t.swarm or t.futile)
         t.holds = t.sides <= 1 and len(foes) == 1 and t.odds <= 2 and self.body.worst_hp(s) >= 3.5  # alone with one, in a doorway
 
@@ -232,6 +239,8 @@ class Fight(Part):
 
     def choose(self, t):
         """The model picks, by the side of the rule; whoever watches when that is not good enough. @return the move, or None to look again."""
+        if t.saved and "indoors" in t.options and not (self.orders and self.orders[0] in t.every):
+            return "indoors"
         rule = next(k for k in self.rules(t) if k)
         text = self.tell(t)
         choice = self.mind.pick("move", text, "Which move is best for the survivor now? Kill what can be "
