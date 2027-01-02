@@ -252,7 +252,11 @@ class Walking(Part):
             if target.startswith("@"):  # one tile, maybe rooms away: look again at each edge of sight
                 before = self.game.state()["pos"]
                 r = self.game.do("goto " + target)
-                if (pos := self.game.state()["pos"])[:2] == [int(n) for n in target[1:].split(",")]:
+                pos = self.game.state()["pos"]
+                if max(abs(pos[i] - before[i]) for i in (0, 1)) > 30:  # as far as he can see in one go: too far to look round only at the end
+                    self.people.regroup(along)
+                    pos = self.game.state()["pos"]
+                if pos[:2] == [int(n) for n in target[1:].split(",")]:
                     self.game.say(f"arrived: {target}")
                     return
                 if pos == before:
@@ -711,6 +715,7 @@ class Walking(Part):
                 if target == "0 0":
                     return {"ok": True, "note": "at the water there"}
             r = self.game.do("travel " + target)
+        self.people.fell_behind(r)
         return r
 
     def out_of_storm(self, s):
