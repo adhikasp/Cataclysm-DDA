@@ -95,19 +95,18 @@ class Water(unittest.TestCase):
 
     def test_empty_bottles_seen_are_fetched_while_few_are_at_home(self):
         """Sep 1: a can of raw water and one jar: half of every litre that was boiled went onto the ground."""
-        home = [3984, 2387, 0]
         for lying, offered in ((["plastic jerrycan > 4.75L water", "0.5 L glass jar > clean water"], 1), (["gallon jug", "plastic jerrycan"], 1),
                                (["2 x gallon jug", "plastic jerrycan"], 0), (["3 x gallon jug > clean water"], 0)):
             with self.subTest(lying):
                 p = pilot(Game(pos=[3973, 2392, -1]))
-                p.notes.base_tile = lambda: home
+                p.notes.base_tile = lambda: [3973, 2392, -1]
                 ask = p.game.ask
                 p.game.ask = lambda line, lying=lying, ask=ask: {"items": [{"names": lying}]} if line == "look 1" else \
                     {"inventory": []} if line.startswith("inv") else ask(line)
                 p.places.way_facts, p.places.avoided = lambda *_a: "a short way", lambda *_a: False
                 p.notes.trips["owned"] = {"150,101": "a commune"}
                 p.notes.seen = {"3946,2345,0": ["glass bottle", "rock"], "3952,2341,0": ["very small plastic bottle"], "3603,2431,0": ["plastic canteen"],
-                                "4024,2370,1": ["glass bottle"], "3983,2387,0": ["plastic bottle"], "3613,2465,0": ["plastic bottle > 1L ammonia"]}
+                                "4024,2370,1": ["glass bottle"], "3974,2391,0": ["plastic bottle"], "3613,2465,0": ["plastic bottle > 1L ammonia"]}
                 trips = p.water.vessel_trips()
                 self.assertEqual(offered, len(trips))
                 self.assertTrue(all("the empty glass bottle seen there" in what for what, _go in trips))
