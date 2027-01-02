@@ -218,14 +218,14 @@ class Water(Part):
     def litres(self, radius=0):
         """How much water stands at the store, or within @p radius of where he is. On the way: what stood there last."""
         if not radius:
-            if self.stock is not None and self.walking.away(self.game.state()):
-                return self.stock
+            if self.walking.away(self.game.state()):  # counting is no reason to walk home, five steps from a full tub
+                return self.stock if self.stock is not None else self.notes.trips.get("stock", 0)
             self.house.home()
         names = [n for i in self.game.ask(f"look {radius or 1} water").get("items", []) for n in i["names"]]
         found = [re.search(r"^(?:(\d+) x )?.*> (?:([\d.]+) ?(m?)L )?(?:clean )?water\b(?! purif| faucet| heater)", n) for n in names]
         much = sum(int(m[1] or 1) * float(m[2] or .25) / (1000 if m[3] else 1) for m in found if m)
         if not radius:
-            self.stock = much
+            self.stock = self.notes.trips["stock"] = much
         return much
 
     def water_left(self):
@@ -316,7 +316,8 @@ class Water(Part):
         risk = {(x, y): self.foes.met(home, [(x // 24 - home[0], y // 24 - home[1])], now) for _much, x, y, _z in spots}
         stock = self.water_left()  # counted here: counting means walking to the store
         for tried in range(4):
-            left = sorted((-min(10, much) / (3 + max(abs(x - hx), abs(y - hy)) / 24) / (1 + risk[x, y] / 5), x, y)
+            px, py, _pz = self.game.state()["pos"]  # out there already, what lies near him counts, not what lies near home
+            left = sorted((-min(10, much) / (3 + max(abs(x - px), abs(y - py)) / 24) / (1 + risk[x, y] / 5), x, y)
                           for much, x, y, z in {s[1:]: s for s in spots}.values()  # the amount seen there, if one was
                           if z in (0, hz) and not self.places.avoided(x // 24, y // 24) and not self.notes.owned(x, y)
                           and not 0 <= now - failed.get(f"{x},{y}", -99) <= (2 if self.desperate else 24))

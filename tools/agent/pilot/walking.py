@@ -660,7 +660,7 @@ class Walking(Part):
                 r = self.game.do(f"goto @{x},{y} 1")
                 if r["ok"] and self.game.state()["pos"] != s["pos"]:
                     continue
-                if smoke < 8:
+                if smoke < 8 and not self.away(s):  # out there it is a shelf or a wall, and no waiting clears it
                     smoke += 1
                     self.game.do("act pause 60")
                     continue
