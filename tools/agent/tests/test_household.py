@@ -57,6 +57,40 @@ class Household(unittest.TestCase):
         clock[0] += 12
         self.assertFalse(fire.woodless())
 
+    def test_what_was_carried_to_a_fire_without_wood_comes_home(self):
+        kitchen, x = self.pilot.kitchen, self.game.s["pos"]
+        kitchen.notes.trips["hearth"] = [x[0] + 1, x[1], x[2]]
+        kitchen.to_cook = lambda: [(9, "raw", "dish", True)]
+        kitchen.walking.grab = kitchen.walking.let_go = lambda *_a, **_k: None
+        kitchen.walking.to_floor = lambda _at: None
+        kitchen.work.undisturbed = lambda *_a, **_k: True
+        kitchen.fire.HEARTH = ["pan"]
+        answer = self.pilot.game.ask
+        self.pilot.game.ask = lambda line: {"features": [{"dx": 1, "dy": 0}]} if line == "look 1 pan" else answer(line)
+        home = []
+        kitchen.from_fire = lambda: home.append(kitchen.notes.trips.get("at_fire"))
+
+        def no_wood(_tile):
+            raise Stop("no wood in the house")
+        kitchen.cook_on = no_wood
+        with self.assertRaisesRegex(Stop, "no wood"):
+            kitchen.cook_apart(True)
+        self.assertEqual(2, len(home))  # once before, and once after it broke off
+        self.assertTrue(home[1])
+        self.assertIsNone(kitchen.fire.fire_side)
+
+    def test_no_trip_for_water_while_it_stands_at_the_fire(self):
+        water = self.pilot.water
+        water.notes.trips["at_fire"] = water.notes.base_tile()
+        water.walking.away = lambda _s: False
+        water.house.home = lambda: None
+        brought = []
+        water.kitchen.from_fire = lambda: brought.append(1)
+        water.water_left = lambda: 4.0
+        water.mind.judge = lambda *_a, **_k: self.fail("asked where to fetch water")
+        water.provide(True)
+        self.assertEqual([1], brought)
+
     def test_no_tree_with_somebody_about_or_in_the_dark(self):
         self.trees((105, 100))
         self.game.enemy(dx=15, dy=0, dist=15)

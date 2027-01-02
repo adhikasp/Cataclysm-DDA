@@ -435,6 +435,15 @@ class Body(Part):
         lean = near and not 0 <= now - self.notes.trips.get("dined", -99) < 4 and self.lean(s)
         if lean:
             self.notes.trips["dined"] = now
+        if s["thirst"] and self.notes.trips.get("at_fire") and not self.fire.fire_side and not self.walking.away(s) and \
+                not self.refuge.kept_in(s) and self.water.water_left() < .2:
+            try:
+                self.kitchen.from_fire()  # the water stands where he meant to boil it
+                self.notes.trips.pop("dry_house", None)
+            except Died:
+                raise
+            except Stop as why:
+                self.game.say(f"what stands at the fire place stays there: {why}")
         HUNGRY = "hungry|famish|starv" + ("|peckish" if self.thin(s) else "")
         drank, came_hungry = False, re.search(HUNGRY, s["hunger"], re.I)  # one glass of water, and the game no longer calls him hungry
         for _ in range(20 if lean else 12):

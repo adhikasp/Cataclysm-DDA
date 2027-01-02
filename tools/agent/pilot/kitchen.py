@@ -2,7 +2,7 @@
 import json
 import re
 
-from .part import Part, Stop
+from .part import Died, Part, Stop
 from .skills import skill
 from .tables import plain_name, vitamin_table
 
@@ -152,6 +152,7 @@ class Kitchen(Part):
                         names.append(plain.split(" > ")[0])
         store = self.notes.store_tile()
         self.walking.grab(", ".join(dict.fromkeys(names)), "@{},{}".format(*store))
+        broke = None
         try:
             self.walking.to_floor(at)
             self.work.undisturbed(f"goto @{at[0]},{at[1]} 1")
@@ -166,6 +167,10 @@ class Kitchen(Part):
                 self.game.say("the fire place is gone")
                 return True
             self.cook_on(f"@{at[0]},{at[1]}")
+        except Died:
+            raise
+        except Stop as e:
+            broke = e  # as for want of wood: what was carried there comes home first, or he sits at home without a bottle
         finally:
             # a way that is shut ends the round: nobody goes on his next trip with the larder in tow
             self.walking.let_go(there=not self.walking.dragged or self.game.state()["pos"] == store)
@@ -176,7 +181,14 @@ class Kitchen(Part):
             self.game.say("went in from the storm, the food stays at the fire for now")
             self.days.pass_time(60)
             self.notes.trips["cook_later"] = now - 2
-        self.from_fire()
+        try:
+            self.from_fire()
+        except Died:
+            raise
+        except Stop as e:
+            broke = broke or e
+        if broke:
+            raise broke
         return True
 
     def from_fire(self):

@@ -263,6 +263,11 @@ class Water(Part):
 
     def fetch_water(self):
         if not self.walking.away(self.game.state()):  # else he is on the way already, with the jugs
+            if self.notes.trips.get("at_fire"):
+                self.kitchen.from_fire()  # the bottles may stand there, and some of them full
+                self.house.home()
+                if (much := self.water_left()) >= 2:
+                    return self.game.say(f"no trip for water: {much:.1f} L stood at the fire place")
             self.house.home()
             with self.gear.lamp_at_home():
                 self.big_bag()
