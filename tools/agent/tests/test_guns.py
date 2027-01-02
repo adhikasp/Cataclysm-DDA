@@ -46,6 +46,7 @@ class Loading(unittest.TestCase):
             left[name] = left.get(name, 0) - 1
             return left[name] >= 0
         self.p.guns.reload = reload
+        self.p.guns.loose_rounds = lambda _gun: True
         self.p.guns.fill()
         self.assertEqual(["STANAG 30-round magazine"] * 3 + ["Glock 9x19mm 10-round magazine"], self.asked)
 
@@ -60,10 +61,24 @@ class Loading(unittest.TestCase):
             hand[0] = f"++ makeshift sling > 2 {mag}s"
             return False
         self.p.guns.reload = reload
+        self.p.guns.loose_rounds = lambda _gun: True
         self.p.gear.put_on = lambda name: did.append(("on", name)) or True
         self.p.gear.wield = lambda name: did.append(("hand", name)) or True
         self.p.guns.fill()
         self.assertEqual([("on", "makeshift sling"), ("hand", spear)], did)
+
+    def test_without_loose_rounds_no_magazine_is_taken_in_hand(self):
+        mag = "H&K USC 45 Carbine 10-round magazine"
+        self.p.guns.at_hand = lambda: [(10, "H&K USC 45 carbine+1")]
+        self.p.guns.feeds = lambda _gun: [".45 ACP JHP", mag]
+        self.p.guns.reload = lambda name: self.asked.append(name) or False
+        self.p.game.state = lambda: {"wielding": "nothing"}
+        for carried, lying, tried in (([f"makeshift sling > 2 {mag}s: 2 x {mag}"], [f"{mag} (3/10 .45 ACP JHP)", f"{mag} (3 x .45 ACP JHP)"], []),
+                                      (["jumpsuit > 2 items: lighter, 12 x .45 ACP JHP"], [], [mag]), ([], ["7 x .45 ACP JHP"], [mag])):
+            self.asked.clear()
+            self.p.game.ask = lambda line, c=carried, f=lying: {"inventory": c} if line.startswith("inv") else {"items": [{"names": f}]}
+            self.p.guns.fill()
+            self.assertEqual(tried, self.asked)
 
 
 class Window:

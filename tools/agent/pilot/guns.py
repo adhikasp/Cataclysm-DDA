@@ -104,7 +104,7 @@ class Guns(Part):
     def fill(self):
         """Every magazine at hand full: changing one is quick in a fight, pressing rounds into one is not. Not only before a
         trip: with 45 loose rounds in the pack he stood in the next fight with two in the spare one."""
-        for name in dict.fromkeys(n for _rounds, gun in self.at_hand() for n in self.feeds(gun) if "magazine" in n):  # by its name: "magazine" alone finds one without rounds first
+        for name in dict.fromkeys(n for _rounds, gun in self.at_hand() if self.loose_rounds(gun) for n in self.feeds(gun) if "magazine" in n):  # by its name: "magazine" alone finds one without rounds first
             for _ in range(6):
                 held = self.game.state()["wielding"]
                 more = self.reload(name)
@@ -118,6 +118,14 @@ class Guns(Part):
                         self.gear.wield(self.plain(held.split(" > ")[0]))
                 if not more:
                     break
+
+    def loose_rounds(self, gun):
+        """Whether rounds for that gun lie at hand outside of any magazine. Without them the game only took the magazine in hand
+        and laid the spear down for it, six times over and every hour of the night."""
+        text = "\n".join([*self.game.ask("inv").get("inventory", []),
+                          *(name for item in self.game.ask("look 1").get("items", []) for name in item["names"])])
+        text = re.sub(r"\([^()]*\)", "", text)  # what is in a magazine
+        return any(re.search(rf"(?:^|[>,:]) *(?:\d+ x )?{re.escape(n)}(?! *\w)", text, re.M) for n in self.feeds(gun) if "magazine" not in n)
 
     def armoury(self):
         """What belongs to the guns that can shoot: an empty one is dead weight until rounds for it are found."""
