@@ -269,6 +269,25 @@ class Household(unittest.TestCase):
         self.assertTrue(self.take_starter())
         self.assertEqual(["lighter", fire.DRILL], mine)
 
+    def test_a_spark_gets_tinder_along(self):
+        fire, mine, lying = self.pilot.fire, ["flint and steel"], ["52 x handful of leaves", "20 x twig"]
+
+        def ask(line):
+            word, _, name = line.partition(" ")
+            if word == "take":
+                mine.append(name)
+            find = name.removeprefix("1 ")
+            return {"ok": True, "inventory": [m for m in mine if name in m], "items": [n for n in lying if find in n],
+                    "windows": [{"lines": ["Light where?"]}] if word == "use" else []}
+        fire.game.ask = ask
+        self.assertTrue(self.take_starter())
+        self.assertEqual(["flint and steel", "4 handful of leaves"], mine)
+        self.assertTrue(self.take_starter())  # what is left in the pocket does
+        self.assertEqual(2, len(mine))
+        mine[:] = ["matchbox"]
+        self.assertTrue(self.take_starter())
+        self.assertEqual(["matchbox"], mine)
+
     def test_what_was_carried_to_a_fire_without_wood_comes_home(self):
         kitchen, x = self.pilot.kitchen, self.game.s["pos"]
         kitchen.notes.trips["hearth"] = [x[0] + 1, x[1], x[2]]
