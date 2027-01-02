@@ -190,10 +190,11 @@ class Combat(Part):
             self.game.do("act pause")  # it walks on by itself
         return bool(beside)
 
-    def turn_back_from(self, s, foes):
-        """Not on against such odds, and remember where that was."""
+    def turn_back_from(self, s, foes, nearing=False):
+        """Not on against such odds, and remember where that was. @p nearing: the way just led much nearer to one of them,
+        or it came: then the dark hides him from it no more than from those close by."""
         if self.sky.dark(s) and not s.get("lit_at_night"):  # those in far lamplight cannot see into the dark
-            foes = [c for c in foes if c["dist"] <= 12]
+            foes = [c for c in foes if c["dist"] <= (24 if nearing else 12)]
         odds, hurt = self.foes.odds(s, foes), self.refuge.plight(s)
         if odds <= (.2 if hurt else .6):  # weak and slow he gets away from nobody: back at the first one, while the door is near
             self.weighed = 0

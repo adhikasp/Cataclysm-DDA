@@ -54,5 +54,30 @@ class NearTheWay(unittest.TestCase):
         self.assertEqual(0, self.meet(.5, 10))
 
 
+class InTheDark(unittest.TestCase):
+    """Aug 4: at 22 and 29 m a runner and a SWAT zombie had not been counted, for it was dark, and he walked into both."""
+    def setUp(self):
+        self.g = Game()
+        self.g.minutes = 23 * 60.
+        self.p, self.counted = pilot(self.g), []
+        self.p.foes.odds = lambda _s, foes, **_k: self.counted.append(len(foes)) or 0
+        self.foes = [{"name": "zombie runner", "dist": 14, "dx": 14, "dy": 0, "health": "|||||"}]
+
+    def test_far_ones_see_nothing_but_those_coming_nearer_count(self):
+        self.p.combat.turn_back_from(self.p.game.state(), self.foes)
+        self.p.combat.turn_back_from(self.p.game.state(), self.foes, True)
+        self.assertEqual([0, 1], self.counted)
+
+    def test_the_walk_says_that_one_came_nearer(self):
+        said = []
+        self.p.guard.off = 1
+        self.p.combat.turn_back_from = lambda _s, _foes, nearing=False: said.append(nearing)
+        ways = iter([{"ok": True, "stopped": "a hostile is now 23 m away: zombie runner"}, {"ok": True}])
+        self.p.walking.travel = lambda *_a, **_k: self.g.s["pos"].__setitem__(0, self.g.s["pos"][0] + 9) or next(ways)
+        self.p.walking.past_fences = lambda _goal: None
+        self.p.walking.go("5 8")
+        self.assertEqual([False, True], said)
+
+
 if __name__ == "__main__":
     unittest.main()

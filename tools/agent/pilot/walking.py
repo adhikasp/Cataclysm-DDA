@@ -166,7 +166,7 @@ class Walking(Part):
         if target.strip() == "home":  # and not some place on the map with "home" in its name
             self.house.home()
             return
-        size, goal, stuck, far, sides = 24, None, 0, False, set()
+        size, goal, stuck, far, sides, nearing = 24, None, 0, False, set(), False
         along = self.people.along(self.game.state())
         if re.fullmatch(r"-?\d+ -?\d+", target.strip()):
             goal = [p // size + int(d) for p, d in zip(self.game.state()["pos"], target.split())]
@@ -177,7 +177,7 @@ class Walking(Part):
             foes = self.foes.hostiles(s, 20)
             if foes and not self.guard.known(foes):
                 if min(c["dist"] for c in foes) > 6:  # there is still time to leave
-                    self.combat.turn_back_from(s, self.foes.hostiles(s))
+                    self.combat.turn_back_from(s, self.foes.hostiles(s), nearing)
                 x, y = goal or (0, 0)
                 self.combat.delayed(s, f"to the map tile {x - s['pos'][0] // size} {y - s['pos'][1] // size} from here" if goal else
                              f"to {target}", goal and tuple(goal))
@@ -192,7 +192,7 @@ class Walking(Part):
                 self.body.rest(20, 4, False)  # the noise brings more of them, and they should find us with breath
                 s = self.game.state()
             ahead = self.foes.hostiles(s)
-            self.combat.turn_back_from(s, ahead)
+            self.combat.turn_back_from(s, ahead, nearing)
             if self.people.meet(s):
                 continue
             if goal:
@@ -218,6 +218,7 @@ class Walking(Part):
             before = self.game.state()["pos"]
             leg = self.past_fences(goal) if goal else None
             r = self.travel(leg or target, s)
+            nearing = "a hostile is now" in r.get("stopped", "")
             now = self.game.state()
             if r["ok"] and stuck < 3 and (now["pos"] == before or "in the way" in " ".join(r.get("messages", []))) and \
                     not self.foes.hostiles(now, 6):

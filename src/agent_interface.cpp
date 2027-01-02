@@ -1403,6 +1403,37 @@ void notice( running_command &cmd )
     }
 }
 
+// One seen from afar is not forgotten: again at two thirds of the distance.
+bool much_nearer( const int dist, const int before )
+{
+    return dist <= 24 && dist * 3 <= before * 2;
+}
+
+std::string now_near( const Creature &c, const int dist )
+{
+    return string_format( "a hostile is now %d m away: %s", dist, plain( c.get_name() ) );
+}
+
+// A walk across the map asks for no command until it ends, and the game itself only breaks it off for those
+// that come into view or attack: so each turn, whether one it knows of has come much nearer.
+void watch_the_way( running_command &cmd )
+{
+    avatar &u = get_avatar();
+    if( u.in_vehicle || !cmd.stopped.empty() ) {
+        return;
+    }
+    for( const auto &[c, dist] : visible_hostiles() ) {
+        const int before = cmd.hostiles.emplace( c, dist ).first->second;
+        if( much_nearer( dist, before ) ) {
+            cmd.stopped = now_near( *c, dist );
+            u.omt_path.clear();
+            u.cancel_activity();
+            u.clear_destination();
+            return;
+        }
+    }
+}
+
 // Why a command with steps left should not go on, or an empty string.
 std::string reason_to_stop( running_command &cmd )
 {
@@ -1420,10 +1451,8 @@ std::string reason_to_stop( running_command &cmd )
         if( known == cmd.hostiles.end() ) {
             return "a new hostile came into view: " + plain( c->get_name() );
         }
-        // One seen from afar is not forgotten: again at two thirds of the distance.
-        if( ( cmd.moving || cmd.target || cmd.target_omt ) && dist <= 24 && dist * 3 <= known->second * 2 ) {
-            return string_format( "a hostile is now %d m away: %s", dist,
-                                  plain( c->get_name() ) );
+        if( ( cmd.moving || cmd.target || cmd.target_omt ) && much_nearer( dist, known->second ) ) {
+            return now_near( *c, dist );
         }
     }
     const tripoint_abs_ms pos = get_avatar().pos_abs();
@@ -3282,6 +3311,9 @@ void turn_passes()
 {
     if( running && ( running->name == "goto" || running->name == "travel" ) && in_game() ) {
         notice( *running );
+        if( running->name == "travel" ) {
+            watch_the_way( *running );
+        }
     }
     if( !film.dir.empty() && in_game() && calendar::turn >= film.due ) {
         film_frame();
