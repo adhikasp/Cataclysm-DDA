@@ -102,23 +102,33 @@ class RifleLeft(Turns):
         self.odds = .2
         self.assertNotIn("indoors", self.hut(self.FAR)[1].options)
 
+    def test_a_run_in_the_open_has_a_door_for_its_goal(self):
+        """Fourteen steps to the door, and a bar of breath left over: farther than he looked before, and he ran on to nowhere."""
+        self.odds, self.step = 3, 14
+        ways = {bars: self.hut({**self.FAR, "pace": 1.1}, stamina=bars)[1].options for bars in ("|||||", "|\\", "|||")}
+        self.assertEqual([True, False, True], ["indoors" in o for o in ways.values()])
+        self.assertIn("14 steps through a door", ways["|||||"]["indoors"])
+
     def test_the_way_out_is_no_shelter(self):
         self.odds = 1.5
         self.assertIsNone(self.p.house.hideout({**self.hut(self.FAR)[1].s, "outside": False}, []))
 
-    def hut(self, *foes):
-        """A strange hut behind him, its door three steps away; it is his own one only for the last test."""
+    step = 5  # steps until he is through the door of the hut and it can be shut
+
+    def hut(self, *foes, **more):
+        """A strange hut behind him, its door three steps away or `step` less two; it is his own one only for the last test."""
         rows = [list("." * 41) for _ in range(41)]
-        for x in range(8, 17):
+        wall = 21 - self.step
+        for x in range(wall - 5, wall + 1):
             for y in range(16, 25):
-                rows[y][x] = "#" if x in (8, 16) or y in (16, 24) else "."
-        rows[20][16] = "+"
+                rows[y][x] = "#" if x in (wall - 5, wall) or y in (16, 24) else "."
+        rows[20][wall] = "+"
         self.p.notes.trips["doors"] = [[96, 100]] if "way_out" in self._testMethodName else []
         self.p.combat.sheltered = -99
         plain = self.p.game.ask
-        door = {"features": [{"dx": -4, "dy": 0, "name": "open wood door"}]}
+        door = {"features": [{"dx": wall - 20, "dy": 0, "name": "open wood door"}]}
         self.p.game.ask = lambda line, *a, **k: self.g.reply(**door) if re.match(r"look \d+ door", line) else plain(line, *a, **k)
-        return self.turn(*foes, outside=True, map=["".join(r) for r in rows])
+        return self.turn(*foes, outside=True, map=["".join(r) for r in rows], **more)
 
 
 for name in [n for n in dir(Turns) if n.startswith("test_")]:  # those run where they stand

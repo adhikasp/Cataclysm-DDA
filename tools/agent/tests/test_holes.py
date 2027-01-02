@@ -88,7 +88,7 @@ class Holes(unittest.TestCase):
         self.assertEqual({}, self.p.notes.trips["too_heavy"])
 
     def test_the_second_door_where_the_first_is_too_near_to_them(self):
-        self.p.house.shelters = lambda _s: iter([(3, (97, 99, "closed door"), (96, 99)), (5, (103, 99, "closed door"), (104, 99))])
+        self.p.house.shelters = lambda _s, _reach=7: iter([(3, (97, 99, "closed door"), (96, 99)), (5, (103, 99, "closed door"), (104, 99))])
         soldier = {**ZOMBIE, "dx": -4, "dist": 4}
         self.assertEqual((103, 99), self.p.house.hideout(self.p.game.state(), [soldier])[1][:2])
         self.assertIsNone(self.p.house.hideout(self.p.game.state(), [soldier, {**soldier, "dx": 4}]))
