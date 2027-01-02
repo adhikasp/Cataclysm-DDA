@@ -187,7 +187,7 @@ class Hiding(State):
     def wanted(self, now):
         den, at = self.notes.den_tile(), now.s["pos"]
         if now.away or not den or den[2] != at[2] or max(abs(den[i] - at[i]) for i in (0, 1)) > 30 or self.house.in_den(now.s) or \
-                0 <= now.hours - self.refuge.errand < self.refuge.ERRAND or 0 <= now.hours - self.tried < self.AGAIN or \
+                0 <= now.hours - self.refuge.errand < self.refuge.ERRAND or 0 <= now.hours - self.tried < self.AGAIN and self.combat.swarmed <= self.tried or \
                 not self.foes.at_large(now.s, self.SEEN) or \
                 any(max(abs(x - den[0]), abs(y - den[1])) <= 2 for x, y in self.house.gaps):  # its door is gone: no hiding place
             return None
@@ -195,6 +195,8 @@ class Hiding(State):
 
     def act(self, now):
         self.tried = now.hours
+        if way := self.house.haven(now.s, self.foes.hostiles(now.s, 25)):  # the front door is shut behind him, not only the den's
+            self.house.go_in(way[1], way[2], way[0] + 2)
         self.house.to_den()
 
 

@@ -36,6 +36,8 @@ class Combat(Part):
         self.weighed = 0  # the odds at which it was last decided to go on
         self.weighed_at = 0  # and how far off the nearest was
         self.killed = 0
+        self.felled = []  # (hour, position) of each fight that somebody died in: one after another at his own door is a stream of them
+        self.swarmed = -99  # the hour when he last had enough of that
         self.lost = None  # the weapon last reported as knocked away
         self.sheltered = -99  # the hour when he last went indoors from a fight
         self.useless = 0  # blows in a row that did no harm
@@ -51,10 +53,34 @@ class Combat(Part):
             self.lodging.storm(s)
         try:
             with self.machine.danger():
-                return Fight(self, within).run()
+                how = Fight(self, within).run()
         finally:
             if dark and self.gear.torch:
                 self.gear.flashlight(False)
+        self.enough(self.game.ask("state"))
+        return how
+
+    STREAM, STREAM_HOURS, STREAM_TILES = 2, .25, 30  # so many fights with dead in so short a time and so near
+
+    def arrivals(self, s):
+        """How many fights somebody died in just now, out there before his own house. 0 away from it, and behind its walls."""
+        now, here = self.sky.hours(s), s["pos"]
+        if not s["outside"] or not self.notes.base_tile() or self.walking.away(s):
+            return 0
+        self.felled = [(hour, at) for hour, at in self.felled if 0 <= now - hour < self.STREAM_HOURS]
+        return sum(at[2] == here[2] and max(abs(at[i] - here[i]) for i in (0, 1)) <= self.STREAM_TILES for _hour, at in self.felled)
+
+    def enough(self, s):
+        """After a fight: each of them is beaten, and the noise of it has called the next one. He stood two steps from his own door for a
+        quarter of an hour, smashed the dead in between, and was worn down by the seventh. So the work out there is over and the
+        trip too; `Hiding` takes him in and shuts the door."""
+        if not self.machine.depth or not self.notes.den_tile() or (n := self.arrivals(s)) < self.STREAM:
+            return
+        self.swarmed = self.sky.hours(s)
+        self.errands.over()
+        self.refuge.errand = -99
+        self.foes.about(self.swarmed, self.notes.trips.get("stalkers", []) if self.foes.at_large(s) else ["whatever the noise of the last fights called"])
+        raise Interrupted(f"they keep coming, {n} fights in a quarter of an hour at his own door")
 
     def encounter(self, s, foes, options, odds, rifle=None, hidden=()):
         """What to do about those that came into view is for the decider, and when it is unsure for whoever watches, never for
@@ -68,6 +94,9 @@ class Combat(Part):
             ("leave", self.LEAVING & set(options)), ("pass_by", "carry_on" in options)) if yes]
         # what whoever watches chose a moment ago is not turned around without them
         names, hp, now, m = {c["name"] for c in foes[:8]}, self.body.worst_hp(s), self.sky.hours(s), self.facing
+        stream = n if (n := self.arrivals(s)) >= self.STREAM else 0
+        if m and stream > m.get("stream", 0):
+            m = None  # "fight" was said of the first one, not of every one that the noise brings
         if m and 0 <= now - m["at"] < .25 and names <= m["names"] and m["stance"] in ways and \
                 odds <= max(.5, 1.3 * m["odds"]) and hp > m["hp"] - 1:
             m["at"] = now
@@ -81,7 +110,11 @@ class Combat(Part):
         ordered = m["stance"] if m and m.get("ordered") and 0 <= now - m["at"] < .25 and m["stance"] in ways else None
         told = {}
         at_home = self.notes.base_tile() and not self.walking.away(s)
-        if at_home and odds <= .5 and "fight" in ways and len(foes) <= 2:
+        if stream and "leave" in ways:
+            door = self.house.haven(s, foes)
+            rule, told["leave"] = "leave", "; " + (f"his own door is {door[0]} steps away, and it shuts behind him" if door else "his own house is near")
+            told["fight"] = "; the noise of it calls the next one, as it did before"
+        elif at_home and odds <= .5 and "fight" in ways and len(foes) <= 2:
             # he ran for days from a crawler in its cocoon in his own corridor, a tenth of his strength
             rule, told["fight"] = "fight", "; it is at his own house, much weaker than he is, and it will still be there tomorrow, " \
                 "stronger if it is changing or pupating"
@@ -109,13 +142,14 @@ class Combat(Part):
             "encounter", self.foes.describe(s, foes) + ("\nJust out of sight, and no less dangerous for it: " + ", ".join(
                 f"{c['name']}, some {c['dist']} m away" for c in hidden) + "." if hidden else "") + f"\nBy strength, health and breath together the enemies are {odds:.1f} times "
             "as strong as the survivor." + self.foes.shied_from(foes) + (f" The errand: {self.aim}." if "pass_by" in ways else "") +
+            (f" They come one after another: {stream} fights were won here in the last quarter of an hour." if stream else "") +
             (f" An arm or leg is down to {self.body.worst_limb(s)} of 5; broken, it cannot hold or stand." if self.body.worst_limb(s) <= 2 else "") +
             "\nJust happened: " + (" ".join(self.game.messages[-3:]) or "nothing"),
             "An encounter: what should the survivor do about these enemies? Fight what can be beaten without much harm, leave "
             "before what is too strong, and do not spend breath on what is no threat to the errand.",
             {w: self.STANCES[w] + told.get(w, "") for w in ways}, rule, grave=odds > 1.4 and rule == "leave", keep=ordered)
         s, self.cornered = self.game.state(), False  # decided anew: what was decided before no longer counts
-        self.facing = {"names": names | {c["name"] for c in self.foes.hostiles(s)}, "odds": odds, "hp": self.body.worst_hp(s), "at": self.sky.hours(s), "stance": stance,
+        self.facing = {"names": names | {c["name"] for c in self.foes.hostiles(s)}, "odds": odds, "hp": self.body.worst_hp(s), "at": self.sky.hours(s), "stance": stance, "stream": stream,
                        "ordered": self.mind.asked or bool(ordered) and stance == ordered}
         self.game.say(f"encounter: {', '.join(sorted(names))}, {foes[0]['dist']} m, {odds:.1f} times as strong as us: {stance} "
                  f"(model {self.mind.decider.said} {self.mind.decider.sure:.0%})")
