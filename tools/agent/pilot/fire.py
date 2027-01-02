@@ -183,6 +183,7 @@ class Fire(Part):
         with self.errands.meant(), self.crafts.heavy_in_hand(at):
             try:
                 self.work.undisturbed(f"goto @{at[0]},{at[1]} 1")
+                self.notes.note_items(self.game.do("look 3"))
                 side = self.game.state()["pos"]
                 while cut < most and self.game.state()["pos"][2] == at[2] and self.cut_around(side):
                     cut += 1
