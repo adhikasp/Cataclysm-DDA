@@ -215,7 +215,8 @@ class Body(Part):
                 return
 
     def rest(self, minutes=60, stamina=4.5, pain=True):
-        """Until breath (and pain) are fine again; fights what comes close meanwhile."""
+        """Until breath (and pain) are fine again. What comes close meanwhile is fought by the guard; while that is off duty,
+        as after a fight, the rest is over then, and whoever called looks around: one was bitten to death catching his breath."""
         shut, end = False, None
         self.treat()
         self.soothe()
@@ -223,6 +224,8 @@ class Body(Part):
             s = self.game.state()
             end = end or self.sky.hours(s) + minutes / 60
             if self.sky.hours(s) >= end:
+                return
+            if self.guard.off and (self.guard.threats(s) or self.combat.chased(s)):
                 return
             tired = self.bars(s["stamina"]) < stamina
             if not tired and not (pain and re.search(self.BAD_PAIN, s["pain"], re.I)):

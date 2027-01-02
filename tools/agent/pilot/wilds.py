@@ -44,6 +44,10 @@ class Wilds(Part):
                         break
                     continue
                 fights += 1
+                if where and self.combat.outdone(self.game.state()):
+                    # twelve tiles back for a nut, and the wolf he had run from stood there
+                    self.game.say("what he ran from is still about: home with what there is")
+                    break
                 here = [p // 24 for p in self.game.state()["pos"][:2]]
                 known = len(self.sighted(t0))
                 if where and (max(abs(a - b) for a, b in zip(here, walked[0])) > 2 or not self.picks_on(picked, fights, here)):
