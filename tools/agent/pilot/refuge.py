@@ -421,6 +421,10 @@ class Hammered(State):
                 f"{self.notes.trips.get('stock', 0):.1f} L: nobody gets there while the blows last." if bad else "") + (
                 f" {self.stood} times in a row he stood ready behind it and nobody came through." if self.stood > 1 else "")
 
+    def seen_last(self, s):
+        ago = self.sky.hours(s) - self.notes.trips.get("stalked", -99)
+        return f"; near the house was last seen, {ago:.1f} hours ago: {', '.join(self.notes.trips.get('stalkers', [])[:5])}" if 0 <= ago < 24 else ""
+
     def wanted(self, now):
         s, self.blows = now.s, (0, 0)
         if self.refuge.pressed(s):
@@ -441,14 +445,15 @@ class Hammered(State):
     def act(self, now):
         self.refuge.answered = now.hours
         s, (here, there) = now.s, self.blows
-        if self.guns.spent() and not self.pressing:
+        steel = self.gear.steel()
+        if self.guns.spent() and not steel and not self.pressing:
             self.game.say(f"{here + there} blows at the house, but the last rounds are in the gun: the door stays shut")
             return
         guns, more = self.guns.at_hand(), self.guns.spare(s["wielding"])
         text = (f"He sits in the den with its one door shut. Blows in the last half hour: {here} at the door or walls of this room, {there} elsewhere at "
                 f"the house. Rounds: {', '.join(f'{n} in the {name}' for n, name in guns[:2]) or 'none, only ' + s['wielding']}"
-                f"{f', and a magazine with {more[2]}' if more else ''}. Head and torso {self.body.worst_hp(s)} of 5 bars, {s['pain'] or 'no pain'}, "
-                f"stamina {s['stamina']}. Dark in {self.sky.daylight(s)[1] - self.sky.clock(s):.0f} hours. Who beats there is not seen.{self.lacks(s)}")
+                f"{f', and a magazine with {more[2]}' if more else ''}{f'; for blows the {steel}' if steel else ''}. Head and torso {self.body.worst_hp(s)} of 5 bars, {s['pain'] or 'no pain'}, "
+                f"stamina {s['stamina']}. Dark in {self.sky.daylight(s)[1] - self.sky.clock(s):.0f} hours. Who beats there is not seen{self.seen_last(s)}.{self.lacks(s)}")
         options = {
             "answer": "open the door from inside and meet them one at a time in the doorway, in daylight; shut it again when he is hurt or the last magazine is in",
             "stay": "keep the door shut and wait: one alone may lose interest, but its noise goes on drawing others, and by dusk several may stand there"}
@@ -461,7 +466,7 @@ class Hammered(State):
                 ": such a door has held half a minute.")
             options["ready"] = "weapon in hand, a step back from the door, eyes on it until the blows end or it breaks: whoever comes through is met at once" + (
                 "; it ends nothing by itself" if held >= self.refuge.HOLDS else "")
-            if self.guns.spent() or not self.able(now):
+            if self.guns.spent() and not steel or not self.able(now):
                 del options["answer"]
         rule = "ready" if self.pressing else "stay"
         if self.pressing and held >= self.refuge.HOLDS and self.stood and "answer" in options:

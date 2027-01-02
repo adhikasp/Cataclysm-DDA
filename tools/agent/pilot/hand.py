@@ -26,7 +26,7 @@ def why_not(p, line):
     step = next(at for at, name in STEPS.items() if line.split()[1] == name)
     if open_ or [s["pos"][0] + step[0], s["pos"][1] + step[1]] != list(door[:2]):
         return None
-    if (sum(p.foes.hammered(s)) or p.foes.heard(s)) and (p.guns.spent() or not any(n > p.guns.LAST for n, _name in p.guns.at_hand())):
+    if (sum(p.foes.hammered(s)) or p.foes.heard(s)) and not p.gear.steel() and (p.guns.spent() or not any(n > p.guns.LAST for n, _name in p.guns.at_hand())):
         return "this opens the door of the den to what beats at it, and the last rounds are in the gun"
     return None
 

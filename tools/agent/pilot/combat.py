@@ -622,7 +622,7 @@ class Combat(Part):
         self.guns.fill()
         if (guns := self.guns.at_hand()) and self.guns.plain(guns[0][1]) not in self.guns.plain(self.game.state()["wielding"]):
             self.gear.wield(guns[0][1])
-        if self.guns.spent():
+        if self.guns.spent() and not ((steel := self.gear.steel()) and self.gear.wield(steel)):
             self.game.say("does not open the door: the last rounds are in the gun")
             return
         before, over = self.killed, "nobody more came"

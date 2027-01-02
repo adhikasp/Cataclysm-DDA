@@ -206,6 +206,22 @@ class Hammering(Behind):
         self.p.combat.answer_door()
         self.assertNotIn("act DOWN", self.g.asked)
 
+    def test_with_a_good_blade_the_last_rounds_do_not_decide(self):
+        """Aug 12: two thousand blows waited out with an army bayonet on his belt."""
+        self.g.said, self.g.rounds, self.g.more = ["9:55:00 AM You hear whump! x 9"], 7, 0
+        ask, wielded = self.p.game.ask, []
+        self.p.game.ask = lambda line: {"ok": True, "weapons": [
+            "hammer (carried): damage per second Best 10.7, Vs. Agile 7.4, Vs. Armored 0.7, 79 moves, 0.9% of stamina per blow",
+            "Army bayonet (carried): damage per second Best 21.5, Vs. Agile 15.0, Vs. Armored 0.6, 75 moves, 0.8% of stamina per blow"]} \
+            if line == "gear" else ask(line)
+        self.p.gear.wield = lambda name: wielded.append(name) or self.g.s.update(wielding=name) or True
+        self.p.notes.trips.update(stalked=self.p.sky.hours(self.g.reply()) - 2, stalkers=["SWAT zombie"])
+        self.assertTrue(self.round())
+        self.assertIn("for blows the Army bayonet", self.asked[0][1])
+        self.assertIn("2.0 hours ago: SWAT zombie", self.asked[0][1])
+        self.assertEqual("Army bayonet", wielded[-1])
+        self.assertIn("act DOWN", self.g.asked)
+
     def test_a_fuller_magazine_is_more_than_the_last_rounds(self):
         self.g.rounds, self.g.more = 2, 30
         self.assertFalse(self.p.guns.spent())

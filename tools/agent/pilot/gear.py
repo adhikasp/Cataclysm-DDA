@@ -29,6 +29,7 @@ class Gear(Part):
              "full-face motorcycle helmet", "ballistic vest")
 
     ENOUGH = 4  # rounds in a gun that make it worth more than any club
+    DOORWAY = 10  # damage a second that holds a doorway without a shot, one at a time
 
     def start(self):
         self.full_bags = False  # something did not fit any more
@@ -108,6 +109,15 @@ class Gear(Part):
         """His own weapon while a gun is in hand: the best one that he carries, or with @p near that lies in reach, or None."""
         return next((name for _score, name, where, _cost in self.weapons()
                      if (where == "carried" or near and where == "nearby") and not re.search(GUN, name, re.I)), None)
+
+    def steel(self):
+        """The weapon for blows that he has on him and that holds a doorway without a shot, or None. The door stayed shut for
+        "the last rounds are in the gun", two days long, with a bayonet on his belt that had beaten a SWAT zombie there."""
+        for text in self.game.ask("gear").get("weapons", []):
+            m = re.match(r"(.*) \((wielded|carried)\): .*Vs. Agile ([\d.]+)", text)
+            if m and float(m[3]) >= self.DOORWAY and not re.search(f"{GUN}|stun gun|{self.BROKEN}", m[1], re.I):
+                return m[1]
+        return None
 
     def weapons(self, hard=False, tired=False):
         """Those in reach, the best first: [(worth, name, where, breath)], by the figures that the game shows for them. The
