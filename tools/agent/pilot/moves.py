@@ -235,8 +235,16 @@ def go_home(f, t):
             "; its walls and doors slow them down, few can reach you there at once", lambda: f.walking.steps_home(t.s, home, run, way)
 
 
+def has_door(f, t):
+    """Under his own roof, with a door he can have shut before they are there: then six steps to somewhere are no way out. He ran from
+    one room of the open house to the next, and they came in behind him."""
+    return not t.s["outside"] and not f.walking.away(t.s) and bool({"indoors", "shut_door"} & set(t.options))
+
+
 @move
 def walk_away(f, t):
+    if has_door(f, t):
+        return
     if t.can_leave and (places := f.house.way_out(t.s, t.slow + f.lost(t), past=t.foes + f.lost(t))):
         close = [c for c in t.foes if c["dist"] <= 3 and f.foes.pace(c) >= .6]
         if t.breath >= 1.5 and t.s.get("can_run", True) and any(c["dist"] <= 1 and f.foes.pace(c) >= .9 for c in close):
@@ -248,6 +256,8 @@ def walk_away(f, t):
 
 @move
 def run_away(f, t):
+    if has_door(f, t):
+        return
     if t.can_leave and t.breath >= 1.5 and t.s.get("can_run", True) and (places := f.house.way_out(t.s, t.slow + f.lost(t), True, t.foes + f.lost(t))):
         yield "run_away", f"six steps away at a run, ending {places[0][0]:.0f} m ahead of them; costs breath" + \
             ("" if t.s["outside"] else "; six steps rarely lead out of a building, and they know where you went in"), \

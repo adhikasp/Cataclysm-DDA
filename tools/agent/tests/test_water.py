@@ -82,7 +82,7 @@ class Water(unittest.TestCase):
                 p.work.undisturbed = lambda *_a, **_k: True
                 p.water.empties, p.water.water_left = lambda *_a: 3, lambda: 0
                 p.places.way_facts = lambda x, y: "a short way"
-                p.house.breach = lambda: (1470, 1052)
+                p.house.left_open = lambda _s: [[1470, 1052]]
                 p.house.lock_up = lambda p=p: setattr(p.house, "put_off", "the zombie runner is 16 m off")
                 p.mind.judge = lambda _k, told, *_a, asked=asked, **_m: asked.append(told) or "wait"
                 if asks:

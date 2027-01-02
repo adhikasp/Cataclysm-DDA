@@ -17,6 +17,7 @@ OVER, AGAIN = "over", "again"  # nobody is near any more; something was done, so
 
 class Turn(SimpleNamespace):
     """What a single look around told: who stands where, and what that means for him."""
+    options = {}  # what has been found possible so far
 
 
 class Fight(Part):

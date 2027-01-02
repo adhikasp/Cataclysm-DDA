@@ -233,8 +233,20 @@ class House(Part):
         if self.in_den(self.game.state()):
             self.secure(2)
 
+    def driven_off(self, before):
+        """Whether he ran from somebody since @p before: then the rest of the round waits. He had run from five of them to the back
+        of the house, went on to the next door on the list, and the runner stood in it."""
+        fled = self.combat.fled
+        if fled and fled is not before:
+            self.put_off = f"he has just run from {fled['who']}"
+            return True
+        return False
+
     def close_up(self):
+        before = self.combat.fled
         for x, y in self.notes.trips.get("doors", []):
+            if self.driven_off(before):
+                return
             s = self.game.state()
             px, py = s["pos"][:2]
             rx, ry = s["map_radius"]
@@ -244,6 +256,8 @@ class House(Part):
                 self.gaps.discard((x, y))
                 continue
             why = self.shut(x, y, "open")
+            if self.driven_off(before):
+                return
             if why == "still open" and not self.later() and self.walking.clear_tile(x, y, (px, py)):
                 why = self.shut(x, y, "open")
             s = self.game.state()  # an empty frame has nothing open in it, and lets everything in
@@ -257,6 +271,8 @@ class House(Part):
                 self.gaps.discard((x, y))
             self.game.say(f"door to the outside @{x},{y}: {why or 'shut'}")
         for x, y in self.breaches():
+            if self.driven_off(before):
+                return
             if [x, y] in self.notes.trips.get("doors", []):  # those had their turn above
                 continue
             if self.ajar(self.game.state(), (x, y)):  # a room with a broken window, and its door left open
@@ -280,6 +296,12 @@ class House(Part):
     def breach(self):
         """The first hole in the walls, all doors being shut; or None."""
         return next(iter(self.breaches()), None)
+
+    def left_open(self, s):
+        """The ways in that a hand can shut. For a question alone nobody walks to a frame known to have no door in it: he stood
+        there to "close" it when five of them came by."""
+        known = self.gaps | {tuple(d) for d in [self.notes.trips.get("breach")] if d}
+        return [d for d in self.breaches() if tuple(d) not in known and (self.ajar(s, d) or d in self.notes.trips.get("doors", []))]
 
     def breaches(self):
         """Every tile where one gets in from outside without a door. Told the far end of the way out, a meadow, nobody could close it:
@@ -724,7 +746,7 @@ class House(Part):
     def about(self, s):
         """What matters for whether to go out at all."""
         self.put_off = ""
-        if self.breach() and not self.shut_in(s):  # perhaps only a door he came in by
+        if self.left_open(s) and not self.shut_in(s):  # perhaps only a door he came in by
             self.lock_up()
         near = self.put_off or self.water.kept_from(s)
         return (f"HE HAS JUST GONE INTO HIDING, out of their sight but not rid of them: {self.put_off}. " if self.put_off else
