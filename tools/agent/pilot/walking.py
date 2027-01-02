@@ -583,6 +583,7 @@ class Walking(Part):
         while s["pos"][2] < 0:  # no way leads anywhere from a basement
             self.climb(s, 0)
             s = self.game.state()
+        s = self.out_of_storm(s)
         r = self.game.do("travel " + target)
         if not r["ok"] and "'anyway'" in r["error"] and (must or self.water.desperate or self.errands.chosen or self.sky.dark(s)):
             r = self.game.do(f"travel {target} anyway")
@@ -595,6 +596,21 @@ class Walking(Part):
                     return {"ok": True, "note": "at the water there"}
             r = self.game.do("travel " + target)
         return r
+
+    def out_of_storm(self, s):
+        """Wait under the roof until a portal storm is over: it puts its things beside whoever is in the open. At home the trip is off."""
+        for n in range(6):
+            if s.get("outside") or not self.places.storm(s) or self.foes.hostiles(s, 20) or re.search("parched|dehydr", s["thirst"], re.I):
+                break
+            if not self.away(s):
+                self.notes.trips["storm"] = self.sky.hours(s)
+                raise Stop("a portal storm outside, seen from the door: not now")
+            if not n:
+                self.game.say(f"{s['weather']}: waiting in the {s.get('place') or 'building'} until it is over")
+            if not self.work.wait(30):
+                break
+            s = self.game.state()
+        return s
 
     def ashore(self, s):
         """Out of the water by the shallow tiles, to the nearest land."""

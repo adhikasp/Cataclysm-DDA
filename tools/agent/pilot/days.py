@@ -297,7 +297,7 @@ class Errand(State):
 
     def wanted(self, now):
         s = now.s
-        if self.sky.dark(s, -1) or self.sky.dusk() and self.sky.clock(s) >= 17 or self.errands.thought_over(now.hours):
+        if self.sky.dark(s, -1) or self.sky.dusk() and self.sky.clock(s) >= 17 or self.errands.thought_over(now.hours) or self.places.storm(s):
             return None
         return "daylight" if not self.sky.out_hours(s) or self.places.unready(s) else None  # else it is the time for real trips
 
