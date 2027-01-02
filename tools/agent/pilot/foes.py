@@ -252,6 +252,11 @@ class Foes(Part):
             self.errands.over()
             self.about(self.sky.hours(s), [c["name"] for c in foes])
 
+    def seen_last(self, s):
+        """Who of them was near the house in the last day, as the end of a sentence."""
+        ago = self.sky.hours(s) - self.notes.trips.get("stalked", -99)
+        return f"; near the house was last seen, {ago:.1f} hours ago: {', '.join(self.notes.trips.get('stalkers', [])[:5])}" if 0 <= ago < 24 else ""
+
     def who_is_about(self):
         """Who was seen there last, in words."""
         names = self.notes.trips.get("stalkers")
@@ -294,9 +299,11 @@ class Foes(Part):
         walk over his own stores filled them, and the groans at the door had gone by unread."""
         if not (clock := self.seconds(s.get("time", ""))):
             return
-        for line in self.game.ask("messages 90").get("messages", []):
-            at, _, text = line.partition("M ")
-            if (when := self.seconds(at + "M")) is not None and (clock - when) % 86400 <= 60 * minutes:
+        told = [(line.partition("M ")[0] + "M", line.partition("M ")[2]) for line in self.game.ask("messages 90").get("messages", [])]
+        told = [((clock - when) % 86400, text) for at, text in told if (when := self.seconds(at)) is not None]
+        self.noise.note(s, [(ago, text) for ago, text in told if ago <= 3600])
+        for ago, text in told:
+            if ago <= 60 * minutes and not self.noise.elsewhere(s, text):
                 yield text
 
     @staticmethod

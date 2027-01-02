@@ -448,19 +448,23 @@ class House(Part):
                 self.notes.trips["breach"] = min(near)[1]
         return set(seen)
 
-    def look_round(self):
-        """Walk up to each window of the open rooms that is out of sight from the base. Two without glass in the next room were
-        never closed: where he stood to look for holes a wall hid them, and the house passed for whole."""
-        s, home = self.game.state(), self.notes.base_tile()
-        (px, py, z), (rx, ry) = s["pos"], s["map_radius"]
-        seen, inside = self.note_windows(s), self.spread(s, [(0, 0)], *((x - px, y - py) for x, y in self.breaches()))
-        panes = {}
-        for (x, y), n in inside.items():
+    def panes(self, s):
+        """The windows of the rooms that are open to where he stands: {window: (steps, the tile inside of it)}."""
+        (px, py, _z), (rx, ry), home, panes = s["pos"], s["map_radius"], self.notes.base_tile(), {}
+        for (x, y), n in self.spread(s, [(0, 0)], *((x - px, y - py) for x, y in self.breaches())).items():
             for w in ((x + a, y + b) for a, b in ((-1, 0), (1, 0), (0, -1), (0, 1))):
                 at = px + w[0], py + w[1]
                 if n < 25 and abs(w[0]) <= rx and abs(w[1]) <= ry and s["map"][w[1] + ry][w[0] + rx] == '"' and \
                         max(abs(at[0] - home[0]), abs(at[1] - home[1])) <= self.NEAR:
                     panes[at] = min(panes.get(at, (99,)), (n, px + x, py + y))
+        return panes
+
+    def look_round(self):
+        """Walk up to each window of the open rooms that is out of sight from the base. Two without glass in the next room were
+        never closed: where he stood to look for holes a wall hid them, and the house passed for whole."""
+        s, home = self.game.state(), self.notes.base_tile()
+        (px, py, z), (rx, ry) = s["pos"], s["map_radius"]
+        seen, panes = self.note_windows(s), self.panes(s)
         for at, (_n, x, y) in sorted(panes.items(), key=lambda pane: pane[1]):
             if at in seen:
                 continue
