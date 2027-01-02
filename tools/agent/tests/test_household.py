@@ -107,6 +107,19 @@ class Household(unittest.TestCase):
         self.assertTrue(home[1])
         self.assertIsNone(kitchen.fire.fire_side)
 
+    def test_empty_bottles_go_along_to_a_pot_that_is_half_boiled(self):
+        """On Jul 21 the pot was finished without them, and 2.75 of its 4 litres went on the ground."""
+        kitchen, grabbed = self.pilot.kitchen, []
+        x, y, z = self.game.s["pos"]
+        self.ground([(x, y), [f"{MAKING} (45%)", "2 x half gallon jug", "gallon jug", "4 x very small plastic bottle", "wallet"]])
+        kitchen.notes.trips["hearth"] = [x + 1, y, z]
+        kitchen.from_fire = lambda: None
+        kitchen.to_cook = list
+        kitchen.walking.grab = lambda names, _to: grabbed.extend(names.split(", "))
+        kitchen.walking.let_go = kitchen.walking.to_floor = lambda *_a, **_k: None
+        kitchen.cook_apart(True)
+        self.assertEqual([MAKING + " (45%)", "half gallon jug", "gallon jug"], grabbed)
+
     def test_no_trip_for_water_while_it_stands_at_the_fire(self):
         water = self.pilot.water
         water.notes.trips["at_fire"] = water.notes.base_tile()
