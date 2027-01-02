@@ -502,6 +502,31 @@ class Household(unittest.TestCase):
         self.assertIn("heard", self.pilot.game.do("travel 0 -1")["stopped"])
         self.assertIn("act YES", lines)
 
+    def breaths(self, needed, minutes):
+        """A way with @p needed breaks for breath, each of @p minutes. @return how it ended, and what was asked"""
+        reply, lines, left, now = self.game.reply, [], [needed], [1000]
+
+        def call(line):
+            lines.append(line)
+            if line.startswith("pick"):
+                left[0] -= 1
+                now[0] += 60 * minutes
+            elif line == "act QUIT":
+                left[0] = 0
+            if left[0] > 0:
+                return reply(category="UILIST", menu={"title": "You struggle to continue.", "entries": []}, since_start=now[0])
+            return reply(since_start=now[0])
+        self.pilot.game.ask = call
+        return self.pilot.game.do("travel -17 11"), lines
+
+    def test_as_many_breaks_as_the_way_takes(self):
+        """Aug 9, at a run from a bear: after the fifth break of a long way home the menu stayed open and the pilot stood still."""
+        r, lines = self.breaths(9, 5)
+        self.assertEqual("DEFAULTMODE", r.get("category", "DEFAULTMODE"))
+        self.assertEqual((9, 0), (lines.count("pick Continue after a break"), lines.count("act QUIT")))
+        r, lines = self.breaths(99, 0)  # no time passes: given up at once
+        self.assertEqual((1, 1), (lines.count("pick Continue after a break"), lines.count("act QUIT")))
+
     def broken_off(self, line, question, foes=()):
         """Whether long work that the game asks about once is broken off."""
         reply, lines = self.game.reply, []
