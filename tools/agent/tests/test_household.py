@@ -119,6 +119,22 @@ class Household(unittest.TestCase):
         water.provide(True)
         self.assertEqual([1], brought)
 
+    def test_plain_thirst_waits_for_the_hours_he_goes_out_in(self):
+        water, pond = self.pilot.water, {"300,300,0": ["water [5 L]"]}
+        water.walking.away = lambda _s: False
+        water.water_left = lambda: 0.0
+        water.empties = lambda *_a: ["plastic bottle"]
+        for clock, thirst, seen, goes in ((17.7, "Very thirsty", pond, False), (22, "Very thirsty", pond, True),
+                                          (17.7, "Dehydrated", pond, True), (17.7, "Very thirsty", {"101,101,0": ["water [5 L]"]}, True)):
+            with self.subTest(clock=clock, thirst=thirst, seen=seen):
+                went = []
+                water.provide = lambda: went.append(1)
+                water.notes.trips.pop("water_waits", None)
+                water.notes.seen = seen
+                self.game.minutes, self.game.s["thirst"] = clock * 60, thirst
+                water.water_low()
+                self.assertEqual(goes, bool(went))
+
     def test_no_trip_for_water_without_a_bottle_on_him(self):
         water = self.pilot.water
         water.walking.away = lambda _s: False

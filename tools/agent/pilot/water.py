@@ -248,7 +248,21 @@ class Water(Part):
                 self.game.say("but every bottle is full: more of them are wanted")
                 self.notes.trips["water_waits"] = self.sky.hours(s)
                 return
+            if not (self.sky.out_hours(s) or self.walking.away(s) or self.water_indoors() or
+                    re.search("dehydr|parched", s["thirst"], re.I)):
+                # merely thirsty at a quarter to six in August, he went out into six of them, four hours before dark
+                self.game.say("the way to the water waits for the hours he goes out in")
+                self.notes.trips["water_waits"] = self.sky.hours(s)
+                return
             self.provide()
+
+    def water_indoors(self):
+        """Whether a toilet or tub that still holds some stands in this very house."""
+        home = self.notes.base_tile()
+        return bool(home) and any(
+            re.match(r"(?:\d+ x )?water \[[\d.]+ L\]", n) for x, y, names in
+            ((*map(int, at.split(",")[:2]), names) for at, names in self.notes.seen.items())
+            if (x // 24, y // 24) == (home[0] // 24, home[1] // 24) and not self.notes.owned(x, y) for n in names)
 
     @skill("water")
     def provide(self, settled=False):
