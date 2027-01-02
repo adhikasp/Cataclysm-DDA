@@ -157,7 +157,7 @@ class Water(Part):
             x, y, z = map(int, at.split(","))
             tile, far = f"{x // 24},{y // 24}", max(abs(x - home[0]), abs(y - home[1]))
             good = [n for n in names if self.EMPTY.search(n.strip())]
-            if good and z == home[2] and 2 < far < 340 and now - been.get(tile, -999) > 72 and tile not in owned:
+            if good and z == 0 and 2 < far < 340 and now - been.get(tile, -999) > 72 and tile not in owned:
                 spots.setdefault((x // 24, y // 24), []).append((x, y, good))
         for (x, y), lots in sorted(spots.items(), key=lambda a: max(abs(a[0][0] - home[0] // 24), abs(a[0][1] - home[1] // 24))):
             if len(out) < 2 and not self.places.avoided(x, y) and (facts := self.places.way_facts(x, y)):

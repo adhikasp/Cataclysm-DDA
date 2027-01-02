@@ -519,8 +519,8 @@ class Gear(Part):
         r = self.game.ask(f"use {name} (" + ("off" if on else "on"))
         entry = next((e for e in r.get("menu", {}).get("entries", []) if re.search("turn " + ("on" if on else "off"), e, re.I)), None)
         if entry:
-            self.game.ask("pick Turn o" + ("n" if on else "ff"))
-        elif r.get("category") != "DEFAULTMODE":
+            r = self.game.ask("pick Turn o" + ("n" if on else "ff"))
+        if r.get("category") != "DEFAULTMODE":  # an empty one has the entry, greyed out: the open menu kept him from his bandages
             self.game.close()
         return self.other_lamp(str(self.game.ask("inv").get("inventory")), "on")
 

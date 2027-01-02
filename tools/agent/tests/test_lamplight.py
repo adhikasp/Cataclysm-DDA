@@ -129,6 +129,22 @@ class OtherLamps(unittest.TestCase):
         p.gear.flashlight(False)
         self.assertEqual((game.on, p.gear.torch), (False, False))
 
+    def test_the_menu_of_an_empty_lantern_is_closed(self):
+        """Its "Turn on" is greyed out, and with the menu open he could make no bandages."""
+        menu = {"category": "UILIST", "menu": {"entries": ["1: Turn on (disabled)", "2: Cancel"]}}
+
+        class Empty(Game):
+            open = False
+
+            def __call__(self, line):
+                r = super().__call__(line)
+                self.open = line == "use electric lantern (off" or self.open and line != "act QUIT"
+                return {**r, "inventory": ["electric lantern (off)"], **(menu if self.open else {})}
+
+        game = Empty(light="very dark")
+        self.assertFalse(pilot(game).gear.light_other(True))
+        self.assertFalse(game.open)
+
 
 if __name__ == "__main__":
     unittest.main()

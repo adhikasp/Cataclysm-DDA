@@ -118,7 +118,7 @@ class Looting(Part):
     def treasure_trips(self):
         """[(what it is, how to do it)], the richest first; given a rest after each try that failed."""
         now, out = self.sky.hours(self.game.state()), []
-        floors = {(self.notes.base_tile() or [0, 0, 0])[2], self.game.state()["pos"][2]}  # asked in the cellar, he knew of none up there
+        floors = {0, self.game.state()["pos"][2]}  # asked in the cellar, he knew of none up there
         for tile, spots in self.treasures().items():
             n, when = self.notes.trips.get("treasure_tries", {}).get(f"{tile[0]},{tile[1]}", [0, -99])
             if tile[2] not in floors or now - when < 12 * n or not (facts := self.places.way_facts(*tile[:2])):
@@ -345,7 +345,8 @@ class Looting(Part):
         self.gear.stash()
 
     def food_seen(self):
-        """What can be eaten where it was seen and left, as (x, y, names), by map tile."""
+        """What can be eaten where it was seen and left, as (x, y, names), by map tile. On the ground, wherever the store is: with
+        that in a cellar he knew of no food out there for a month."""
         base, now = self.notes.base_tile(), self.sky.hours(self.game.state())
         been, spots = self.notes.trips.setdefault("fetched", {}), {}
         dry = self.notes.trips.get("stock", 9) < 1
@@ -355,7 +356,7 @@ class Looting(Part):
             far = max(abs(x - base[0]), abs(y - base[1]))
             # with no water at home three full bottles next door were not offered: a trip there two days ago had left them
             rest = 2 if dry and any(re.search(self.water.PURE, n) for n in names) else 72
-            if good and z == base[2] and 24 < far < 340 and now - been.get(f"{x // 24},{y // 24}", -999) > rest:
+            if good and z == 0 and 24 < far < 340 and now - been.get(f"{x // 24},{y // 24}", -999) > rest:
                 spots.setdefault((x // 24, y // 24), []).append((x, y, good))
         return spots
 
@@ -401,6 +402,8 @@ class Looting(Part):
                 self.gear.wear_bag()
                 if dx or dy:
                     self.walking.go(f"{dx} {dy}")
+                elif self.game.state()["pos"][2] != 0:  # beside the house, and he stands in its cellar
+                    self.walking.to_floor([*lots[0][:2], 0])
                 self.wilds.gather(lots)
             except Died:
                 raise
