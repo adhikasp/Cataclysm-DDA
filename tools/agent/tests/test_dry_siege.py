@@ -53,6 +53,16 @@ class DrySiege(unittest.TestCase):
         self.assertTrue(p.body.stays_in(p.game.state(), "Dehydrated"))
         self.assertEqual([], asked)
 
+    def test_settled_until_light_he_is_not_sent_to_the_store_for_water_it_has_not(self):
+        for hours, why, asks in ((3, "Dehydrated", False), (3, "Dehydrated, Famished", True), (3, "Parched", True), (-1, "Dehydrated", True)):
+            with self.subTest(hours=hours, why=why):
+                p, told = self.start({}, pos=[100, 90, 0], thirst="Dehydrated"), []
+                p.notes.trips |= {"stock": 0, "water_light": p.sky.hours(p.game.state()) + hours}
+                p.mind.judge = lambda _key, text, *_a, **_k: told.append(text) or "wait"
+                self.assertTrue(p.body.stays_in(p.game.state(), why))
+                self.assertEqual(asks, bool(told))
+                self.assertEqual(asks and "Famished" not in why, "No clean water is left" in "".join(told))
+
     def test_water_before_sleep_once_it_is_dark(self):
         for dark, left, goes in ((True, 0, True), (False, 0, False), (True, 2, False)):
             with self.subTest(dark=dark, left=left):
