@@ -381,12 +381,16 @@ class House(Part):
                 break
             holes.append(at)
         self.note_windows(s)
-        for wx, wy, wz in self.notes.trips.get("bare", []):
+        for wx, wy, wz in self.bare():
             x, y = wx - px, wy - py
             if wz == home[2] and max(abs(wx - home[0]), abs(wy - home[1])) <= self.NEAR and \
                     any((x + a, y + b) in inside for a in (-1, 0, 1) for b in (-1, 0, 1)):
                 holes.append((x, y))
         return [[px + x, py + y] for x, y in holes]
+
+    def bare(self):
+        """The windows without glass that nothing stands in."""
+        return [w for w in self.notes.trips.get("bare", []) if w not in self.notes.trips.get("filled", [])]
 
     def note_windows(self, s):
         """Which windows in sight have no glass is kept, for on the map they look like any other; says where there are windows at all."""
@@ -394,6 +398,10 @@ class House(Part):
         seen = {(px + f["dx"], py + f["dy"]): f["name"] for f in self.game.ask("look 14 window").get("features", [])}
         bare[:] = [w for w in bare if w[2] != z or tuple(w[:2]) not in seen] + \
             [[x, y, z] for (x, y), name in seen.items() if re.search("empty window|window frame|broken", name)]
+        if bare:  # the map draws the window there, not the shelf he pushed into it: he came back to that "hole" every half day
+            filled = self.notes.trips.setdefault("filled", [])
+            stands = [[px + f["dx"], py + f["dy"], z] for f in self.game.ask("look 14").get("features", []) if re.search(self.HEAVY, f["name"], re.I)]
+            filled[:] = [w for w in bare if w in stands or w in filled and tuple(w[:2]) not in seen]
         return set(seen)
 
     def look_round(self):
@@ -423,11 +431,13 @@ class House(Part):
 
     def heavy_things(self, s):
         """What nobody climbs over, as (x, y, name): in sight, and if nothing is, in the rooms the map shows furniture in."""
+        full = self.notes.trips.get("doors", []) + [w[:2] for w in self.notes.trips.get("filled", [])]
+
         def here():
             look = self.game.do("look 12")
             cx, cy = look["center"][:2] if look.get("center") else self.game.state()["pos"][:2]
             return [(cx + f["dx"], cy + f["dy"], f["name"]) for f in look["features"] if re.search(self.HEAVY, f["name"], re.I)
-                    and [cx + f["dx"], cy + f["dy"]] not in self.notes.trips.get("doors", [])]  # that one fills a gap already
+                    and [cx + f["dx"], cy + f["dy"]] not in full]  # that one fills a gap already
         if some := here():
             return some
         (px, py, _z), (rx, ry) = s["pos"], s["map_radius"]
@@ -479,7 +489,7 @@ class House(Part):
             return
         if max(abs(home[i] - s["pos"][i]) for i in (0, 1)) > 2:  # from behind the shut door of the den no hole is seen
             now, trips = self.sky.hours(s), self.notes.trips
-            if trips.get("whole", -99) >= now - 6 and trips.get("round", -99) >= now - 12 and not trips.get("bare"):
+            if trips.get("whole", -99) >= now - 6 and trips.get("round", -99) >= now - 12 and not self.bare():
                 return
             self.walking.steps_to(s, home, 60)
             if max(abs(a - b) for a, b in zip(home, self.game.state()["pos"])) > 2:
@@ -511,6 +521,9 @@ class House(Part):
             return next((f["name"] for f in look["features"] if (cx + f["dx"], cy + f["dy"]) == (x, y)), "")
         if not feature() and [x, y] in [w[:2] for w in self.notes.trips.get("bare", [])]:
             self.game.do(f"goto @{x},{y} 1 indoors")  # behind a wall from here
+            self.note_windows(s := self.game.state())
+            if [x, y, s["pos"][2]] in self.notes.trips.get("filled", []):
+                return ", blocked already"
         if not re.search("empty window|window frame", feature()):
             return self.block(x, y)
         for reach in (5, 5, 5, 12, 12):
