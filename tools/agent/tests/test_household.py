@@ -55,6 +55,27 @@ class Household(unittest.TestCase):
         fire.stock_wood()  # no tree is left
         self.assertEqual([], [1 for text, _do in fire.wood_rounds() if "young trees" in text])
 
+    def test_water_is_boiled_before_the_last_wood_goes_for_nuts(self):
+        kitchen, water, did = self.pilot.kitchen, self.pilot.water, []
+        have = {True: 0, False: 12}
+        water.glasses = lambda clean: have[clean]
+        water.half_boiled = lambda: False
+        water.pour_out = water.free_pot = lambda *_a: True
+        water.sip = lambda *_a: None
+        kitchen.at_hand = lambda raw: 3 if "hickory" in raw or "nuts" in raw else 0
+        self.pilot.gear.arm = lambda *_a: None
+
+        def boil(_tile, _portions):
+            did.append("water")
+            have.update({True: 12, False: 0})
+            return True
+        water.boil = boil
+        kitchen.roast = lambda _tile, dish: did.append(dish) or True
+        kitchen.cook_on("@1,1")
+        self.assertEqual("water", did[0])
+        self.assertTrue(any("nuts" in d for d in did[1:]), did)
+        self.assertEqual(1, did.count("water"))
+
     def test_nothing_is_carried_to_the_fire_in_the_dark_without_wood(self):
         kitchen = self.pilot.kitchen
         kitchen.notes.trips["hearth"] = self.game.s["pos"]

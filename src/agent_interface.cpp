@@ -2006,7 +2006,8 @@ wait_result use_named( const std::string &how, const std::string &wanted,
     // The very name first, then what the thing itself is called, then a container of it:
     // "water" is not soapy water, and "pistol" not the holster with one in it.
     // One with charges left goes before the same thing with none, and fresh food before the spoiled.
-    int best_rank = 6;
+    // Of two alike the less worn one is taken in hand or put on.
+    std::pair<int, int> best_rank = { 6, 0 };
     for( const item_location &loc : items_in_reach( how == "takeoff", only ) ) {
         const std::string name = plain_name( *loc );
         if( !lcmatch( name, wanted ) ) {
@@ -2017,8 +2018,9 @@ wait_result use_named( const std::string &how, const std::string &wanted,
         const std::string head = name.substr( 0, name.find( " > " ) );
         const bool spent = how == "eat" ? loc->rotten() :
                            how == "use" && loc->ammo_required() > 0 && !loc->ammo_sufficient( &u );
-        const int rank = spent + 2 * ( ( lcmatch( own, wanted ) && lcmatch( wanted, own ) ) ? 0 :
-                                       lcmatch( own, wanted ) || lcmatch( head, wanted ) ? 1 : 2 );
+        const int match = ( lcmatch( own, wanted ) && lcmatch( wanted, own ) ) ? 0 :
+                          lcmatch( own, wanted ) || lcmatch( head, wanted ) ? 1 : 2;
+        const std::pair<int, int> rank = { spent + 2 * match, how == "wield" || how == "wear" ? loc->damage() : 0 };
         if( rank >= best_rank ) {
             continue;
         }
