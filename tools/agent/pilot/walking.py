@@ -701,7 +701,9 @@ class Walking(Part):
     def travel(self, target, s, must=False):
         """Around the places marked as dangerous if there is a way; what is there sees little by night."""
         while s["pos"][2] < 0:  # no way leads anywhere from a basement
+            along = self.people.party(s)
             self.climb(s, 0)
+            self.people.up_the_stairs(along)
             s = self.game.state()
         s = self.out_of_storm(s)
         r = self.game.do("travel " + target)
