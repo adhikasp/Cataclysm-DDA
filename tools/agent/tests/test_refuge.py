@@ -155,6 +155,28 @@ class Waiting(unittest.TestCase):
         p.refuge.sit_out(3)
         self.assertEqual(["stay", "water", "slept"], done[:3])
 
+    def test_hungry_and_sound_he_sets_the_alarm(self):
+        """Twelve hours of sleep with two portions of food at home: the day for gathering went with them."""
+        for food, torso, woken in ((2, "|||||", True), (30, "|||||", False), (2, "||...", False)):
+            g = Game(tiredness="Tired")
+            g.minutes = 27 * 60
+            g.s["hp"] = {**g.s["hp"], "torso": torso}
+            p = pilot(g)
+            p.body.needs, p.house.to_den, p.kitchen.food_left = lambda: None, lambda: None, lambda food=food: food
+            said, real = [], p.game.ask
+
+            def ask(line):
+                said.append(line)
+                if line == "act sleep":
+                    return {"ok": True, "category": "UILIST", "menu": {"title": "Set alarm to wake up in 8 hours"}}
+                if line.startswith("pick"):
+                    g.s["tiredness"] = ""
+                    return {"ok": True, "category": "DEFAULTMODE"}
+                return real(line)
+            p.game.ask = ask
+            p.body.sleep()
+            self.assertEqual(woken, "pick Set alarm to wake up in 8 hours" in said, (food, torso))
+
     def test_dark_or_not_he_does_not_set_out_while_he_can_hardly_walk(self):
         """A runner met him at the door; the trip went on at a quarter of his speed, with 112% of what he could still carry."""
         g = Game(**{**SHOCK, "thirst": "Dehydrated", "tiredness": "Tired", "pain": "Severe pain"})

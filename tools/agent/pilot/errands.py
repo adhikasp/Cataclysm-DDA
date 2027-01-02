@@ -77,10 +77,10 @@ class Errands(Part):
                                                   lambda x=x, y=y, name=name: self.visit(x, y, name), risk)
         return out
 
-    def choose(self, kind, about, question, tasks, stay, rule="stay"):
+    def choose(self, kind, about, question, tasks, stay, rule="stay", up=True):
         """@return the task picked, or None to stay in. Whoever watches may name any other map tile, by its distance from home."""
         options = {k: t.text for k, t in tasks.items()} | {"stay": stay}
-        choice = self.mind.judge(kind, about, question, options, rule, up=True)
+        choice = self.mind.judge(kind, about, question, options, rule, up=up)
         if choice not in tasks and (at := re.fullmatch(r"([+-]?\d+),([+-]?\d+)", choice)):
             x, y = (p // 24 + int(d) for p, d in zip(self.notes.base_tile()[:2], at.groups()))
             return Task("to the place picked by hand at " + choice, lambda: self.picked_by_hand(x, y))
@@ -102,9 +102,13 @@ class Errands(Part):
         if set(tasks) <= {"water"}:
             self.notes.trips["errand"] = self.sky.hours(s)
             return False
+        # with two portions left the model stayed in, sure of itself, and nobody was asked: then it is the quiet wood, or whoever watches
+        bare = self.kitchen.food_left() < 6
+        quiet = [k for k, t in tasks.items() if bare and k.startswith(("fetch", "forage")) and "nothing dangerous is known" in t.text]
         task = self.choose("day", self.house.about(s) + " More food in store is wanted, and good health.",
                            "What should the survivor do with this part of the day?", tasks, "rest and heal in the house" +
-                           ("" if self.notes.trips.get("hours") == "day" else " until dark, when houses and shops can be looted unseen"))
+                           ("" if self.notes.trips.get("hours") == "day" else " until dark, when houses and shops can be looted unseen"),
+                           (quiet or ["stay"])[0], up="either way" if bare else True)
         if not task:
             self.notes.trips["errand"] = self.sky.hours(s)
             return False

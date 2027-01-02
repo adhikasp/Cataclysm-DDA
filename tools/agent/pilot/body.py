@@ -252,6 +252,8 @@ class Body(Part):
             self.house.to_den()
             left = 17.5 - self.sky.clock(s)  # a trip at dusk is slept away by whoever went to bed in the forenoon
             alarm = min(9, int(left)) if self.sky.dusk() and 3 <= left <= 13 else 0
+            if not alarm and self.worst_hp(s) >= 4 and self.kitchen.food_left() < 12:
+                alarm = 8  # with nothing to heal and little to eat he slept twelve hours, and the day for gathering with them
             r = self.game.ask("act sleep")
             for _ in range(40):
                 self.game.messages += r.get("messages", [])
