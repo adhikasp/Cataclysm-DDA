@@ -107,7 +107,10 @@ class Errands(Part):
         # with two portions left the model stayed in, sure of itself, and nobody was asked: then it is the quiet wood, or whoever watches
         bare = self.kitchen.food_left() < 6
         quiet = [k for k, t in tasks.items() if bare and k.startswith(("fetch", "forage")) and "nothing dangerous is known" in t.text]
-        task = self.choose("day", self.house.about(s) + " More food in store is wanted, and good health.",
+        about = self.house.about(s)
+        if self.house.put_off or self.water.kept_from(s):  # the wood is quiet, the way out of the door is not
+            quiet = []
+        task = self.choose("day", about + " More food in store is wanted, and good health.",
                            "What should the survivor do with this part of the day?", tasks, "rest and heal in the house" +
                            ("" if self.sky.when() == "day" else " until dark, when houses and shops can be looted unseen"),
                            (quiet or ["stay"])[0], up="either way" if bare else True)
