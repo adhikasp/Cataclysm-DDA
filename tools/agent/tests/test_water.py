@@ -135,7 +135,8 @@ class Water(unittest.TestCase):
         """Aug 22: a sling of 10 L full of small bottles, and 7.5 L of jugs stayed at home."""
         sling = ["makeshift sling > 7 items [9.1 of 10.0 L]: 2 x H&K magazine, glass bottle > water, plastic tupperware > 750mL water, "
                  "2 x plastic bottle, glass jar > clean water"]
-        for lying, dropped in ((["2 x half gallon jug"], ["drop 1 glass bottle, 1 plastic tupperware, 2 plastic bottle"]), (["glass jar"], [])):
+        for lying, dropped in ((["2 x half gallon jug"], ["drop 1 glass bottle, 1 plastic tupperware, 2 plastic bottle"]), (["glass jar"], []),
+                               (["plastic jerrycan"], ["drop 1 glass bottle, 1 plastic tupperware, 2 plastic bottle"])):
             with self.subTest(lying):
                 p, done = self.p, []
                 p.game.ask = lambda line, lying=lying: {"items": [{"names": lying}], "inventory": sling}
