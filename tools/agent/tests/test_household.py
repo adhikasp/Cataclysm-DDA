@@ -2,6 +2,8 @@
 import re
 import unittest
 
+from pilot.part import Stop
+
 from .fake import Game, pilot
 
 MAKING = "in progress clean water"
@@ -38,6 +40,22 @@ class Household(unittest.TestCase):
         self.assertTrue(self.pilot.fire.cut_tree())
         self.assertEqual({(105, 100)}, self.standing)
         self.assertIn((105, 100), self.pilot.combat.holds)
+
+    def test_without_wood_cooking_rests_until_some_comes_or_half_a_day(self):
+        fire, clock = self.pilot.fire, [100.0]
+        fire.sky.hours = lambda _s: clock[0]
+        fire.feed = fire.wood_on = lambda *_a: False
+        fire.firewood = lambda: False
+        x, y, z = fire.notes.base_tile()
+        self.assertFalse(fire.woodless())
+        with self.assertRaises(Stop):
+            fire.light("@100,101")
+        self.assertTrue(fire.woodless())
+        fire.notes.seen[f"{x + 2},{y},{z + 1}"] = ["3 x splintered wood"]  # upstairs counts as well
+        self.assertFalse(fire.woodless())
+        fire.notes.seen.clear()
+        clock[0] += 12
+        self.assertFalse(fire.woodless())
 
     def test_no_tree_with_somebody_about_or_in_the_dark(self):
         self.trees((105, 100))

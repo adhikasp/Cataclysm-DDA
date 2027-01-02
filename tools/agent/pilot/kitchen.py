@@ -126,7 +126,8 @@ class Kitchen(Part):
         self.from_fire()  # what a round that broke off left out there
         at, s, now = self.notes.trips.get("hearth"), self.game.state(), self.sky.hours(self.game.state())
         food = self.to_cook()
-        if not at or not food and self.water.glasses(False) < 4 and not self.water.half_boiled() or not told and 0 <= now - self.notes.trips.get("cook_later", -99) < 3:
+        if not at or not food and self.water.glasses(False) < 4 and not self.water.half_boiled() or not told and (
+                0 <= now - self.notes.trips.get("cook_later", -99) < 3 or self.fire.woodless()):
             return False
         what = ", ".join(f"{n} {re.sub(r'[(].*?[)]', '', dish)}" for n, _raw, dish, _own in food) or "raw water to boil"
         if self.foes.hostiles(s, 20) or not told and self.mind.judge(
