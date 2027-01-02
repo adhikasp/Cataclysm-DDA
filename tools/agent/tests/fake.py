@@ -21,6 +21,7 @@ class Game:
             "wielding": "crowbar", "effects": [], "wounds": [], "creatures": [], "messages": [],
             "map_radius": [20, 20], "map": ["." * 41] * 41, **state}
         self.minutes, self.asked, self.events = 10 * 60., [], []
+        self.watch, self.frozen = True, False  # frozen: no wait passes any time
         self.things, self.capacity, self.room = [], 50., 60.  # [where, name, count, kg of one, litres of one]
 
     def reply(self, **more):
@@ -44,9 +45,13 @@ class Game:
             self.s["move_mode"] = "walk" if self.s["move_mode"] == "run" else "run"
         elif line.startswith("look"):
             return {"ok": True, "category": "DEFAULTMODE", "center": self.s["pos"], "items": [], "features": []}
-        elif re.match("pick 1 hour|pick 30 min", line):
-            self.minutes += 60 if "hour" in line else 30
-        elif line.startswith("act pause"):
+        elif line == "act wait":
+            return self.reply(menu={"entries": ["Wait a while", "Wait till dawn"]} if self.watch else {"entries": ["Wait 300 heartbeats", "Wait 1800 heartbeats"]})
+        elif line == "pick Wait a while" and self.watch:
+            return self.reply(menu={"entries": ["5 minutes", "30 minutes", "1 hour"]})
+        elif (span := re.match("pick (1 hour|30 min)" if self.watch else "pick Wait (1800) heart", line)) and not self.frozen:
+            self.minutes += 60 if "hour" in span[1] else 30
+        elif line.startswith("act pause") and not self.frozen:
             self.minutes += .5
         elif line == "weigh":
             return self.weigh()

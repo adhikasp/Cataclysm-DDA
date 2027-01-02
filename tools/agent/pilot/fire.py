@@ -140,6 +140,9 @@ class Fire(Part):
     def firewood(self):
         """Cut a young tree beside an outdoor fire, or break up the nearest wooden furniture known in the house;
         false if there is none or it holds."""
+        s = self.game.state()
+        if self.refuge.kept_in(s) or self.foes.stalked(s):  # he died of this walk, hurt and in the dark
+            return False
         if self.cut_tree():
             return True
         self.gear.lamp_check()

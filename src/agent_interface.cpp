@@ -1146,6 +1146,14 @@ std::optional<tripoint_bub_ms> seen_tile_toward( const tripoint_bub_ms &target )
     return best;
 }
 
+// Under a roof, doors and windows included, but not the strip along the outer wall, which the game calls inside too.
+bool under_roof( const tripoint_bub_ms &p )
+{
+    const map &here = get_map();
+    return !here.is_outside( p ) && ( here.has_flag_ter( ter_furn_flag::TFLAG_INDOORS, p ) ||
+                                      here.has_flag_ter( ter_furn_flag::TFLAG_SUPPORTS_ROOF, p ) );
+}
+
 struct running_command {
     std::string name;
     // Actions or keys still to be handed to the game.
@@ -2732,7 +2740,7 @@ std::string clone_game( unsigned int seed, const std::string &dir )
 
 wait_result start_command( const std::string &line )
 {
-    const std::vector<std::string> words = split( line );
+    std::vector<std::string> words = split( line );
     const std::string name = words.empty() ? "" : words[0];
     if( in_game() ) {
         // Saving puts the memory of the map away, and only the next picture would load it again.
@@ -2993,6 +3001,14 @@ wait_result start_command( const std::string &line )
         avatar &u = get_avatar();
         size_t at = 1;
         const tripoint_bub_ms target = tile_argument( words, at );
+        // "indoors": not one step into the open, for whoever is too badly hurt to meet somebody there
+        const bool indoors = words.back() == "indoors";
+        if( indoors ) {
+            words.pop_back();
+        }
+        const auto keeps_out = [indoors]( const tripoint_bub_ms & p ) {
+            return g->is_dangerous_tile( p ) || ( indoors && !under_roof( p ) );
+        };
         std::string why;
         std::string on_arrival;
         const auto route_to = [&]( const tripoint_bub_ms & to, int near ) {
@@ -3001,7 +3017,21 @@ wait_result start_command( const std::string &line )
             } );
         };
         std::optional<std::vector<tripoint_bub_ms>> route;
-        if( u.sees( get_map(), target ) ) {
+        if( indoors ) {
+            if( rl_dist( u.pos_bub(), target ) <= static_cast<int>( number( at, 0 ) ) ) {
+                route.emplace();
+            } else {
+                route = get_map().route( u.pos_bub(), pathfinding_target{ target, number( at, 0 ) },
+                                         u.get_pathfinding_settings(),
+                [&]( const tripoint_bub_ms & p ) {
+                    return keeps_out( p ) || !( knows_tile( p ) || u.sees( get_map(), p ) );
+                } );
+                if( route->empty() ) {
+                    reply_error( "stays indoors: no way there under a roof that you know of" );
+                    return wait_result::idle;
+                }
+            }
+        } else if( u.sees( get_map(), target ) ) {
             if( rl_dist( u.pos_bub(), target ) <= static_cast<int>( number( at, 0 ) ) ) {
                 route.emplace();  // already there
             } else {
@@ -3072,7 +3102,7 @@ wait_result start_command( const std::string &line )
             const std::vector<tripoint_bub_ms> around = get_map().route( u.pos_bub(),
                     pathfinding_target::point( route->back() ), u.get_pathfinding_settings(),
             [&]( const tripoint_bub_ms & p ) {
-                return g->is_dangerous_tile( p ) || in_the_way( p, reach ) ||
+                return keeps_out( p ) || in_the_way( p, reach ) ||
                        !( knows_tile( p ) || u.sees( get_map(), p ) );
             } );
             if( !around.empty() ) {
@@ -3090,7 +3120,7 @@ wait_result start_command( const std::string &line )
             const std::vector<tripoint_bub_ms> round = get_map().route( u.pos_bub(),
                     pathfinding_target::point( route->back() ), u.get_pathfinding_settings(),
             [&]( const tripoint_bub_ms & p ) {
-                return g->is_dangerous_tile( p ) || loses_load( p ) || in_the_way( p, 1 ) ||
+                return keeps_out( p ) || loses_load( p ) || in_the_way( p, 1 ) ||
                        !( knows_tile( p ) || u.sees( get_map(), p ) );
             } );
             if( round.empty() ) {

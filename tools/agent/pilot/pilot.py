@@ -1,11 +1,14 @@
 """Puts the parts together and runs the skill it is told to."""
 import importlib
+import time
+
+from recorder import why as recorded
 
 from .part import Died, Halt, Interrupted, Stop
 from .skills import help_text, skills_of
 
 # In this order they are made: notes come first, for the others begin with what was noted.
-PARTS = ("notes", "mind", "game", "sky", "foes", "guard", "loose", "work", "gear", "guns", "combat", "body", "care", "walking", "driving", "house", "fire", "water",
+PARTS = ("notes", "mind", "game", "sky", "foes", "guard", "loose", "work", "gear", "guns", "combat", "body", "care", "walking", "driving", "house", "refuge", "fire", "water",
          "kitchen", "crafts", "learning", "looting", "inventory", "wilds", "places", "people", "hunting", "errands", "machine", "days")
 
 
@@ -41,10 +44,14 @@ class Pilot:
                 # whoever started a skill is there to be asked: without him and without the model a rule would decide
                 self.mind.breaker = "alone" not in args
                 args = [a for a in args if a != "alone"]
+            game.trace.note(f"skill: {' '.join(words)}")
             skill.run(args)
         except Died as why:
             game.say(f"STOPPED: {why}")
             self.combat.obituary()
+            last = self.notes.state_dir / f"death-{time.strftime('%Y%m%d-%H%M%S')}.txt"
+            last.write_text(recorded(self.notes.state_dir, 300))  # the record itself rolls over in time
+            game.say(f"the last of it is in {last}")
         except (Stop, Halt) as why:
             game.say(f"STOPPED: {why}")
         except Interrupted as why:

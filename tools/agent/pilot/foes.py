@@ -10,6 +10,7 @@ class Foes(Part):
     """Who is around, what they can do, and how a fight against them would go."""
 
     HEARD = re.compile(r"You hear .*(moan|groan|grunt|wheez|gasp|shuffl|growl|shriek)", re.I)
+    GUNMEN = r"feral (soldier|militia|guard|cop|police|sniper|sapper)"
     ARMOURED = r"\bcop\b|hazmat|fireman|firefighter|soldier|swat|guard|skelet|armou?red|hulk|brute|riot|armor|bio-op|pupating"
     SHOOTS = "thorny|spitter|shocker|feral|turret|soldier"
     BREATHES = r"^(?!.*(?:zombi|skelet)).*(?:feral|maniac|murderer|scientist|survivalist|militia|bandit|raptor|wolf|coyote|cougar|bear|moose)"  # the dead do not mind the gas
@@ -153,9 +154,10 @@ class Foes(Part):
         self.notes.trips_file.write_text(json.dumps(self.notes.trips))
 
     def stalked(self, s):
-        """Whether one of those that no door gives way to, but nobody outruns, was about in the last two hours."""
+        """Whether one of those that nobody outruns, or that shoot, was about in the last two hours."""
         now = self.sky.hours(s)
-        if any(re.search(self.house.SHUT_OUT, c["name"], re.I) for c in self.hostiles(s, 20)):
+        if any(re.search(self.house.SHUT_OUT, c["name"], re.I) for c in self.hostiles(s, 20)) or \
+                any(re.search(self.GUNMEN, c["name"], re.I) for c in self.hostiles(s, 30)):
             self.notes.trips["stalked"] = now
             self.notes.trips_file.write_text(json.dumps(self.notes.trips))
         if "portal storm" in s.get("weather", "").lower():

@@ -75,7 +75,7 @@ class Body(Part):
             return
         self.treating = True
         failed = set()
-        cleaned = False
+        cleaned = eased = False
         try:
             for _ in range(20):
                 s = self.game.state()
@@ -88,13 +88,16 @@ class Body(Part):
                 if todo and not todo[0].get("bleeding") and self.water.glasses(True) < 8 and s["thirst"].strip():
                     self.game.say("the clean water left is for drinking, not for scratches")  # a wound takes one to three glasses
                     return
-                if not todo or self.foes.hostiles(s, 6):
+                if not todo or self.foes.hostiles(s, 3 if todo[0].get("bleeding") else 6):  # blood does not wait for an empty room
                     return
                 part, bleeds = todo[0]["part"], bool(todo[0].get("bleeding"))
+                if bleeds and not eased and int(re.sub(r"\D", "", s["carry"]) or 0) >= 85:  # with the blood goes the strength: over the limit he falls each turn
+                    self.gear.lighten()
+                eased = True
                 r = self.game.ask(f"treat {part}")
                 can = [re.sub(r"^>? *\d+: | \(x\d+\)$", "", e.strip()) for e in r.get("menu", {}).get("entries", [])
                        if "(disabled)" not in e]
-                best = next((e for word in (("staunch", "emergency bandage", "pressure") if bleeds else ("bandage ", "")) for e in can
+                best = next((e for word in (("staunch", "emergency bandage") + ("pressure",) * ("bandages" in failed) if bleeds else ("bandage ", "")) for e in can
                              if word in e.lower()), None)
                 if best:
                     if self.work.activity(f"pick {best}"):
@@ -138,6 +141,9 @@ class Body(Part):
                         if self.cotton():
                             failed.discard("bandages")
                             continue
+                    if bleeds and "bandages" not in failed and any("pressure" in e.lower() for e in can):
+                        failed.add("bandages")  # then with the hands
+                        continue
                     failed |= {"bandages", part}
                     if bleeds:
                         self.game.say(f"BLEEDING ({part}) and nothing to stop it with")
@@ -194,9 +200,8 @@ class Body(Part):
                 shut = True
                 self.house.to_den()
             self.fire.cool_off()
-            self.game.ask("act wait")
-            self.game.ask("pick Wait a while")  # asked only with a watch
-            self.work.activity("pick 30 minutes")
+            if not self.work.wait(30):
+                raise Stop("no time passes, whatever he does to rest")
 
     @skill("sleep")
     def sleep(self):
@@ -344,10 +349,7 @@ class Body(Part):
             s = self.game.state()
             if self.bars(s["stamina"]) >= 4.5:
                 break
-            self.game.ask("act wait")
-            self.game.ask("pick Wait a while")
-            if not self.work.activity("pick 30 minutes"):
-                self.game.do("act pause 30")
+            self.work.wait(30)
         self.gear.arm()
 
     @skill("needs")
@@ -382,7 +384,8 @@ class Body(Part):
                     self.game.close()
                     break
                 self.notes.trips["vitamins"] = now
-        if near and not 0 <= now - self.notes.trips.get("bandaged", -99) < 12 and not self.foes.hostiles(s, 15):
+        if near and not 0 <= now - self.notes.trips.get("bandaged", -99) < 12 and \
+                not self.foes.hostiles(s, 15) and not self.refuge.kept_in(s):
             self.notes.trips["bandaged"] = now  # made in peace: with a wound that bleeds it is too late to look for cloth
             self.bandages(6)
         lean = near and not 0 <= now - self.notes.trips.get("dined", -99) < 4 and self.lean(s)
@@ -413,7 +416,7 @@ class Body(Part):
                     self.game.say("had " + had)
                     continue
                 if self.house.in_den(s) and self.foes.stalked(s) and self.mind.judge(
-                        "hungry", self.house.about(s) + " Something quick that no door gives way to was seen near the house "
+                        "hungry", self.house.about(s) + " Something quick, or armed, was seen near the house "
                         f"{self.sky.hours(s) - self.notes.trips.get('stalked', 0):.1f} hours ago; the bathroom can be locked, the "
                         "kitchen is 6 steps away inside the same locked house.", f"The survivor is: {why}. Go to the kitchen now?",
                         {"eat": "go to the kitchen for food and drink, and back", "wait": "stay locked in, and go later"},
@@ -422,7 +425,12 @@ class Body(Part):
                     failed.add(why)
                     full.add(why)
                     continue
-                if options is DRINK and near and not boiled and not self.water.boiling and not self.foes.hostiles(s, 15) and \
+                if options is DRINK and self.refuge.kept_in(s) and not self.water.glasses(True) and not re.search("very|dehydr|parched", why, re.I):
+                    self.game.say(f"{why}, and only raw water in reach: waits with that")  # a sick gut costs more water than it holds
+                    failed.add(why)
+                    full.add(why)
+                    continue
+                if options is DRINK and near and not boiled and not self.refuge.kept_in(s) and not self.water.boiling and not self.foes.hostiles(s, 15) and \
                         not self.water.glasses(True) and self.water.glasses(False) >= 2:
                     boiled = True  # once a call: without wood or a pot it is drunk as it is
                     try:
@@ -510,6 +518,8 @@ class Body(Part):
             if self.game.do(f"goto @{ax},{ay} 1").get("ok") and self.game.ask(f"take @{ax},{ay} cotton sheet").get("ok"):
                 self.game.say(f"fetched cotton sheets @{ax},{ay}")
                 return True
+            if self.refuge.refused:  # it lies there still
+                continue
             self.notes.seen[at] = [n for n in self.notes.seen[at] if "cotton sheet" not in n]
         return False
 
@@ -532,6 +542,8 @@ class Body(Part):
             if dist <= 25 and self.walking.to_floor((x, y, z)) and self.game.do(f"goto @{x},{y} 1").get("ok") and self.game.ask(f"take @{x},{y} sheet").get("ok"):
                 self.notes.at_base()
                 break
+            if self.refuge.refused:
+                continue
             at = f"{x},{y},{z}"
             self.notes.seen[at] = [n for n in self.notes.seen.get(at, []) if not bed(n)]
         else:

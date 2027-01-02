@@ -14,6 +14,7 @@ class Gear(Part):
     """What is worn, wielded and carried."""
 
     BLADES = r"knife|cleaver|machete|sword|dagger|hatchet"  # as good as nothing against armour
+    TRIED = 12  # weapons, one after the other: with one good arm the game refuses the heavy ones, which takes no time
     BROKEN = r"no handle|broken"
     BULKY = r"bag|pack|purse|makeshift sling|respirator|gauntlet|\bheels\b"
     ARMOUR = {"head": (r"helmet", r"helmet|hard hat"), "chest": (r"ballistic vest|plate carrier", r"ballistic vest|plate carrier")}
@@ -46,7 +47,7 @@ class Gear(Part):
             hard, self.combat.useless = hard or not broken, 0
         elif tired:
             pass  # blows without breath are slow and weak
-        elif hard == self.against or sum(c["dist"] <= 4 for c in foes) > 1 or \
+        elif first["dist"] <= 1 or hard == self.against or sum(c["dist"] <= 4 for c in foes) > 1 or \
                 0 <= self.sky.hours(s) - self.changed < .1:  # else it costs more than it gives; not to and fro in one fight
             return
         self.against = hard
@@ -65,7 +66,7 @@ class Gear(Part):
         house = self.notes.base_tile() and not self.walking.away(self.game.ask("state"))  # there the better one may lie beside the stove
         best = [b for b in best if b[2] == "wielded" or b[0] > (1.1 if house else 1.3) * mine and
                 (hard or not mine or house or b[2] == "carried")]
-        for _score, weapon, where, cost in best[:4]:
+        for _score, weapon, where, cost in best[:self.TRIED]:
             if where == "wielded" or self.wield(weapon):
                 self.heavy = cost > 3
                 return True
@@ -257,6 +258,8 @@ class Gear(Part):
             if self.wield(weapon):
                 self.game.say(f"got the {weapon} back")
                 return True
+        if self.carried(weapon):
+            return True
         self.game.say(f"LOST: {weapon}")
         return False
 

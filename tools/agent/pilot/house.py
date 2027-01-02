@@ -90,17 +90,19 @@ class House(Part):
         """Go to the den if it is near, or else home, and shut the doors."""
         self.walking.to_floor(self.notes.den_tile() or self.notes.base_tile())
         s = self.game.state()
-        if self.foes.stalked(s):  # the round of the other doors would lead to what waits out there
+        if kept := self.foes.stalked(s) or self.refuge.kept_in(s):  # the round of the other doors would lead to what waits out there
             den = self.notes.den_tile()
             if not self.in_den(s) and den and den[2] == s["pos"][2] and max(abs(den[i] - s["pos"][i]) for i in (0, 1)) <= 30:
                 self.walking.steps_to(s, den, 60)
                 s = self.game.state()
-            if self.in_den(s):
+            if self.in_den(s) or not den and kept:
+                self.combat.lay_to_rest(s["pos"])
                 self.secure(2)
                 return
         den = json.loads(self.notes.den_file.read_text()) if self.notes.den_file.exists() else self.notes.base_tile()
         if den and den[2] == s["pos"][2] and 0 < max(abs(den[0] - s["pos"][0]), abs(den[1] - s["pos"][1])) <= 60:
             self.walking.steps_to(s, den, 200)
+        self.combat.lay_to_rest(self.game.state()["pos"])
         self.lock_up()
         self.secure(3 if self.notes.den_file.exists() else 12)
         if den and self.game.do("state")["pos"] != den:

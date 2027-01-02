@@ -1,0 +1,98 @@
+"""Too badly hurt to walk about: what he may still do then, and how he gets through it.
+
+Five times he died of an errand nobody had asked for, once of a walk through the dark house for firewood to boil water,
+with half his blood gone and soldiers at the wall. No rule of a single errand knows that. So the walks themselves are
+fenced here, all of them, and the day has a state for it that comes before everything but breath.
+"""
+import re
+
+from .machine import State
+from .part import Part
+from .skills import skill
+
+
+class Refuge(Part):
+    """The few rooms he keeps to while he is badly hurt."""
+
+    NEAR, FAR = 4, 12  # steps from the store or the den; the second while he bleeds and needs cloth
+    LET_OUT = 3  # hours that leave to go out holds
+
+    def start(self):
+        self.looking = False
+        self.refused = None  # why the last walk was not allowed
+
+    def plight(self, s):
+        """What is so bad about him that he must not meet anybody, or None. Each of it passes with rest and water."""
+        return ("bleeding" if self.body.bleeding(s) else
+                "has lost much blood" if re.search("(moderate|advanced|severe) hypovol", str(s["effects"]), re.I) else
+                "badly hurt" if self.body.worst_hp(s) < 2 else None)
+
+    def kept_in(self, s):
+        """The same, where the house is a refuge at all: not on the way, nor with an enemy in the room already."""
+        home = self.notes.base_tile()
+        if not home or home[2] != s["pos"][2] or self.walking.away(s) or self.errands.chosen or self.foes.hostiles(s, 8):
+            return None
+        if 0 <= self.sky.hours(s) - self.notes.trips.get("let_out", -99) < self.LET_OUT:
+            return None
+        return self.plight(s)
+
+    def fenced(self, line):
+        """A walk as it may be done now. @return (the command, None) or (None, why not)"""
+        self.refused = None
+        at = re.match(r"goto @(-?\d+),(-?\d+)", line)
+        if self.looking or not at and not line.startswith("travel"):
+            return line, None
+        self.looking = True  # the house and the sky may ask the game for something in turn
+        try:
+            s = self.game.ask("state")  # not state(): that one settles whatever comes, and this is only a question
+            why = self.kept_in(s)
+        finally:
+            self.looking = False
+        if not why:
+            return line, None
+        refused = self.refused = f"stays in the house: {why}"
+        if not at:
+            return None, refused
+        self.refused = None
+        x, y = int(at[1]), int(at[2])
+        safe = [t for t in (self.notes.den_tile(), self.notes.base_tile()) if t and t[2] == s["pos"][2]]
+        off = lambda a, b: min(max(abs(a - t[0]), abs(b - t[1])) for t in safe)
+        if off(x, y) > (self.FAR if self.body.bleeding(s) else self.NEAR) and off(x, y) >= off(*s["pos"][:2]):
+            self.refused = refused
+            return None, refused
+        return (line if s["outside"] or line.endswith(" indoors") else line + " indoors"), None
+
+    @skill("recover_health [HOURS]")
+    def sit_out(self, hours=12):
+        """Badly hurt: stay in the den until that is over, for so many hours at most."""
+        self.machine.run(self.machine.made([Recovering()]), self.sky.hours(self.game.state()) + float(hours))
+
+
+class Recovering(State):
+    """In the den behind shut doors: stop the blood, eat and drink what stands ready, and let time pass in short pieces."""
+    lasting = vital = True
+    PIECE, AGAIN = 30, 3  # minutes at a time; hours until the same question is asked again
+
+    def start(self):
+        self.was, self.asked = None, -99
+
+    def wanted(self, now):
+        return self.refuge.kept_in(now.s)
+
+    def act(self, now):
+        s, hp = now.s, sum(self.body.bars(v) for v in now.s["hp"].values())
+        self.game.say(f"--- {now.clock}: {self.refuge.plight(s)}, stays in")
+        self.body.treat()
+        s = self.game.state()
+        worse = ("still bleeding" if self.body.bleeding(s) else
+                 "worse than half an hour ago" if self.was is not None and hp < self.was else
+                 "parched or starving" if re.search("dehydr|parched|starv", s["thirst"] + s["hunger"], re.I) and self.body.lacking else None)
+        self.was = hp
+        if worse and now.hours - self.asked >= self.AGAIN:
+            self.asked = now.hours
+            if self.mind.handback("recovering", f"{self.refuge.plight(s) or 'hurt'}, {worse}",
+                                  {"stay": "stay in the den and rest on", "go": f"he may leave the house for {self.refuge.LET_OUT} hours"},
+                                  self.foes.describe(s, []), "stay")[0] == "go":
+                self.notes.trips["let_out"] = now.hours
+                return True
+        self.days.sit_in(self.PIECE)

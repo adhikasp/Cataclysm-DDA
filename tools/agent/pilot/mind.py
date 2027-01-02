@@ -44,6 +44,8 @@ class Mind(Part):
     def pick(self, kind, text, ask, options, rule):
         """The model's choice, or the rule's where it is unsure."""
         choice, d = self.decider.pick(kind, text, ask, options, rule), self.decider
+        self.game.trace.note(f"{kind}: {choice} of {', '.join(options)}, " +
+                             (f"the model said {d.said}, {d.sure:.0%} sure" if d.said else "by the rule, the model gave no answer"))
         self.game.caption(kind=kind, by="model" if d.said and d.sure >= d.UNSURE else "rule", choice=choice, told=options.get(choice),
                           leans=d.said, sure=round(d.sure, 2))
         return choice

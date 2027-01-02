@@ -4,11 +4,15 @@ import re
 import time
 from pathlib import Path
 
+from recorder import LOOKS, recorder
+
 from .part import Died, Part, Stop
 
 
 class Game(Part):
     """The game itself: one command in, its answer out, with every question that comes up on the way answered."""
+
+    LOOKS, CIRCLES = LOOKS, 40
 
     def start(self):
         self.talking = False
@@ -22,11 +26,33 @@ class Game(Part):
         self.noticed = {}
         self.last = None  # the latest look around
         self.retries = {}
+        self.clock, self.still = None, {}  # since when no time has passed, and what was asked for meanwhile
+        self.trace = recorder(self.notes.state_dir)
 
     def ask(self, line):
         """One command as it is, and its plain reply. Counts how much the code does on its own, beside the decisions."""
-        self.tally["looks" if re.match("state|look|inv|gear|route|overmap|recipes|find|screen|shot", line) else "acts"] += 1
-        return self.send(line)
+        self.tally["looks" if self.LOOKS.match(line) else "acts"] += 1
+        if line.startswith(("goto", "travel")):
+            self.walking.steady()
+        allowed, refused = self.refuge.fenced(line) if line.startswith(("goto", "travel")) else (line, None)
+        if refused:
+            self.trace.note(f"{line} ✗ {refused}")
+            r = {**self.send("state"), "ok": False, "error": refused}
+        else:
+            r = self.send(allowed)
+        self.circling(line, r)
+        return r
+
+    def circling(self, line, r):
+        """The same command over and over while no time passes is a fault of the code, and it must not run on through a night."""
+        if r.get("since_start", self.clock) != self.clock:
+            self.clock, self.still = r["since_start"], {}
+        if self.LOOKS.match(line) or re.match(r"pick|type|key|act (UP|DOWN|LEFT|RIGHT|QUIT|CONFIRM|ANY_INPUT)", line):
+            return
+        self.still[line] = self.still.get(line, 0) + 1
+        if self.still[line] > self.CIRCLES:
+            self.still = {}
+            raise Stop(f"going in circles: `{line}` came {self.CIRCLES} times and no time passed, see `cdda-agent why`")
 
     def tidy(self):
         """Shut a menu that was left open by hand."""
@@ -115,6 +141,7 @@ class Game(Part):
 
     def say(self, text):
         self.log_lines.append(text)
+        self.trace.note(text)
         with self.live_file.open("a") as f:  # to follow a long skill while it runs
             f.write(text + "\n")
         self.caption(text=text)

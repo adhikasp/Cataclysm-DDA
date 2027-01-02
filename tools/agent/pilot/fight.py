@@ -255,6 +255,8 @@ class Fight(Part):
         s, foes, limb = t.s, t.foes, self.body.worst_limb(t.s)
         return (self.foes.describe(s, foes) + (" A leg is broken: you lie on the ground and can only strike." if t.crawls else
                                                " You are held: a step away first has to break loose." if t.held else "") +
+                                              (" You are stunned: until that passes, each step and each blow goes off in a random direction."
+                                               if "Stunned" in str(t.s["effects"]) else "") +
                 f"\nBy strength, health and breath together the enemies are {t.odds:.1f} times as strong as "
                 "the survivor. " + ("A blow takes much breath, and w" if self.gear.heavy else "A blow takes little breath, but w") +
                 "ithout breath blows are slow and weak." +
@@ -309,6 +311,7 @@ class Fight(Part):
             now = self.game.ask("state")
             done = any(now.get(k) != s.get(k) for k in ("time", "since_start", "pos"))
         with open(self.notes.state_dir / "moves.log", "a") as f:  # to see afterwards what each move came to
+            self.game.trace.note(f"fight: {choice}, {'done' if done is None else done}")
             f.write(f"{s['time']} {s['pos'][:2]} {choice} {done} " + " ".join(
                 f"{c['name']}{c['dx']:+d}{c['dy']:+d}" for c in t.foes[:5]) + f" | {s['stamina']} | {self.walking.refused}\n")
         self.walking.refused = ""

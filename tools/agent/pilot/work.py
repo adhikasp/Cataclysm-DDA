@@ -29,7 +29,8 @@ class Work(Part):
             where = r.get("category", "DEFAULTMODE")
             if where in ("DEFAULTMODE", until):
                 self.missing = " ".join((r.get("cannot_make") or {}).values())
-                return r["ok"]
+                # a walk that broke off on its way is not done, though the command itself went well
+                return r["ok"] and not (line.startswith("goto") and "interrupted" in str(r.get("stopped")))
             if where == "UILIST":
                 asked = str(r.get("menu", ""))
                 # out of breath, half built already, or a step of a craft
@@ -101,6 +102,30 @@ class Work(Part):
                 self.game.check_alive()
                 raise Stop(f"the game asks something ({where}), see `state`")
         return False
+
+    def wait(self, minutes):
+        """Let so much time pass, half an hour or an hour; answers whether any did. Without a watch the game offers
+        heartbeats in place of minutes, and the list is another one: for weeks a rest was no rest."""
+        since = self.game.state()["since_start"]
+        end = since + 60 * minutes - 60
+        hour = minutes >= 60
+        for _ in range(4):
+            r = self.game.ask("act wait")
+            if "Wait a while" in str(r.get("menu")):
+                r = self.game.ask("pick Wait a while")
+            if not r.get("menu"):
+                done = False
+            else:
+                watch = not re.search("heartbeats", str(r["menu"]))
+                done = self.activity("pick " + (("1 hour" if hour else "30 minutes") if watch else "Wait 1800 heartbeats"))
+            s = self.game.state()
+            if s.get("category", "DEFAULTMODE") != "DEFAULTMODE":
+                self.game.close()
+            if not done or s["since_start"] >= end:
+                break
+        if self.game.state()["since_start"] == since:
+            self.game.do("act pause 30")
+        return self.game.state()["since_start"] > since
 
     def undisturbed(self, line, times=8, again=None):
         """An activity that is taken up again after each fight, with another command if given."""
