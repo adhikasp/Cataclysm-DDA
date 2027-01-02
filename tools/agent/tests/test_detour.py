@@ -64,6 +64,21 @@ class Detour(unittest.TestCase):
         self.assertEqual([("swamp" in t, "forest" in t) for t in sorted(offers, key=lambda t: "swamp" in t)], [(False, True), (True, False)])
         self.assertIn("giant insects", next(t for t in offers if "swamp" in t))
 
+    def test_out_over_the_fence_that_barred_the_way(self):
+        """Home lay north-east and the wire south of the field: looked for toward home only, it was never stepped over."""
+        p = pilot(Game(pos=[12, 12, 0]))
+        rows = ["." * 21 for _ in range(21)]
+        rows[13] = "^" * 21
+        s = {**p.game.state(), "pos": [12, 12, 0], "map": rows, "map_radius": [10, 10]}
+        p.walking.links, p.walking.climbs, over = lambda: set(), True, []
+        p.walking.step_over = lambda at, way: over.append((at, way)) or True
+        p.walking.straight_on = lambda *_a: None
+        p.game.state = lambda: s
+        self.assertFalse(p.walking.out_of_field(s, (16, -7), "home"))
+        p.walking.barred = 0, 1
+        self.assertTrue(p.walking.out_of_field(s, (16, -7), "home"))
+        self.assertEqual([(at[1], way) for at, way in over], [(14, "DOWN")])
+
     def test_a_place_to_avoid_is_walked_around_long_after(self):
         self.assertIn(self.way([], said={"0,-5": ["avoid", "a crowd"]}), ("1 0", "-1 0", "0 -1"))
         self.assertIsNone(self.way([], said={"0,-5": ["fine", "empty"]}))
