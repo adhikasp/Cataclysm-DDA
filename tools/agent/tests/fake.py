@@ -21,6 +21,7 @@ class Game:
             "wielding": "crowbar", "effects": [], "wounds": [], "creatures": [], "messages": [],
             "map_radius": [20, 20], "map": ["." * 41] * 41, **state}
         self.minutes, self.asked, self.events = 10 * 60., [], []
+        self.prepared = None  # run or walk from the next step on; until then the state names the old mode, like the game
         self.watch, self.frozen = True, False  # frozen: no wait passes any time
         self.worn, self.not_his = [], ()  # what belongs to somebody else does not go on, and the game does not say so
         self.things, self.capacity, self.room = [], 50., 60.  # [where, name, count, kg of one, litres of one]
@@ -40,10 +41,11 @@ class Game:
         if walk := re.match(r"goto @(-?\d+),(-?\d+)", line):
             self.s["pos"][:2] = int(walk[1]), int(walk[2])
             self.minutes += 1
+            self.s["move_mode"], self.prepared = self.gait(), None
             if self.s["move_mode"] == "run":
                 self.ran = getattr(self, "ran", 0) + 1
         elif line == "act toggle_run":
-            self.s["move_mode"] = "walk" if self.s["move_mode"] == "run" else "run"
+            self.prepared = "walk" if self.gait() == "run" else "run"
         elif line.startswith("wear "):
             self.worn += [line[5:]] if line[5:] not in self.not_his else []
         elif line == "gear":
@@ -63,6 +65,9 @@ class Game:
         elif line.startswith(("take ", "drop ")) and self.things:
             return self.move(line)
         return self.reply()
+
+    def gait(self):
+        return self.prepared or self.s["move_mode"]
 
     def carried(self):
         return sum(n * kg for where, _name, n, kg, _l in self.things if where != "near")

@@ -23,6 +23,8 @@ class Gear(Part):
     THICK = ("turnout coat", "turnout trousers", "flame-resistant hood", "flame-resistant gloves", "turnout boots",
              "full-face motorcycle helmet", "ballistic vest")
 
+    ENOUGH = 4  # rounds in a gun that make it worth more than any club
+
     def start(self):
         self.full_bags = False  # something did not fit any more
         self.against = None  # whether the weapon in hand was chosen for armour
@@ -53,6 +55,8 @@ class Gear(Part):
         elif first["dist"] <= 1 or hard == self.against or sum(c["dist"] <= 4 for c in foes) > 1 or \
                 0 <= self.sky.hours(s) - self.changed < .1:  # else it costs more than it gives; not to and fro in one fight
             return
+        if hard and not broken and any(n >= self.ENOUGH for n, _gun in self.guns.at_hand()):
+            return  # the seconds for another club are those for taking up the loaded rifle, see draw_gun()
         self.against = hard
         self.arm(hard, tired)
         after = self.game.do("state")["wielding"]
