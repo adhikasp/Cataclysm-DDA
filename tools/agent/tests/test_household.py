@@ -313,6 +313,25 @@ class Household(unittest.TestCase):
             self.assertEqual(not kept, any("brought home" in n and "gallon jug" in n for n in said))
             self.assertIn("did not come along from the fire place: gallon jug, boiled egg (hot)", said)
 
+    def test_clean_water_in_the_doorway_comes_to_the_store(self):
+        """On Aug 25 a fight made her drop the jerrycan two steps from the fire: until the next afternoon she drank from the pond."""
+        kitchen, (x, y, z), said = self.pilot.kitchen, self.game.s["pos"], []
+        trips, glasses = kitchen.notes.trips, [0]
+        kitchen.notes.store_tile = lambda: [x, y, z - 1]
+        kitchen.water.glasses = lambda clean: glasses[0] if clean else 20
+        kitchen.game.say = said.append
+        kitchen.from_fire = lambda: said.append(trips.pop("at_fire"))
+        kitchen.notes.seen = {f"{x + 9},{y},{z}": ["gallon jug > 3.25L water"], f"{x},{y},{z - 1}": ["glass jar > 250mL clean water"],
+                              f"{x + 60},{y},{z}": ["canteen > 1L clean water"]}
+        kitchen.stray_water()
+        self.assertEqual([], said)
+        kitchen.notes.seen[f"{x + 8},{y},{z}"] = ["medium tin can", "plastic jerrycan > 3.75L clean water (hot)"]
+        kitchen.stray_water()
+        self.assertEqual([x + 8, y, z], said[-1])
+        glasses[0], n = 8, len(said)
+        kitchen.stray_water()
+        self.assertEqual(n, len(said))
+
     def test_what_fell_two_steps_from_the_fire_is_found_there(self):
         kitchen = self.pilot.kitchen
         fell = {"items": [{"dx": 0, "dy": 0, "names": ["4 x long stick"]}, {"dx": -3, "dy": 0, "names": ["half gallon jug > 1L clean water", "13 x acorns (fresh)"]},
@@ -371,6 +390,22 @@ class Household(unittest.TestCase):
             self.pilot.game.ask, self.pilot.walking.dragged = ask, dragged
             self.pilot.walking.gait = lambda: None
             self.pilot.game.question = lambda _r: ""
+            self.pilot.guard.settle = lambda _line, r: r
+            self.pilot.game.do("goto @1,1")
+            self.assertIn(answer, asked)
+
+    def test_a_slow_enemy_far_off_ends_no_haul(self):
+        for threats, answer in (([], "act NO"), ([{"name": "wolf"}], "act YES")):
+            asked = []
+
+            def ask(line, asked=asked):
+                asked.append(line)
+                return {"ok": True, "category": "DEFAULTMODE"} if line.startswith("act") or line == "state" else {
+                    "ok": True, "category": "CANCEL_ACTIVITY_OR_IGNORE_QUERY", "menu": "asks"}
+            self.pilot.game.ask, self.pilot.walking.dragged = ask, ("jerrycan", None)
+            self.pilot.walking.gait = lambda: None
+            self.pilot.game.question = lambda _r: "zombie sheep spotted! Stop moving items?"
+            self.pilot.guard.threats = lambda _s, threats=threats: threats
             self.pilot.guard.settle = lambda _line, r: r
             self.pilot.game.do("goto @1,1")
             self.assertIn(answer, asked)

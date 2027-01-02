@@ -314,6 +314,20 @@ class Kitchen(Part):
         del self.notes.trips["at_fire"]
         self.game.say("brought home from the fire place: " + (", ".join(dict.fromkeys(brought)) or "nothing"))
 
+    def stray_water(self):
+        """Clean water that stands elsewhere at home, on another floor too, comes to the store before raw water is drunk or boiled: a fight
+        made him drop the jerrycan in the doorway, and for fifteen hours he walked past four litres of it and drank from the pond."""
+        store = self.notes.store_tile()
+        if not store or self.notes.trips.get("at_fire") or self.water.glasses(True) >= 4:
+            return
+        for at, names in self.notes.seen.items():
+            x, y, z = (int(n) for n in at.split(","))
+            if abs(z - store[2]) <= 1 and 1 < max(abs(x - store[0]), abs(y - store[1]), 2 * abs(z - store[2])) <= 15 and \
+                    not self.refuge.of_den(x, y, z) and any(re.search(r"> (?:[\d.]+ ?m?L )?clean water\b", n) for n in names):
+                self.game.say(f"clean water stands at @{x},{y},{z}: it is brought to the store")
+                self.notes.trips["at_fire"] = [x, y, z]
+                return self.from_fire()
+
     def underfoot(self):
         """What lies on his own tile, by name without numbers and contents."""
         return [re.sub(r"^\d+ x |^[\d.]+ ?(?:m?L|lbs) ", "", n).split(" > ")[0] for i in self.game.ask("look 1")["items"]
@@ -464,6 +478,7 @@ class Kitchen(Part):
         self.from_fire()  # what a fight made him leave there
         self.house.home()
         self.notes.at_base()
+        self.stray_water()
         self.notes.note_items(self.game.do("look 3"))
         try:
             if self.at_hand("corpse of a " + self.foes.PREY[1:]) or re.search("corpse of a " + self.foes.PREY[1:], str(self.game.ask("inv"))):

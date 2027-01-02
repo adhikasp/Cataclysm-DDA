@@ -741,6 +741,7 @@ class Gear(Part):
         """Walk beside the fire place on that tile. @return whether he stands there."""
         self.walking.to_floor(at)
         self.work.undisturbed(f"goto @{at[0]},{at[1]} 1")
+        self.notes.note_items(self.game.do("look 3"))  # what was dropped on the way home from it
         x, y, z = self.game.state()["pos"]
         return z == at[2] and max(abs(at[0] - x), abs(at[1] - y)) == 1
 
