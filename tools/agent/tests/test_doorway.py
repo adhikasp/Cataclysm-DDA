@@ -135,7 +135,7 @@ class Clogged(unittest.TestCase):
         self.assertIsNone(state.wanted(now()))
 
     def test_a_hideout_counts_the_clearing(self):
-        self.p.house.shelters = lambda _s: iter([(1, (101, 100, "open door"), (102, 100)), (2, (99, 100, "open door"), (98, 100))])
+        self.p.house.shelters = lambda _s, _reach=7: iter([(1, (101, 100, "open door"), (102, 100)), (2, (99, 100, "open door"), (98, 100))])
         foe = {**ZOMBIE, "dx": 0, "dy": 5, "dist": 5}
         self.assertEqual((101, 100), self.p.house.hideout(self.g.reply(), [foe])[1][:2])
         self.p.notes.trips["clogged"] = [101, 100, 0]

@@ -507,12 +507,12 @@ class House(Part):
         self.shut(x, y, "open")
         return self.clapped
 
-    def shelters(self, s):
-        """The doors with room behind them, as (steps, door, the tile behind), the den first and then the nearest."""
+    def shelters(self, s, reach=7):
+        """The doors with room behind them, at most @p reach steps off, as (steps, door, the tile behind), the den first and then the nearest."""
         rx, ry = s["map_radius"]
         steps, found = self.spread(s, [(0, 0)]), []
         px, py = s["pos"][:2]
-        doors = self.game.ask("look 9 door").get("features", [])
+        doors = self.game.ask(f"look {reach + 2} door").get("features", [])
         if door := self.den_door(s, doors):  # a room of its own, without windows
             den = self.notes.den_tile()
             at = den[0] - px, den[1] - py
@@ -526,7 +526,7 @@ class House(Part):
                 continue
             for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
                 front, behind = (x + dx, y + dy), (x - dx, y - dy)
-                if (n := steps.get(front, 99)) <= 7 and max(map(abs, behind)) <= min(rx, ry) and \
+                if (n := steps.get(front, 99)) <= reach and max(map(abs, behind)) <= min(rx, ry) and \
                         s["map"][behind[1] + ry][behind[0] + rx] in ".`',!$ ":
                     found.append((n + 2, (px + x, py + y, f["name"]), (px + behind[0], py + behind[1])))
         yield from sorted(found, key=lambda d: d[0])
@@ -535,14 +535,14 @@ class House(Part):
         """The first of them, or None."""
         return next(self.shelters(s), None)
 
-    def hideout(self, s, foes, run=False):
+    def hideout(self, s, foes, run=False, reach=7):
         """The first of the `shelters` that he is through and has shut before any of @p foes is there, or None. From inside, the
         doors to the street are no shelter. One of them nearer to the first door once meant that no other was looked at, and he
         ran out into the street, to six more."""
         street = [] if s["outside"] else self.notes.trips.get("doors", [])
         pace = .5 if run else 1
         clogged = self.notes.trips.get("clogged")
-        for n, door, behind in self.shelters(s):
+        for n, door, behind in self.shelters(s, reach):
             x, y = door[0] - s["pos"][0], door[1] - s["pos"][1]
             if clogged == [*door[:2], s["pos"][2]]:
                 n += self.CLEARING

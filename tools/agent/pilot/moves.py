@@ -186,6 +186,12 @@ def narrow_place(f, t):
             lambda: f.walking.press_on(t.gap[1:], 15)
 
 
+def run_for(t):
+    """How many steps off a door may be that he makes for. In the open that is as far as the breath carries with one bar of it left
+    over: seven steps were looked at, he ran on past house after house to nowhere, and at the end of his breath they had him."""
+    return max(7, min(28, int((t.breath - 1) * 15))) if t.s["outside"] and t.runs else 7
+
+
 @move
 def behind_a_door(f, t):
     shut_out = f.house.SHUT_OUT
@@ -200,7 +206,7 @@ def behind_a_door(f, t):
             not t.tried and (door := f.house.shelter(t.s)):
         yield "indoors", f"{door[0]} steps through a door, and shut it: it cannot open doors", lambda: f.house.go_in(*door[1:])
     elif not t.crawls and not t.held and not t.near and t.foes[0]["dist"] <= 15 and (t.odds > .8 or f.body.worst_hp(t.s) < 3 or t.spent) and \
-            (t.spent or not t.tried) and (door := f.house.hideout(t.s, t.foes, t.runs)):
+            (t.spent or not t.tried) and (door := f.house.hideout(t.s, t.foes, t.runs, run_for(t))):
         yield "indoors", "the last rounds are in the gun and no fuller magazine is left: " * t.spent + \
             f"{door[0]} steps through a door, and shut it before they are there: they have to beat it in, which gives time to aim, " \
             "to load and to see to wounds; often they lose sight and stay away", lambda: f.house.go_in(door[1], door[2], door[0] + 3, t.runs)
