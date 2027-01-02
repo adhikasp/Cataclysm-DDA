@@ -73,12 +73,14 @@ class Fire(Part):
                 continue
             self.lift(x, y, kind)
             self.notes.seen.pop(f"{x},{y},{cz}", None)
-            self.notes.at_base()
+            back = self.work.undisturbed(f"goto {feet}")
             self.game.ask(f"drop {kind}")
             self.work.activity("state")
             if self.wood_on(feet) <= have:
                 failed.add((x, y))
                 self.game.close()
+                if not back or len(failed) >= 4:  # each time it fell where it was found, and he went 330 steps from wood to wood
+                    break
         laid = self.wood_on(tile)
         for kind in self.WOOD:
             while laid < wood and self.at(feet, kind):
@@ -99,7 +101,8 @@ class Fire(Part):
     def nearest_wood(self, tile, feet, failed):
         """(steps, x, y, kind) of the next wood on this floor, None if there is none worth going for."""
         self.notes.note_items(self.game.do("look 25"))
-        cx, cy, cz = self.game.state()["pos"]
+        cz = self.game.state()["pos"][2]
+        cx, cy = (int(n) for n in feet[1:].split(","))  # from the fire, where it has to be carried
         todo = []
         for at, names in self.notes.seen.items():  # in the other rooms too
             x, y, z = (int(n) for n in at.split(","))

@@ -886,6 +886,17 @@ class Household(unittest.TestCase):
         first = next(i for i, line in enumerate(lines) if line.startswith("drop @"))
         self.assertFalse([line for line in lines[first:] if line.startswith("goto") and not line.startswith(f"goto @{x},{y}")])
 
+    def test_the_search_for_wood_does_not_lead_away_from_the_fire(self):
+        """Each stick was dropped where it lay, and the next was the nearest from there: 330 steps from home at last."""
+        x, y, z = self.game.s["pos"]
+        self.pilot.fire.fire_side = [x, y, z]
+        self.pilot.gear.lamp_check = self.pilot.gear.recover = lambda *_a: None
+        self.pilot.fire.far_wood = lambda nearest: True
+        lines = self.ground(*[[(x, y - 20 * n), ["stick"]] for n in range(1, 6)])
+        self.assertFalse(self.pilot.fire.feed(f"@{x + 1},{y}", 4))
+        self.assertFalse([line for line in lines if line.startswith("goto") and f",{y - 40}" in line])
+        self.assertEqual([x, y], list(self.game.s["pos"])[:2])
+
     def test_the_club_is_looked_for_at_the_store_when_none_is_known(self):
         x, y, z = self.game.s["pos"]
         self.pilot.notes.store_tile = lambda: [x + 4, y, z]
