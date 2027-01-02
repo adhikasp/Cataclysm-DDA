@@ -94,7 +94,28 @@ class House(Part):
         self.game.say("rests and sleeps here from now on")
 
     def to_den(self):
-        """Go to the den if it is near, or else home, and shut the doors."""
+        """Go to the den if it is near, or else home, and shut the doors, its own last of all."""
+        self.go_to_den()
+        self.own_door()
+
+    def own_door(self):
+        """Whether the den's door is shut is looked at from beside it: from the bed, two steps off, nothing of it is seen in the
+        dark. So no door was found open there, and he rested eleven hours behind one that stood wide open."""
+        s = self.game.state()
+        if not self.in_den(s) or not (door := self.den_door(s)) or self.foes.hostiles(s, 2):
+            return
+        bed, (x, y, _name) = s["pos"], door
+        if max(abs(x - bed[0]), abs(y - bed[1])) > 1:  # to the very tile inside: "within 1" of an open door ends in the doorway
+            self.walking.steps_to(s, [x + (bed[0] > x) - (bed[0] < x), y + (bed[1] > y) - (bed[1] < y)], 5)
+            s = self.game.state()
+        if self.ajar(s, door):
+            why = self.shut(x, y, "open")
+            self.game.say(f"the door of the den stood open: {why or 'shut'}")
+        s = self.game.state()
+        if s["pos"] != bed and not self.foes.hostiles(s, 2):
+            self.walking.steps_to(s, bed, 5)
+
+    def go_to_den(self):
         self.walking.to_floor(self.notes.den_tile() or self.notes.base_tile())
         s = self.game.state()
         if kept := self.foes.stalked(s) or self.refuge.kept_in(s):  # the round of the other doors would lead to what waits out there
