@@ -21,6 +21,7 @@ class Body(Part):
               ("scurvy", r"(early scurvy)|((?<!early )(?<!bad )scurvy)|(bad scurvy)"),
               ("calcium", r"(early hypocalc)|((?<!early )hypocalc)"),
               ("infection", r"(bite \()|((?<!dis)infected)|(septic)")]
+    VITAMINS = ["iron", "calcium", "vitamin c"]  # as the eating menu calls them
     PILLS = ["naproxen", "ibuprofen", "aspirin", "acetaminophen", "codeine", "tramadol"]
     ALCOHOL = r"wine|stout|pilsner|\bale\b|lager|beer|seltzer|hobo|vodka|whisk|\brum\b|\bgin\b|sunrise|alcohol|brandy|tequila|liquor|cocktail"
 
@@ -319,7 +320,7 @@ class Body(Part):
                 bad["food"] = [1 + (sum(last[-2:]) < 1200), f"only {' and '.join(map(str, last[-2:]))} kcal eaten on the last two days"]
             elif last and last[-1] < 1000:
                 bad["food"] = [1, f"only {last[-1]} kcal eaten yesterday"]
-            for k in ("iron", "calcium", "vitamin c"):
+            for k in self.VITAMINS:
                 if self.kitchen.diet.get(k, 100) >= 65:
                     self.notes.trips.setdefault("fed", {})[k] = now
                 # the menu counts from midnight: before the day's pill it says nothing yet
@@ -440,7 +441,7 @@ class Body(Part):
     def meet_needs(self):
         failed, full = set(), set()
         self.visited = set()
-        boiled = False
+        boiled = drew = False
         s = self.game.state()
         if self.foes.stalked(s) and not self.house.in_den(s) and not self.walking.away(s):  # food and bandages can wait for a shut door
             self.house.to_den()
@@ -456,16 +457,26 @@ class Body(Part):
             self.notes.at_base()
         home, pos = self.notes.base_tile(), self.game.state()["pos"]
         near = home and home[2] == pos[2] and max(abs(home[0] - pos[0]), abs(home[1] - pos[1])) <= 1
-        if near and not 0 <= now - self.notes.trips.get("vitamins", -99) < 20:  # out of tins alone comes scurvy
-            for pill in ("multivitamin", "calcium tablet", "vitamin C"):
-                if self.game.ask(f"eat {pill}").get("ok"):
+        if not 0 <= now - self.notes.trips.get("vitamins", -99) < 20 and not self.foes.hostiles(s, 15):
+            # Out of tins alone comes scurvy. The pills are in his pack, so the den, two steps from the store, will do as well.
+            self.notes.trips["vitamins"] = now if near else now - 18  # with none at hand he looks again in two hours
+            for pill, holds in (("multivitamin", self.VITAMINS), ("calcium tablet", ["calcium"]), ("vitamin C", ["vitamin c"])):
+                for n in range(3):  # one is a quarter to a half of the day's need: by one a day all three stayed short for a week
+                    self.kitchen.pantry()
+                    self.game.close()
+                    if all(self.kitchen.diet.get(k, 100 if n else 0) >= 65 for k in holds) or not self.game.ask(f"eat {pill}").get("ok"):
+                        break
                     self.notes.trips["vitamins"] = now
                 self.game.close()
-            for _ in range(4):  # bitter, but what rations lack: a tenth of the day's lime and iron, a quarter of the vitamin C
+            self.kitchen.pantry()
+            self.game.close()
+            for k in self.VITAMINS:
+                if self.kitchen.diet.get(k, 0) >= 65:
+                    self.notes.trips.setdefault("fed", {})[k] = now
+            for _ in range(4 if near else 0):  # bitter, but what rations lack: a tenth of the day's lime and iron, a quarter of the vitamin C
                 if not self.game.ask("eat dandelion").get("ok"):
                     self.game.close()
                     break
-                self.notes.trips["vitamins"] = now
         if near and not 0 <= now - self.notes.trips.get("bandaged", -99) < 12 and \
                 not self.foes.hostiles(s, 15) and not self.refuge.kept_in(s):
             self.notes.trips["bandaged"] = now  # made in peace: with a wound that bleeds it is too late to look for cloth
@@ -519,6 +530,10 @@ class Body(Part):
                 continue
             if options is not self.PILLS:
                 shut = self.house.in_den(s) and self.foes.stalked(s)
+                if options is DRINK and not drew and self.house.shut_in(s):
+                    drew = True  # once a call: without a bottle or a tablet it is drunk as it stands there
+                    if self.water.from_den(s):
+                        continue
                 if self.house.in_den(s) and (had := self.kitchen.consume(options is DRINK)):  # kept in here for a siege
                     self.game.say("had " + had)
                     continue

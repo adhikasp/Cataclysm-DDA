@@ -51,6 +51,89 @@ class Behind(unittest.TestCase):
         return why
 
 
+class PillsInTheDen(Behind):
+    """139 multivitamins on him, and the food store is five steps from the den."""
+    def setUp(self):
+        super().setUp()
+        self.pills, answer = 9, self.g.__call__
+
+        def ask(line):
+            if line == "eat multivitamin":
+                self.asked.append(line)
+                self.pills -= self.pills > 0
+                return {"ok": self.pills > 0}
+            return {"ok": False} if line.startswith("eat ") else answer(line)
+        self.p.game.ask, self.p.kitchen.consume = ask, lambda *_a: None
+
+    def taken(self, rounds=3):
+        for _ in range(rounds):
+            self.p.body.meet_needs()
+        return self.asked.count("eat multivitamin")
+
+    def test_he_takes_one_a_day_from_his_pack(self):
+        self.assertEqual(1, self.taken())
+
+    def test_one_is_not_a_days_need(self):
+        diet = self.p.kitchen.diet
+        self.p.kitchen.pantry = lambda: diet.update({k: 40 * (9 - self.pills) for k in ("iron", "calcium", "vitamin c")})
+        self.assertEqual(2, self.taken())
+        self.assertEqual({"iron", "calcium", "vitamin c"}, set(self.p.notes.trips["fed"]))
+
+    def test_with_none_left_he_does_not_look_every_time(self):
+        self.pills = 0
+        self.assertEqual(1, self.taken())
+
+
+class WaterInTheDen(Behind):
+    """The den is a bathroom: a toilet with six litres two steps north, and another one behind the door."""
+    def setUp(self):
+        super().setUp()
+        self.raw, self.clean, self.toilets, self.tablets = 0, 0, {(100, 99): "water [6.00 L]", (100, 104): "water [6.00 L]"}, 3
+        self.g.s.update(thirst="Dehydrated", pos=[100, 101, 0])
+        self.said, water, answer = [], self.p.water, self.g.__call__
+        self.p.game.say = self.said.append
+        self.p.foes.stalked = lambda _s: True
+        water.glasses = lambda clean: self.clean if clean else self.raw
+
+        def ask(line):
+            if line.startswith("look 4 water"):
+                x, y, _z = self.g.s["pos"]
+                return {"ok": True, "items": [{"dx": a - x, "dy": b - y, "names": [what]} for (a, b), what in self.toilets.items()]}
+            return answer(line)
+
+        def fill(_tile=None):
+            self.drawn_at, self.raw = self.g.s["pos"][:2], 8
+
+        def make(_what, **_how):
+            if not self.tablets:
+                raise Stop("cannot make clean water: missing: hotplate")
+            self.tablets, self.raw, self.clean = self.tablets - 1, self.raw - 4, self.clean + 4
+
+        def consume(_drink):
+            if self.clean or self.raw:
+                self.drank, self.g.s["thirst"] = "clean" if self.clean else "raw", ""
+                return self.drank
+        self.drawn_at = self.drank = None
+        self.p.game.ask, water.fill, self.p.crafts.make, self.p.kitchen.consume = ask, fill, make, consume
+
+    def test_he_draws_it_and_makes_it_clean_without_opening_the_door(self):
+        self.p.body.meet_needs()
+        self.assertEqual(([100, 99], "clean", 1), (self.drawn_at, self.drank, self.tablets))
+        self.assertNotIn("act DOWN", self.g.asked)
+
+    def test_without_tablets_he_drinks_it_as_it_is_before_he_dries_out(self):
+        self.tablets = 0
+        self.p.body.meet_needs()
+        self.assertEqual(([100, 99], "raw"), (self.drawn_at, self.drank))
+
+    def test_what_stands_behind_the_door_is_left_there(self):
+        del self.toilets[100, 99]
+        self.g.s["map"] = ROOM[:21] + ["#" * 20 + "+" + "#" * 20] + ROOM[22:]
+        self.p.body.stays_in = lambda *_a: True
+        self.p.body.meet_needs()
+        self.assertEqual((None, None), (self.drawn_at, self.drank))
+
+
 class Hammering(Behind):
     def test_what_beats_at_the_room_is_told_from_what_beats_elsewhere(self):
         self.g.said = ["9:50:00 AM You hear whump! x 4", "9:55:00 AM From the north you hear crash! x 2", "9:10:00 AM You hear whack! x 9",
@@ -145,7 +228,12 @@ class Pressed(Behind):
         self.did, self.options = [], []
         self.p.combat.await_door = lambda: self.did.append("ready")
         self.p.combat.answer_door = lambda: self.did.append("answer")
-        self.p.mind.judge = lambda _k, text, _q, options, default, **_how: self.options.append((text, list(options))) or default
+
+        def judge(_kind, text, _question, options, default, **_how):
+            self.options.append((text, list(options)))
+            self.ready = options["ready"]
+            return default
+        self.p.mind.judge = judge
 
     def test_blows_at_his_own_door_are_met_ready(self):
         self.g.said = ["9:59:20 AM You hear whump! x 3"]
@@ -153,6 +241,19 @@ class Pressed(Behind):
         self.assertEqual(["ready"], self.did)
         self.assertEqual(["answer", "stay", "ready"], self.options[0][1])
         self.assertFalse(self.round())  # it was decided just now
+
+    def test_a_door_that_held_for_hours_is_told_so_and_asked_about_less_often(self):
+        for minute in range(10 * 60, 12 * 60, 4):
+            self.g.minutes = minute
+            self.g.said = [f"{(minute - 1) // 60}:{(minute - 1) % 60:02}:20 AM You hear whump! x 3"]
+            self.round()
+        self.assertIn("half a minute", self.options[0][0])
+        self.assertRegex(self.options[-1][0], r"have for 1\.[5-9] hours.*too weak")
+        self.assertIn("ends nothing", self.ready)
+        self.assertLess(len(self.options), 10)
+        self.g.minutes, self.g.said = 15 * 60, ["2:59:20 PM You hear whump! x 3"]  # somebody else, hours later
+        self.assertTrue(self.round())
+        self.assertIn("half a minute", self.options[-1][0])
 
     def test_hurt_by_night_or_short_of_rounds_he_still_gets_ready_but_opens_to_nobody(self):
         self.g.said, self.g.rounds, self.g.more = ["9:59:20 AM You hear whump! x 3"], 3, 0
