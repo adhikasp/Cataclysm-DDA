@@ -21,6 +21,7 @@ class House(Part):
         self.clapped = False  # whether the game said so when the last door was shut: the map still draws it open for a moment
         self.gaps = set()  # frames without a door that nothing could be dragged into
         self.sheltering = False
+        self.closed = None  # the door he shut last, as (x, y)
         self.put_off = ""  # what is coming, so that the long work on the house waits
 
     def way_out(self, s, foes, run=False, past=()):
@@ -474,6 +475,38 @@ class House(Part):
         x, y = door[0] - px + rx, door[1] - py + ry
         return 0 <= y < len(s["map"]) and 0 <= x < len(s["map"][y]) and s["map"][y][x] == "'"
 
+    def shut_off(self, s, x, y):
+        """Whether the way to that tile leads through the door he has just shut behind him."""
+        (px, py, _z), (rx, ry) = s["pos"], s["map_radius"]
+        if not self.closed or (px, py) == (x, y) or max(abs(self.closed[0] - px), abs(self.closed[1] - py)) > 3:
+            return False
+        at = self.closed[0] - px, self.closed[1] - py
+        if abs(at[0]) > rx or abs(at[1]) > ry or s["map"][at[1] + ry][at[0] + rx] != "+":
+            return False  # open again, or broken
+        return (x - px, y - py) not in self.spread(s, [(0, 0)])
+
+    CLEARING = 5  # steps it costs to get a heap out of a doorway before the door shuts
+
+    def clogged(self, s):
+        """The doorway of this house in which something lies, so that the door does not shut, as (x, y), or None."""
+        den, known, (px, py, z) = self.notes.den_tile(), self.notes.trips.get("clogged"), s["pos"]
+        if den and den[2] == z and max(abs(den[0] - px), abs(den[1] - py)) <= 9 and (door := self.den_door(s)) and \
+                self.ajar(s, door) and [*door[:2], z] != known:
+            look = self.game.ask("look 9 corpse")
+            if any((px + i["dx"], py + i["dy"]) == door[:2] for i in look.get("items", [])):
+                known = self.notes.trips["clogged"] = [*door[:2], z]
+        if not known or known[2] != z or max(abs(known[0] - px), abs(known[1] - py)) > 30:
+            return None
+        return tuple(known[:2])
+
+    def clear_doorway(self, x, y):
+        """Get that doorway free and shut its door, from inside. @return whether it is shut."""
+        s, den = self.game.state(), self.notes.den_tile()
+        if (door := self.den_door(s)) and door[:2] == (x, y) and not self.in_den(s):  # what lies there is dragged away from where he stands
+            self.walking.steps_to(s, den, 60)
+        self.shut(x, y, "open")
+        return self.clapped
+
     def shelters(self, s):
         """The doors with room behind them, as (steps, door, the tile behind), the den first and then the nearest."""
         rx, ry = s["map_radius"]
@@ -508,8 +541,11 @@ class House(Part):
         ran out into the street, to six more."""
         street = [] if s["outside"] else self.notes.trips.get("doors", [])
         pace = .5 if run else 1
+        clogged = self.notes.trips.get("clogged")
         for n, door, behind in self.shelters(s):
             x, y = door[0] - s["pos"][0], door[1] - s["pos"][1]
+            if clogged == [*door[:2], s["pos"][2]]:
+                n += self.CLEARING
             if list(door[:2]) not in street and all(
                     max(abs(x - c["dx"]), abs(y - c["dy"])) - n * self.foes.pace(c) * pace > 1 for c in foes):
                 return n, door, behind
@@ -602,8 +638,10 @@ class House(Part):
     def battered(self, s, foes):
         """Whether one of these is beating its way in. A zombie child "did not come" for half an hour: it stood two metres off
         behind the refrigerator in the doorway and hammered on it until that broke, and the noise had brought four more."""
-        if s.get("outside") or self.walking.away(s) or not any(c["dist"] <= 3 for c in foes):
+        if s.get("outside") or self.walking.away(s) or not (near := [c for c in foes if c["dist"] <= 3]):
             return False
+        if s.get("map") and (steps := self.spread(s, [(0, 0)])) and all(steps.get((c["dx"], c["dy"]), 99) <= c["dist"] + 1 for c in near):
+            return False  # inside already, with nothing between them: whatever beats, it is not these
         return sum(int(m[1] or 1) for m in map(self.BLOWS.search, self.game.messages[-12:]) if m) >= 3
 
     def pressed(self, foes):
@@ -886,7 +924,14 @@ class House(Part):
                 r = self.game.ask("act close")  # a companion shuts it behind them, more often than not
         if any(self.LITTERED.search(m) for m in r.get("messages") or []) and self.clear_way(x, y, pos):
             r = self.game.ask("act close")
-        self.clapped = any("You close " in m for m in r.get("messages") or [])
+        said = r.get("messages") or []
+        self.clapped, door = any("You close " in m for m in said), [x, y, pos[2]]
+        if self.clapped:
+            self.closed = x, y
+        if any(self.LITTERED.search(m) for m in said):
+            self.notes.trips["clogged"] = door
+        elif self.clapped and self.notes.trips.get("clogged") == door:
+            del self.notes.trips["clogged"]
         if r.get("category", "DEFAULTMODE") != "DEFAULTMODE":
             self.game.ask("act QUIT")
         look = self.game.do("look 2")
@@ -899,20 +944,24 @@ class House(Part):
 
     def clear_way(self, x, y, pos):
         """Drag what lies in that doorway out of it, away from @p pos, and come back. The first one shot at the door of the den
-        fell right into it, and the den could not be shut any more. @return whether he is back at @p pos with the way clear."""
+        fell right into it, and the den could not be shut any more. With somebody after him it is dragged in to @p pos instead: that
+        takes half the time, and he does not stand outside when they come. @return whether he is back at @p pos with the way clear."""
         s = self.game.state()
-        if self.foes.hostiles(s, 8):
+        foes = self.foes.hostiles(s, 20)
+        if any(c["dist"] <= (self.CLEARING + 1) * max(1, self.foes.pace(c)) for c in foes):
             return False
+        hunted = bool(foes) or self.machine.peril or self.foes.stalked(s)
         beyond = [(steps, abs(dx) + abs(dy), [pos[0] + dx, pos[1] + dy]) for (dx, dy), steps in self.spread(s, [(0, 0)]).items()
                   if max(abs(pos[0] + dx - x), abs(pos[1] + dy - y)) == 1 and max(abs(dx), abs(dy)) == 2]
         with self.refuge.leave():
-            if not beyond or not self.walking.steps_to(s, [x, y], 2):
+            if not (beyond or hunted) or not self.walking.steps_to(s, [x, y], 2):
                 return False
             if moved := self.walking.grab("all")["ok"]:
-                self.walking.steps_to(self.game.state(), min(beyond)[2], 2)
+                self.walking.steps_to(self.game.state(), pos if hunted else min(beyond)[2], 2)
                 self.walking.let_go()
-                self.game.say("dragged what lay in the doorway out of it")
-            return self.walking.steps_to(self.game.state(), pos, 4) and moved
+                self.game.say("dragged what lay in the doorway " + ("inside" if hunted else "out of it"))
+            s = self.game.state()
+            return (s["pos"][:2] == list(pos[:2]) or self.walking.steps_to(s, pos, 4)) and moved
 
     def let_in(self, x, y):
         """A companion stays two steps behind, and that was the doorway: the den stood open all morning. Further in, and they
