@@ -101,7 +101,7 @@ class People(Part):
             known["seen"] = self.sky.hours(s)
             known["last"] = [s["pos"][0] + c["dx"], s["pos"][1] + c["dy"], s["pos"][2] + c.get("dz", 0)]
             home = self.notes.base_tile()  # a wall between them does not matter there
-            if c["dist"] <= self.BESIDE and not c.get("dz") or home and c.get("follows") and \
+            if c["dist"] <= 2 * self.BESIDE and not c.get("dz") or home and c.get("follows") and \
                     max(abs(known["last"][i] - home[i]) for i in (0, 1)) <= 15:
                 known.pop("lost", None)
                 known.pop("sought", None)

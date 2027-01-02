@@ -70,6 +70,13 @@ class LeftBehind(unittest.TestCase):
         self.assertEqual(1, self.asked.count("act pause 10"))
         self.assertNotIn("lost", self.known)
 
+    def test_who_was_lost_and_found_again_is_waited_for_on_the_way_home(self):
+        """Sep 6: fetched from a wood nineteen map tiles off, and left behind again on the way home: still noted as lost."""
+        self.known["lost"] = 1
+        self.friend(dist=6, dx=-6)
+        self.walk()
+        self.assertEqual(1, self.asked.count("act pause 10"))
+
     def out_of_the_cellar(self):
         """Sep 6: up from the store and off to the wood in one go, with them still at the foot of the stairs."""
         self.game.s["pos"][2] = -1

@@ -1178,8 +1178,8 @@ struct running_command {
     int hp = 0;
     // With how far away they were.
     std::map<const Creature *, int> hostiles;
-    // For travel: the companions who set out with him, and have not fallen behind yet.
-    std::vector<character_id> party;
+    // For travel: the companions who set out with him, and how far off they may be before it stops.
+    std::map<character_id, int> party;
     std::string category;
     tripoint_abs_ms pos;
     bool moving = false;
@@ -1461,15 +1461,17 @@ std::string now_near( const Creature &c, const int dist )
     return string_format( "a hostile is now %d m away: %s", dist, plain( c.get_name() ) );
 }
 
-// Who comes along and is close by, be it on the cellar stairs still: one on guard, asleep or already far off is not waited for.
-std::vector<character_id> walking_party()
+// Who comes along, be it on the cellar stairs still, and how far they may drop back. One who is well behind already, as after
+// a dash past an enemy, gets ten metres more: it stops again further on, and not at its first step. One on guard or asleep stays.
+std::map<character_id, int> walking_party()
 {
-    std::vector<character_id> result;
+    std::map<character_id, int> result;
     const tripoint_abs_ms pos = get_avatar().pos_abs();
     for( const npc &person : g->all_npcs() ) {
+        const int dist = rl_dist( person.pos_abs(), pos );
         if( person.is_player_ally() && person.is_walking_with() && !person.in_sleep_state() &&
-            std::abs( person.posz() - pos.z() ) <= 1 && rl_dist( person.pos_abs(), pos ) <= 15 ) {
-            result.push_back( person.getID() );
+            std::abs( person.posz() - pos.z() ) <= 1 && dist <= 60 ) {
+            result.emplace( person.getID(), std::max( 15, dist + 10 ) );
         }
     }
     return result;
@@ -1481,8 +1483,8 @@ std::string falls_behind( running_command &cmd )
 {
     const tripoint_abs_ms pos = get_avatar().pos_abs();
     for( auto it = cmd.party.begin(); it != cmd.party.end(); ++it ) {
-        const npc *const person = g->find_npc( *it );
-        if( !person || person->is_dead() || rl_dist( person->pos_abs(), pos ) <= 15 ) {
+        const npc *const person = g->find_npc( it->first );
+        if( !person || person->is_dead() || rl_dist( person->pos_abs(), pos ) <= it->second ) {
             continue;
         }
         const tripoint_abs_ms at = person->pos_abs();

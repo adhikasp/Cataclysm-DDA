@@ -706,6 +706,7 @@ class Walking(Part):
             self.people.up_the_stairs(along)
             s = self.game.state()
         s = self.out_of_storm(s)
+        self.people.welcome(s)  # who was lost further back and is here again is waited for like anybody
         r = self.game.do("travel " + target)
         if not r["ok"] and "'anyway'" in r["error"] and (must or self.water.desperate or self.errands.chosen or self.sky.dark(s)):
             r = self.game.do(f"travel {target} anyway")
