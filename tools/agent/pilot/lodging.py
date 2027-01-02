@@ -273,16 +273,24 @@ class Lodging(Part):
     OF_A_HOME = ("doors", "breach", "hearth", "hearthless", "washer", "bright", "larders", "too_heavy", "stock", "portions", "cook_later", "at_fire",
                  "stormed", "move_asked")
 
+    def gone(self):
+        """The tiles at which this house stands open."""
+        return sorted({tuple(d) for d in [self.notes.trips.get("breach")] if d} | self.house.gaps)
+
     def open_at(self):
         """What of this house nothing closes, in words, or ""."""
-        gone = {tuple(d) for d in [self.notes.trips.get("breach")] if d} | self.house.gaps
-        return ", ".join(f"@{x},{y}" for x, y in sorted(gone))
+        return ", ".join(f"@{x},{y}" for x, y in self.gone())
+
+    def cure(self):
+        """What there is to close it with, in words."""
+        boards = self.house.boards(self.gone())
+        return f"{boards}, enough to board that up: 20 minutes of hammering for each, by day and with nobody near" if boards else "nothing at hand closes that"
 
     def moves(self):
         """The offer to live elsewhere, while the house he has cannot be closed."""
         if not (holes := self.open_at()):
             return []
-        return [(f"give this house up and find another one to live in: it stands open at {holes}, and nothing at hand closes that. He takes along "
+        return [(f"give this house up and find another one to live in: it stands open at {holes}, and {self.cure()}. He takes along "
                  "what he can carry, comes back for the rest later, and has no safe place to sleep until a new one is found", self.another_home)]
 
     def storm(self, s):
@@ -437,17 +445,23 @@ class Untenable(State):
         self.notes.trips["move_asked"] = now.hours
         guns = ", ".join(f"{n} in the {name}" for n, name in self.guns.at_hand()[:2]) or f"none, only {s['wielding']}"
         text = (f"{self.foes.describe(s, [])} {now.clock}, {s['light']}. The house he lives in "
-                + (f"stands open at {holes}, and nothing at hand closes that. " if holes else "can be shut. ")
+                + (f"stands open at {holes}, and {self.lodging.cure()}. " if holes else "can be shut. ")
                 + (f"They were in it or at the door of his den in {storms} different hours of the last three days. " if storms else "")
                 + f"He is {self.refuge.plight(s) or 'not badly hurt'}; {s['thirst'] or 'not thirsty'}, {s['hunger'] or 'fed'}, load {self.gear.load(s)}% of what he "
                 f"can carry. Rounds: {guns}. {self.body.why_shut_in(s) if self.foes.stalked(s) else 'Nothing was heard near the house lately'}. "
                 + (f"Dark for {(self.sky.daylight(s)[0] - self.sky.clock(s)) % 24:.0f} more hours: most of them see 40 m by day and 3 m in the dark." if now.dark else ""))
+        boards = not now.dark and self.house.boards(self.lodging.gone())
         answer = self.mind.judge("move_out", text, "Can this house still be lived in, or does he move out now?", {
+            **({"board": "stay, and nail the planks over the opening now, by daylight: the hammering is heard outside, but after it the house is shut again"}
+               if boards else {}),
             "move": "give this house up and look for another one right now, with what he can carry; the rest is fetched later. No safe place to sleep until one is found",
             "stay": "stay in the den and heal first, though its door is smashed and nothing but the empty frame is between him and whoever comes in"
                     if self.house.doorless(s) else
                     "stay in the den behind its one door and heal first: whoever comes through the open house stands at that door, and there is no second way out"},
-            "move" if holes and storms or storms >= self.OFTEN else "stay", up="either way")
-        if answer == "move":
+            "board" if boards else "move" if holes and storms or storms >= self.OFTEN else "stay", up="either way")
+        if answer == "board":
+            with self.errands.meant():
+                self.house.mend()
+        elif answer == "move":
             with self.errands.meant():  # the rules that keep a hurt man in the house are about this house
                 self.lodging.another_home()

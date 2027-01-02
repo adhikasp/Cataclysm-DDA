@@ -408,6 +408,26 @@ class CannotBeHeld(unittest.TestCase):
         self.assertEqual(("move", {"up": "either way"}), (rule, more))
         self.assertEqual("Recovering", self.first(p))
 
+    def test_boards_that_lie_about(self):
+        """Aug 12: he was to give the house up because nothing at hand closed the window; six planks and sixteen nails lay beside it."""
+        for nails, light, rule in (("16 x nail", "bright", "board"), ("7 x nail", "bright", "move"), ("16 x nail", "very dark", "move")):
+            g, p = self.home(storms=(3,), light=light)
+            p.sky.dark = lambda _s, *_a: light != "bright"
+            base = p.notes.base_tile() or [100, 100, 0]
+            p.notes.seen = {f"{base[0]},{base[1]},{base[2]}": ["4 x plank", nails], f"104,104,{base[2]}": ["plank", "wooden panel"]}
+            asked, done = [], []
+            p.mind.judge = lambda kind, text, ask, options, rule, **more: asked.append((text, list(options), rule)) or rule
+            p.house.mend = lambda: done.append("mend")
+            p.lodging.another_home = lambda: done.append("move")
+            state, = [s for s in p.machine.made(day()) if s.name == "Untenable"]
+            state.act(p.machine.now())
+            (text, options, told), = asked
+            self.assertEqual(rule, told)
+            self.assertEqual("board" in options, rule == "board")
+            self.assertEqual("5 planks and 16 nails" in text, nails == "16 x nail")
+            self.assertEqual("nothing at hand closes that" in text, nails != "16 x nail")
+            self.assertEqual(["mend" if rule == "board" else "move"], done)
+
     def test_he_goes_hurt_as_he_is(self):
         g, p = self.home()
         p.mind.judge = lambda *_a, **_k: "move"

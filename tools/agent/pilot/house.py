@@ -17,6 +17,7 @@ class House(Part):
     HEAVY = r"speaker cabinet|glass front cabinet|refrigerator|dresser|wardrobe|bookcase|locker|washing machine|clothes dryer|\bdryer|display rack|utility shelf"
     WOODEN = r"^((coffee|pool|dining) )?table$|^desk|^counter|cupboard"  # taken apart by hand for three planks or more
     PLANKS = 4  # for one window
+    NAILS = 8
     NEAR = 14  # windows that far from the base are those of his house
     SHUT_OUT = r"amalgamation|wasp|dermatik|\bbee\b"
 
@@ -592,6 +593,19 @@ class House(Part):
             return self.block(x, y)
         self.note_windows(self.game.state())  # from the den he does not see it: two hours later it was told as open again
         return ", boarded up"
+
+    def boards(self, holes):
+        """What lies about the house to board these holes up with, in words, or "" if it does not do for all of them. He was asked
+        whether to give the house up because nothing at hand closed it, with six planks and sixteen nails beside that window."""
+        have = {"plank": 0, "nail": 0}
+        for key, names in self.notes.seen.items():
+            x, y, z = (int(n) for n in key.split(","))
+            if z == (self.notes.base_tile() or [0, 0, 0])[2] and any(max(abs(x - a), abs(y - b)) <= 12 for a, b in holes):
+                for m in (re.fullmatch(r"(?:(\d+) x )?(plank|nail)s?", n) for n in names):
+                    if m:
+                        have[m[2]] += int(m[1] or 1)
+        enough = holes and have["plank"] >= self.PLANKS * len(holes) and have["nail"] >= self.NAILS * len(holes)
+        return f"{have['plank']} planks and {have['nail']} nails lie in the house" if enough else ""
 
     def planks_by(self, x, y, reach=5):
         """How many planks lie near enough to work with at that window."""
