@@ -1,6 +1,7 @@
 """Famished and parched at once: one glass of water and the game no longer calls him hungry, so he went without the meal."""
 import unittest
 
+from pilot.part import Stop
 from pilot.refuge import Recovering
 
 from tests.fake import Game, pilot
@@ -151,6 +152,22 @@ class Roots(unittest.TestCase):
         kitchen.at_hand = lambda raw: 27 if "rhizome" in raw else 0
         kitchen.roast = lambda _tile, dish: did.append(dish) or True
         self.p.gear.arm = lambda *_a: None
+        kitchen.cook_on("@1,1")
+        self.assertEqual(["20 roasted cattail rhizome", "7 roasted cattail rhizome"], did)
+
+    def test_the_pot_is_emptied_for_the_food_that_boils(self):
+        """The last clean water had gone into the only pot, and 30 eggs were carried home raw."""
+        kitchen, did, full = self.p.kitchen, [], [True]
+        kitchen.at_hand = lambda raw: 27 if "rhizome" in raw else 0
+
+        def roast(_tile, dish):
+            if full[0]:
+                raise Stop("these tools are missing: 1 tool with boiling of 1 or more.")
+            return did.append(dish) or True
+
+        self.p.water.free_pot = lambda: full.__setitem__(0, False) or True
+        kitchen.roast = roast
+        kitchen.bring_pot = self.p.gear.arm = lambda *_a: None
         kitchen.cook_on("@1,1")
         self.assertEqual(["20 roasted cattail rhizome", "7 roasted cattail rhizome"], did)
 
