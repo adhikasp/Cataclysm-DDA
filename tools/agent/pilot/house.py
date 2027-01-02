@@ -17,6 +17,7 @@ class House(Part):
     HEAVY = r"speaker cabinet|glass front cabinet|refrigerator|dresser|wardrobe|bookcase|locker|washing machine|clothes dryer|\bdryer|display rack|utility shelf"
     WOODEN = r"^((coffee|pool|dining) )?table$|^desk|^counter|cupboard"  # taken apart by hand for three planks or more
     PLANKS = 4  # for one window
+    NEAR = 14  # windows that far from the base are those of his house
     SHUT_OUT = r"amalgamation|wasp|dermatik|\bbee\b"
 
     def start(self):
@@ -379,11 +380,46 @@ class House(Part):
                 holes.append(far)
                 break
             holes.append(at)
-        for f in self.game.ask("look 14 window").get("features", []):  # on the map one without glass looks like any other
-            if re.search("empty window|window frame|broken", f["name"]) and \
-                    any((f["dx"] + a, f["dy"] + b) in inside for a in (-1, 0, 1) for b in (-1, 0, 1)):
-                holes.append((f["dx"], f["dy"]))
+        self.note_windows(s)
+        for wx, wy, wz in self.notes.trips.get("bare", []):
+            x, y = wx - px, wy - py
+            if wz == home[2] and max(abs(wx - home[0]), abs(wy - home[1])) <= self.NEAR and \
+                    any((x + a, y + b) in inside for a in (-1, 0, 1) for b in (-1, 0, 1)):
+                holes.append((x, y))
         return [[px + x, py + y] for x, y in holes]
+
+    def note_windows(self, s):
+        """Which windows in sight have no glass is kept, for on the map they look like any other; says where there are windows at all."""
+        (px, py, z), bare = s["pos"], self.notes.trips.setdefault("bare", [])
+        seen = {(px + f["dx"], py + f["dy"]): f["name"] for f in self.game.ask("look 14 window").get("features", [])}
+        bare[:] = [w for w in bare if w[2] != z or tuple(w[:2]) not in seen] + \
+            [[x, y, z] for (x, y), name in seen.items() if re.search("empty window|window frame|broken", name)]
+        return set(seen)
+
+    def look_round(self):
+        """Walk up to each window of the open rooms that is out of sight from the base. Two without glass in the next room were
+        never closed: where he stood to look for holes a wall hid them, and the house passed for whole."""
+        s, home = self.game.state(), self.notes.base_tile()
+        (px, py, z), (rx, ry) = s["pos"], s["map_radius"]
+        seen, inside = self.note_windows(s), self.spread(s, [(0, 0)], *((x - px, y - py) for x, y in self.breaches()))
+        panes = {}
+        for (x, y), n in inside.items():
+            for w in ((x + a, y + b) for a, b in ((-1, 0), (1, 0), (0, -1), (0, 1))):
+                at = px + w[0], py + w[1]
+                if n < 25 and abs(w[0]) <= rx and abs(w[1]) <= ry and s["map"][w[1] + ry][w[0] + rx] == '"' and \
+                        max(abs(at[0] - home[0]), abs(at[1] - home[1])) <= self.NEAR:
+                    panes[at] = min(panes.get(at, (99,)), (n, px + x, py + y))
+        for at, (_n, x, y) in sorted(panes.items(), key=lambda pane: pane[1]):
+            if at in seen:
+                continue
+            if self.later():
+                break
+            self.game.do(f"goto @{x},{y} indoors")
+            seen |= self.note_windows(self.game.state())
+        else:
+            self.notes.trips["round"] = self.sky.hours(s)
+        if self.game.state()["pos"] != home:
+            self.walking.steps_to(self.game.state(), home, 60)
 
     def heavy_things(self, s):
         """What nobody climbs over, as (x, y, name): in sight, and if nothing is, in the rooms the map shows furniture in."""
@@ -446,7 +482,12 @@ class House(Part):
                 return
             self.walking.steps_to(s, home, 60)
         tried = self.notes.trips.setdefault("unmended", {})
-        for x, y in self.breaches():
+        if not (holes := self.breaches()) and self.notes.trips.get("round", -99) < self.sky.hours(s) - 12:
+            self.look_round()
+            if self.later():
+                return
+            holes = self.breaches()
+        for x, y in holes:
             now = self.sky.hours(self.game.state())
             if 0 <= now - tried.get(f"{x},{y}", -99) < 12 or [x, y] in self.notes.trips.get("doors", []):
                 continue
@@ -465,41 +506,46 @@ class House(Part):
             look = self.game.do("look 14 window")
             cx, cy = look["center"][:2]
             return next((f["name"] for f in look["features"] if (cx + f["dx"], cy + f["dy"]) == (x, y)), "")
+        if not feature() and [x, y] in [w[:2] for w in self.notes.trips.get("bare", [])]:
+            self.game.do(f"goto @{x},{y} 1 indoors")  # behind a wall from here
         if not re.search("empty window|window frame", feature()):
             return self.block(x, y)
-        for _ in range(3):
-            if self.planks_by(x, y) >= self.PLANKS:
+        for reach in (5, 5, 5, 12, 12):
+            if reach > 5 and (home := self.notes.base_tile()) != self.game.state()["pos"]:  # none in this room: what stands in the next
+                self.walking.steps_to(self.game.state(), home, 60)
+            if self.planks_by(x, y, reach) >= self.PLANKS:
                 break
             if self.later():
                 return f", left open for now, they are coming: {self.put_off}"
-            if not (some := self.wooden(x, y)):
-                break
+            if not (some := self.wooden(x, y, reach)):
+                continue
             fx, fy, name = some[0]
-            had = self.planks_by(x, y)
+            had = self.planks_by(x, y, reach)
             self.game.say(f"takes the {name} @{fx},{fy} apart for its planks")
             self.crafts.build(f"@{fx},{fy}", "deconstruct terrain/furniture")
-            if self.planks_by(x, y) <= had:
+            if self.planks_by(x, y, reach) <= had:
                 break
+            self.notes.note_items(self.game.do("look 12"))  # from farther off they are dragged there, if he knows of them
         if self.later():
             return f", left open for now, they are coming: {self.put_off}"
         self.crafts.build(f"@{x},{y}", "board up window")
         return ", boarded up" if "boarded" in feature() else self.block(x, y)
 
-    def planks_by(self, x, y):
+    def planks_by(self, x, y, reach=5):
         """How many planks lie near enough to work with at that window."""
         look = self.game.do("look 12 plank")
         cx, cy = look["center"][:2]
-        return sum(int((re.match(r"(\d+) x ", name) or [0, 1])[1]) for i in look["items"] if max(abs(cx + i["dx"] - x), abs(cy + i["dy"] - y)) <= 5
+        return sum(int((re.match(r"(\d+) x ", name) or [0, 1])[1]) for i in look["items"] if max(abs(cx + i["dx"] - x), abs(cy + i["dy"] - y)) <= reach
                    for name in i["names"] if re.fullmatch(r"(\d+ x )?planks?", name))
 
-    def wooden(self, x, y):
+    def wooden(self, x, y, reach=5):
         """Furniture of this house near that window which comes apart into planks, as (x, y, name), the nearest first."""
         s, look = self.game.state(), self.game.do("look 12")
         px, py = s["pos"][:2]
         inside = self.spread({**s, "map": [row.replace("+", "'") for row in s["map"]]}, [(0, 0)], *((a - px, b - py) for a, b in self.breaches()))
         near = [(px + f["dx"], py + f["dy"], f["name"]) for f in look["features"] if re.search(self.WOODEN, f["name"], re.I)
                 and any((f["dx"] + a, f["dy"] + b) in inside for a in (-1, 0, 1) for b in (-1, 0, 1))]
-        return sorted((f for f in near if max(abs(f[0] - x), abs(f[1] - y)) <= 5), key=lambda f: abs(f[0] - x) + abs(f[1] - y))
+        return sorted((f for f in near if max(abs(f[0] - x), abs(f[1] - y)) <= reach), key=lambda f: abs(f[0] - x) + abs(f[1] - y))
 
     @unguarded
     def shut_out(self, post):

@@ -87,6 +87,55 @@ class Mending(unittest.TestCase):
         self.assertIn("the hole in the wall", [state.name for state in day()])
 
 
+class NextRoom(Open):
+    """The windows are in a room beside his own, and a wall hides them; the counter that has the planks stands with him."""
+    plan = ["#########",
+            "#...#...#",
+            "....#...#",
+            "....#...#",
+            "#.......#",
+            "#########"]
+
+    def __call__(self, line):
+        r = super().__call__(line)
+        if line == "look 14 window" and self.s["pos"][0] > 100:
+            return {**r, "features": []}
+        if line == "look 12 plank" and self.s["pos"][0] <= 100:
+            return {**r, "items": []}
+        if line.startswith("look") and "window" not in line and self.s["pos"][0] <= 100:
+            return {**r, "features": []}
+        return r
+
+
+class OutOfSight(unittest.TestCase):
+    build = Mending.build
+
+    def setUp(self):
+        self.g = NextRoom(pos=[103, 99, 0])
+        self.g.open, self.g.things = set(WINDOWS), ((104, 98, "counter"), (104, 101, "counter"))
+        self.p = pilot(self.g)
+        self.p.notes.base_file.write_text("[103, 99, 0]")
+        self.built = []
+        self.p.crafts.build = self.build
+
+    def test_windows_behind_a_wall_are_found_and_closed(self):
+        self.p.house.mend()
+        self.p.house.mend()
+        self.assertEqual((["deconstruct", "board"] * 2, set()), (self.built, self.g.open))
+
+    def test_what_was_seen_there_once_is_known_at_the_base(self):
+        self.p.house.look_round()
+        self.assertEqual([103, 99], self.g.s["pos"][:2])
+        self.assertEqual([[97, 99], [97, 100]], sorted(self.p.house.breaches()))
+
+    def test_the_round_is_not_made_again_all_day(self):
+        self.g.open = set()
+        self.p.house.mend()
+        self.g.asked.clear()
+        self.p.house.mend()
+        self.assertEqual([], [line for line in self.g.asked if line.startswith("goto")])
+
+
 class Bottles(unittest.TestCase):
     def count(self, *names):
         g = Game()
