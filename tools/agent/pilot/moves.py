@@ -113,10 +113,11 @@ def draw_gun(f, t):
     # once put away it stays away: else gun and bar change places for as long as the enemy keeps off
     if t.rifle and t.rifle[2] > 8:  # a hulking horror shrugs the bullets off, and the seconds are all he has
         return
-    if ready and "take_weapon" not in f.moves and (not t.in_hand or t.jammed) and not t.held and not t.crawls and \
-            (t.dazed or not t.near and t.foes[0]["dist"] >= 2 and seconds_off(f, t) >= 2):
+    if ready and "take_weapon" not in f.moves and (not t.in_hand or t.jammed) and (t.vain or not t.held) and not t.crawls and \
+            (t.dazed or t.vain or not t.near and t.foes[0]["dist"] >= 2 and seconds_off(f, t) >= 2):
         rounds, gun = ready[0]
-        yield "draw_gun", f"take the {gun} in hand, {rounds} rounds in it, to shoot {'while the gas has them blind' if t.dazed else 'while they come'}" \
+        when = "while the gas has them blind" if t.dazed else "at arm's length: blows with what is in hand do them no harm" if t.vain else "while they come"
+        yield "draw_gun", f"take the {gun} in hand, {rounds} rounds in it, to shoot {when}" \
             f"{'' if t.s['wielding'] == 'nothing' else '; what is in hand now is put away or laid down here'}", lambda: f.gear.wield(gun)
 
 

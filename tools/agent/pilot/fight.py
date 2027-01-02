@@ -204,6 +204,9 @@ class Fight(Part):
         self.armed = bool(t.guns) or foes[0]["dist"] > 15
         t.in_hand = bool(t.guns) and self.guns.plain(t.guns[0][1]) in self.guns.plain(s["wielding"])
         t.jammed = t.in_hand and self.jammed(s["wielding"])
+        # beside them or in their grip, both arms free, and the blows do nothing: then the seconds for the gun on the back are well spent
+        t.vain = bool(t.near) and not t.in_hand and not t.choked and not t.crawls and \
+            all(c.get("harm", 9) < 1 and (t.held or self.foes.pace(c) < 1.25) for c in t.near)
         # shot empty it is a slow club that harms nobody: a zombie six metres off, 17 rounds in the pouch, and he stood waiting
         # with the empty rifle; then he struck with it, five seconds a blow, until they had hold of him
         t.empty = foes[0]["dist"] <= 15 and not t.in_hand and bool(self.guns.LONG.search(s["wielding"]) or self.guns.SHORT.search(s["wielding"]))
@@ -259,6 +262,9 @@ class Fight(Part):
             return "together they are too much for blows"
         if self.weapon and re.match(self.gear.BREAKING, self.weapon):
             return f"the {self.weapon} is about to break"
+        # Aug 22: strength 4, one leg nearly gone, a tough zombie with two bullets in it beside her: the carbine fell, for a pocket knife
+        if t.s.get("lowered_stats", {}).get("str", 8) <= 5 or self.body.worst_limb(t.s) <= 1.5:
+            return "there is no strength left for blows"
         return "more of them are at the walls or close by, out of sight" if self.foes.heard(t.s) else ""
 
     def lost(self, t):
@@ -318,6 +324,7 @@ class Fight(Part):
         if sure >= 30:
             yield self.guns.best_shot(t.aims, t.foes, o)
         yield can("draw_gun", (odds > .6 or afar or t.empty and (odds > .4 or "take_weapon" not in o)) and (t.stance == "fight" or t.shoots))
+        yield can("draw_gun", t.vain and odds > .6)
         # with them upon him it is the gun at his side, if blows will not do it
         yield can("draw_side_gun", odds > (.4 if t.empty or t.jammed or all(self.foes.glances(c) for c in t.near) else .8))
         yield can("reload_gun", odds > .6 or afar or t.bare > .6 or "take_weapon" not in o)

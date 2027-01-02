@@ -198,7 +198,10 @@ class Fire(Part):
                 raise
             except Stop as why:
                 self.game.say(f"cut short: {why}")
-        if not cut:
+        if not cut and (why := self.no_cutting(self.game.state())):  # the trees are still there: in an hour again
+            self.notes.trips["treeless"] = self.sky.hours(self.game.state()) - 47
+            self.game.say(f"no young tree broken: {why}")
+        elif not cut:
             stood = self.combat.holds - held  # too strong for him as he is now, hurt or tired: in half a day again
             self.combat.holds -= stood
             self.notes.trips["treeless"] = self.sky.hours(self.game.state()) - (36 if stood else 0)
@@ -228,10 +231,16 @@ class Fire(Part):
                 out[a, b] = list(dict.fromkeys(kinds))
         return out
 
+    def no_cutting(self, s):
+        """Why no tree is broken here and now, whether there are any or not; "" if nothing is in the way."""
+        near = self.foes.hostiles(s, 20)
+        return f"a {near[0]['name']} is {near[0]['dist']} m away" if near else "it is too dark" if s.get("light") != "bright" else \
+            "" if s.get("outside") else "not under the open sky"
+
     def cut_tree(self, far=25, back=True):
         """Break the nearest young tree around the hearth under the open sky: sticks and splinters for the fire."""
         s = self.game.state()
-        if not s.get("outside") or s.get("light") != "bright" or self.foes.hostiles(s, 20):
+        if self.no_cutting(s):
             return False
         look = self.game.do(f"look {far} young tree")
         x, y, _z = look["center"]

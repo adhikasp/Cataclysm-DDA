@@ -4,7 +4,7 @@ import unittest
 
 from pilot.part import Stop
 
-from .fake import Game, pilot
+from .fake import ZOMBIE, Game, pilot
 
 MAKING = "in progress clean water"
 
@@ -82,6 +82,18 @@ class Household(unittest.TestCase):
         self.assertEqual(["cudgel", "fire-hardened wooden spear"], hands)
         self.assertEqual(set(), fire.combat.holds)  # it may break once he is stronger
         self.assertEqual(36, fire.sky.hours(self.game("state")) - fire.notes.trips["treeless"])
+
+    def test_an_enemy_near_is_no_lack_of_trees(self):
+        """Aug 22: a tough zombie stood by the house, and for two days there were "no young trees"."""
+        fire, (x, y, z) = self.pilot.fire, self.game.s["pos"]
+        self.trees((x + 5, y))
+        fire.notes.trips["hearth"] = [x + 1, y, z]
+        fire.walking.to_floor = lambda _at: True
+        fire.house.home = lambda: None
+        fire.cut_around = lambda _side: False
+        self.game.s["creatures"] = [{**ZOMBIE, "dist": 12, "dx": 12}]
+        fire.stock_wood()
+        self.assertEqual(47, fire.sky.hours(self.game("state")) - fire.notes.trips["treeless"])
 
     def test_a_little_raw_water_is_boiled_when_nothing_else_is_there(self):
         water = self.pilot.water
