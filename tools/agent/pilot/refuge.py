@@ -122,7 +122,7 @@ class Recovering(State):
             return self.short
         self.counted = now.hours
         self.water.bring_water()
-        litres, meals = self.water.water_left(), self.kitchen.food_left()
+        litres, meals = self.water.water_left(), max(self.kitchen.food_left(), self.kitchen.food_at_hand())
         self.short = " and ".join([f"only {litres:.1f} L of water left"] * (litres < self.WATER) +
                                   [f"only {meals} portions of food left"] * (meals < self.FOOD)) or None
         return self.short
