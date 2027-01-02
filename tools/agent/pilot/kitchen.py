@@ -21,7 +21,9 @@ class Kitchen(Part):
               ("raw potato", "boiled potato", True), ("dried lentils", "cooked lentils", False),
               ("bread flour", "flatbread", True), (r"(?<!bread )flour", "flatbread", True),
               ("handfuls? of elderberries", "cooked elderberries", True),
+              (r"(?<!roasted )cattail rhizome", "roasted cattail rhizome", True),
               ("Handful of shelled hickory nuts", "Handful of roasted hickory nuts", True)]
+    UNROASTED = r"shelled hickory nuts|(?<!roasted )cattail rhizome"  # bitter as they are, good from the fire
     # what the game itself calls toxic before it is cooked
     TOXIC_RAW = r"(?<!cooked )(?:elderberr|fiddlehead|bamboo shoot)|\bsnails?\b|frog's eggs|\broe\b|^[\d ]*morel mushroom|slime glob"
     NUT, NUTS = 30, r"(?<!shelled )(?<!roasted )hickory nuts?\b"  # grams in a handful; those still in the shell
@@ -291,7 +293,7 @@ class Kitchen(Part):
                     if self.water.glasses(False):
                         self.water.boil(tile, 16)
                     n = min(n, self.water.glasses(True) // need)
-                most = 1 if dish == "flatbread" else 20 if "nuts" in dish or "berries" in dish or dish == "bacon" else 4
+                most = 1 if dish == "flatbread" else 20 if re.search("nuts|berries|rhizome|^bacon$", dish) else 4
                 while n > 0:
                     some = min(n, most)
                     try:
@@ -528,8 +530,8 @@ class Kitchen(Part):
             count = {m[2].strip(): int(m[1]) for n in lying if (m := re.match(r"(\d+) x ([^(]+)", n))}
             total = unroasted = brief = 0
             for name, kcal, _quench, joy, _soon in found:
-                shelled = "shelled hickory nuts" in name  # roasting makes them good
-                if kcal < 15 or joy < -2 and not shelled or re.search(self.TOXIC_RAW, name) or re.search(self.body.ALCOHOL, name, re.I):
+                raw = bool(re.search(self.UNROASTED, name))
+                if kcal < 15 or joy < -2 and not raw or re.search(self.TOXIC_RAW, name) or re.search(self.body.ALCOHOL, name, re.I):
                     continue
                 before = total
                 plain = re.sub(r"^[\d.]+(lbs)? ?|[(].*", "", name).strip()
@@ -541,7 +543,7 @@ class Kitchen(Part):
                     total += kcal * max(1, float(m[1]) * (.004 if m[2] else 4))
                 else:
                     total += kcal * int((re.match(r"(\d+) ", name) or re.search(r"\((\d+)\)", name) or [0, 1])[1])
-                unroasted += (total - before) * shelled
+                unroasted += (total - before) * raw
                 brief += (total - before) * (name in self.brief)
             self.notes.trips["counted"], self.notes.trips["portions"], self.notes.trips["unroasted"] = now, round(total / 400), unroasted // 400
             self.notes.trips["brief"] = round(brief / 400)

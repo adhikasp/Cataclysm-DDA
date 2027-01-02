@@ -74,6 +74,29 @@ class Rich(unittest.TestCase):
         self.assertIn("huckleberries", self.first(2600, 2600))
 
 
+class Roots(unittest.TestCase):
+    """27 cattail roots lay at home, three days of food, and the day question said two portions: raw they are bitter."""
+
+    def setUp(self):
+        self.p = pilot(Game(hunger="", thirst=""))
+        here = self.p.game.state()["pos"]
+        self.p.notes.base_tile = lambda: here
+        self.p.kitchen.pantry = lambda: ([("27 cattail rhizomes (fresh)", 334, 0, -5, False),
+                                          ("3 dandelion greens (fresh)", 40, 0, -6, False)], 0, {})
+
+    def test_raw_roots_count_as_food(self):
+        self.assertEqual(23, self.p.kitchen.food_left())
+        self.assertEqual(22, self.p.notes.trips["unroasted"])
+
+    def test_they_are_roasted_twenty_at_a_time(self):
+        kitchen, did = self.p.kitchen, []
+        kitchen.at_hand = lambda raw: 27 if "rhizome" in raw else 0
+        kitchen.roast = lambda _tile, dish: did.append(dish) or True
+        self.p.gear.arm = lambda *_a: None
+        kitchen.cook_on("@1,1")
+        self.assertEqual(["20 roasted cattail rhizome", "7 roasted cattail rhizome"], did)
+
+
 class Behind(unittest.TestCase):
     """After a day of 3633 kcal the next one ended at 92: only whole days were counted."""
 
