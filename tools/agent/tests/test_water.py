@@ -268,6 +268,15 @@ class Bottled(unittest.TestCase):
         self.p.notes.seen[f"{x},{y},{z}"] = [self.FULL]
         self.assertEqual([[(x, y, [self.FULL])]], list(self.p.looting.food_seen().values()))
 
+    def test_it_is_gone_back_for_when_the_house_is_dry(self):
+        x, y, z = self.p.game.state()["pos"]
+        self.p.notes.seen[f"{x},{y},{z}"] = [self.FULL]
+        self.p.notes.trips["fetched"] = {f"{x // 24},{y // 24}": self.p.sky.hours(self.p.game.state()) - 48}
+        self.p.notes.trips["stock"] = 6
+        self.assertFalse(self.p.looting.food_seen())  # been there two days ago, and there is enough at home
+        self.p.notes.trips["stock"] = 0
+        self.assertTrue(self.p.looting.food_seen())
+
     def test_it_counts_as_water_that_needs_no_fire(self):
         self.assertEqual(1.5, self.p.water.counted([{"names": [self.FULL]}]))
         self.assertNotRegex("500mL mineral water", self.p.water.RAW_WATER)
