@@ -19,6 +19,15 @@ class Water(unittest.TestCase):
         self.p.notes.trips["stock"] = 3.5
         self.assertEqual(self.p.water.litres(), 3.5)
 
+    def test_a_report_walks_nowhere(self):
+        """Aug 11: one step beside the store the morning report wanted to walk there, was not allowed to, and all stood still."""
+        self.p = pilot(Game(pos=[1473, 1046, 0]))
+        self.p.notes.base_tile = lambda: [1473, 1047, 0]
+        self.p.machine.refused = lambda line: "report may not go there: no walks" if line.startswith("goto") else None
+        self.p.house.home = lambda *_a: self.fail("walked")
+        self.p.water.drunk = lambda: setattr(self.p.water, "stock", 2.5)
+        self.assertEqual(self.p.water.litres(), 2.5)
+
     def test_what_he_drank_at_the_store_is_gone(self):
         """He emptied the last two bags, was shut in the den, and 1.0 L were counted on for hours."""
         for pos, lying, left in (([1473, 1048, 0], [], 0), ([1473, 1048, 0], ["plastic bag > 500 mL clean water"], .5),

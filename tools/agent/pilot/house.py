@@ -744,6 +744,9 @@ class House(Part):
         r = self.game.ask("act close")
         if "where?" in self.game.question(r):  # more than one thing to shut here
             r = self.game.ask("act " + self.combat.STEPS[dx, dy])
+        if any("is in the way" in m for m in r.get("messages") or []) and self.let_in(x, y):
+            if self.walking.steps_to(self.game.state(), pos, 8):
+                r = self.game.ask("act close")  # a companion shuts it behind them, more often than not
         self.clapped = any("You close " in m for m in r.get("messages") or [])
         if r.get("category", "DEFAULTMODE") != "DEFAULTMODE":
             self.game.ask("act QUIT")
@@ -752,6 +755,25 @@ class House(Part):
         if any((lx + f["dx"], ly + f["dy"]) == (x, y) and name in f["name"] for f in look["features"]):
             return "still open"
         return ""
+
+    def let_in(self, x, y):
+        """A companion stays two steps behind, and that was the doorway: the den stood open all morning. Further in, and they
+        come through. @return whether he made room."""
+        s = self.game.state()
+        px, py = s["pos"][:2]
+        if not any((px + c["dx"], py + c["dy"]) == (x, y) for c in self.people.mates(s, 2)):
+            return False
+        door = x - px, y - py
+        far = lambda t: max(abs(t[0] - door[0]), abs(t[1] - door[1]))
+        room = [(far(t) < 3, far(t) if far(t) >= 3 else -far(t), steps, t) for t, steps in self.spread(s, [(0, 0)], door).items()
+                if 0 < steps <= 6]
+        if not room:
+            return False
+        _near, _far, _steps, (dx, dy) = min(room)
+        if not self.walking.steps_to(s, [px + dx, py + dy], 8):
+            return False
+        self.game.ask("act pause 3")
+        return True
 
     def in_den(self, s):
         den = self.notes.den_tile()
