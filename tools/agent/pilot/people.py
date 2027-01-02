@@ -53,7 +53,8 @@ class People(Part):
             return True
         return False
 
-    def speak_to(self, name):
+    def address(self, name):
+        """Call somebody by name. @return the answer of the game: with DIALOGUE for its category a talk is open."""
         r = self.game.ask("act chat")
         for _ in range(2):  # straight to them if nobody else is near, or "Talk to NAME", or "Talk to" and then a list of names
             if not r.get("menu") or r.get("category") == "DIALOGUE":
@@ -63,6 +64,10 @@ class People(Part):
             if n is None:
                 break
             r = self.game.ask(f"pick {n}")
+        return r
+
+    def speak_to(self, name):
+        r = self.address(name)
         if r.get("category") == "DIALOGUE":
             self.converse(name)
             return
@@ -202,6 +207,75 @@ class People(Part):
         done = n is not None and r.get("category", "DEFAULTMODE") == "DEFAULTMODE"
         self.game.close()
         return done
+
+    # "Skill: rifles: 0 (0%) -> 0 (66%)", "Proficiency: Lockpicking: ( 0%) -> (12%)"
+    LESSON = re.compile(r"(Skill|Proficiency): (.+?): *(\d*) *\( *(\d+)%\) -> *(\d*) *\( *(\d+)%\)")
+
+    def ask_for_lesson(self, name):
+        """Ask a companion to teach. @return the answers to choose a lesson from, the talk still open; none if they will not now."""
+        r, said = self.address(name), ""
+        for _ in range(6):
+            talk = r.get("talk")
+            if not talk:
+                break
+            said = talk["said"]
+            if any(self.LESSON.search(a) for a in talk["answers"]):
+                return talk["answers"]
+            n = next((i for want in ("can you teach me", "want you to do", "PERSUADE.*friends") for i, a in enumerate(talk["answers"])
+                      if re.search(want, a, re.I)), None)
+            if n is None:
+                break
+            r = self.game.ask(f"pick {n}")
+        self.game.close()
+        self.game.say(f"no lesson from {name}: {said or 'they do not answer'}")
+        return []
+
+    def taught(self, s):
+        """What the companions near would teach now, each as (level, what it is, skill, ("taught", name, label)). They want
+        six hours between two lessons, so what they can teach is asked once and noted until one is taken."""
+        now, found = self.sky.hours(s), []
+        for c in self.mates(s, 12):
+            known = self.notes.trips["people"].setdefault(c["name"], {"follower": True, "stands": "", "at": s["pos"]})
+            if 0 < known.get("no_lesson", -99) - now <= 6:
+                continue
+            if "teaches" not in known:
+                known["teaches"] = [a for a in self.ask_for_lesson(c["name"]) if self.LESSON.search(a)]
+                self.game.close()
+            if not known["teaches"]:
+                known["no_lesson"] = now + 6
+                del known["teaches"]
+                continue
+            for kind, label, low, part, high, more in (self.LESSON.search(a).groups() for a in known["teaches"]):
+                if kind == "Skill":
+                    level, after = int(low) + int(part) / 100, int(high) + int(more) / 100
+                    found.append((level, f"a lesson from {c['name']} in {label}: now {level:g} in theory, leads to {after:g}, takes about an hour and costs nothing",
+                                  label, ("taught", c["name"], label)))
+                else:  # not a skill of its own; it never pushes the weak skills off the list
+                    found.append((1 + int(part) / 100, f"a lesson from {c['name']} in {label}, a knack: {part}% known, {more}% after it, takes half an hour and costs nothing",
+                                  label, ("taught", c["name"], label)))
+        return found
+
+    def lesson(self, name, label):
+        """Take the lesson in that from a companion. @return whether it was given."""
+        s = self.game.state()
+        if not any(c["name"] == name for c in self.mates(s, 12)):  # they stayed where the survivor was before
+            self.notes.at_base()
+            s = self.game.state()
+        known = self.notes.trips["people"][name]
+        known.pop("teaches", None)  # it is another list afterwards
+        known["no_lesson"] = self.sky.hours(s) + 6
+        n = next((i for i, a in enumerate(self.ask_for_lesson(name)) if (m := self.LESSON.search(a)) and m[2] == label), None)
+        r = self.game.ask(f"pick {n}") if n is not None else {}
+        for _ in range(3):
+            answers = r.get("talk", {}).get("answers", [])
+            n = next((i for want in ("Sounds good", "okay here") for i, a in enumerate(answers) if want in a), None)
+            if n is None:
+                break
+            if "Sounds good" in answers[n]:
+                return self.work.activity(f"pick {n}", other="no")
+            r = self.game.ask(f"pick {n}")
+        self.game.close()
+        return False
 
     def company(self, where):
         """Before a trip: who comes along, and who stays and guards the house."""

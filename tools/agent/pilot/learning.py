@@ -63,7 +63,7 @@ class Learning(Part):
         self.walking.let_go()
 
     def lessons(self, s, store):
-        """All that would teach something here and now, as {what it is: (skill, what to do)}, the weakest skills first.
+        """All that would teach something here and now, as (level, what it is, skill, what to do), the weakest skills first.
         @p store is what could be made of what lies in the store: the light to work by may be far from it."""
         skills = s.get("skills", {})
         r = self.game.ask("recipes practice")
@@ -84,9 +84,13 @@ class Learning(Part):
             if not hours or int(hours[1]) <= 2:
                 found.append((level, f"craft {name}: {e['skill']}, now {level}, leads up to {e['up_to']}, takes {e['time']}, uses up {e['uses']}", e["skill"],
                               ("make", name, e.get("pieces", []))))
-        for name, (taught, up_to, chapter) in self.shelf()[0].items():
-            if (level := skills.get(taught, 0)) < up_to:
-                found.append((level, f"read {name}: {taught}, now {level}, leads up to {up_to}, a chapter takes {chapter}", taught, ("read", name, [])))
+        for name, (of, up_to, chapter) in self.shelf()[0].items():
+            if (level := skills.get(of, 0)) < up_to:
+                found.append((level, f"read {name}: {of}, now {level}, leads up to {up_to}, a chapter takes {chapter}", of, ("read", name, [])))
+        return self.choice_of(found)
+
+    def choice_of(self, found):
+        """The weakest skills first, and not all ways to get better at the same."""
         few, seen = [], {}
         first = [skill.lower() for skill in self.FIRST]
         for one in sorted(found, key=lambda a: (a[2].lower() not in first, a[0])):  # three ways to get better at a thing are enough to choose from
@@ -117,9 +121,13 @@ class Learning(Part):
             return s.get("morale", 0) < 10 and self.novel(s)
         self.notes.at_base()
         store = self.game.ask("recipes practice")
-        if not self.house.bright_spot():  # first of all: what can be made depends on what lies near
+        taught = self.people.taught(self.game.state())
+        if self.house.bright_spot():  # first of all: what can be made depends on what lies near
+            few = self.choice_of([*taught, *self.lessons(s, store)])
+        elif taught:  # words are heard in the dark
+            few = self.choice_of(taught)
+        else:
             return None
-        few = self.lessons(s, store)
         if not few:
             self.notes.trips["no_training"] = self.sky.hours(s) + 6  # skills rust and things come home: not the whole day
             self.game.say("no training: nothing that lies here teaches anything new")
@@ -136,9 +144,13 @@ class Learning(Part):
         if choice == "rest":
             self.notes.trips["no_training"] = self.sky.hours(s) + 2
             return False
-        _level, _what, skill, (how, name, pieces) = few[int(choice.split("_")[1]) - 1]
+        _level, _what, skill, (how, name, more) = few[int(choice.split("_")[1]) - 1]
         try:
-            if how == "make":
+            if how == "taught":
+                if not self.people.lesson(name, more):
+                    self.game.say(f"{name} gave no lesson in {more}")
+            elif how == "make":
+                pieces = more
                 carried = pieces and not re.search(re.escape(name), str(self.game.ask("recipes practice").get("can_make")))
                 try:
                     if carried:
