@@ -173,6 +173,22 @@ class Waiting(unittest.TestCase):
         self.assertEqual([None], self.open)  # the fence is open for the walk,
         self.assertTrue(p.refuge.kept_in(p.game.state()))  # and shut behind him
 
+    def test_raw_water_at_home_is_boiled_before_anybody_walks_for_more(self):
+        for steps, offered in ((8, True), (40, False)):
+            g = Game(**SHOCK)
+            g.minutes = 10 * 60.
+            p = pilot(g)
+            p.notes.den_file.write_text("[99, 94, 0]")
+            p.notes.trips["hearth"] = [100 + steps, 100, 0]
+            p.water.water_left, p.kitchen.food_left, p.water.water_known = lambda: 1., lambda: 9, lambda: True
+            p.water.worth_boiling, p.fire.woodless = lambda: True, lambda: False
+            ruled, cooked = [], []
+            p.mind.handback = lambda kind, why, options, _text="", rule=None: ruled.append(rule) or [rule, 1]
+            p.kitchen.cook = lambda told=False: cooked.append((told, p.refuge.kept_in(p.game.state())))
+            p.refuge.sit_out(1)
+            self.assertEqual("boil" if offered else "stay", ruled[0])
+            self.assertEqual([(True, None)] if offered else [], cooked[:1])
+
     def test_dehydrated_by_day_he_is_told_of_the_dark_and_asked_again_when_it_falls(self):
         """Deaths 6 and 7: sent out for water by day, in shock. The nearer question of `needs` knew only now or never."""
         g = Game(**{**SHOCK, "thirst": "Dehydrated"})

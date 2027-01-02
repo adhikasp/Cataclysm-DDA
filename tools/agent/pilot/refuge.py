@@ -127,6 +127,21 @@ class Refuge(Part):
         with self.leave():
             self.water.provide(True)
 
+    BOIL_NEAR, BOIL_CLEAR = 15, 30  # steps to the fire place; metres without an enemy
+
+    def boils(self, s):
+        """Steps to his own fire place, if the raw water at home can be boiled there though he is hurt; or None. She once lay with a
+        litre left and seven raw ones beside her, the ring with its wood before the door, and was offered only the pond 150 m off."""
+        at, store = self.notes.trips.get("hearth"), self.notes.store_tile()
+        if not at or not store or self.sky.dark(s) or self.foes.hostiles(s, self.BOIL_CLEAR) or self.fire.woodless() or not self.water.worth_boiling():
+            return None
+        steps = max(abs(at[0] - store[0]), abs(at[1] - store[1]))
+        return steps if steps <= self.BOIL_NEAR else None
+
+    def out_to_boil(self):
+        with self.leave():
+            self.kitchen.cook(told=True)
+
     @skill("recover_health [HOURS]")
     def sit_out(self, hours=12):
         """Badly hurt: stay in the den until that is over, for so many hours at most."""
@@ -213,14 +228,19 @@ class Recovering(State):
                 options["water"] = self.water.trip_words(
                     "fetch water now, straight there and back; weak as he is he outruns nobody, so better rested, and in the dark with night vision: "
                     "by day most see him from 40 m, in the dark from 3")
+            if (dry or "of water" in worse) and (steps := self.refuge.boils(s)) is not None:
+                options["boil"] = f"boil the raw water that stands at home: {steps} steps to the fire place, an hour or so beside it, nobody in sight"
             answer = self.mind.handback("recovering", f"{self.refuge.plight(s) or 'hurt'}, {worse}", options, self.foes.describe(s, []),
-                                        "water" if "water" in options and due else "stay")[0]
+                                        "boil" if "boil" in options else "water" if "water" in options and due else "stay")[0]
             if answer != "stay":
                 if answer == "go":
                     self.notes.trips["let_out"] = now.hours
                     return True
                 self.counted = -99
-                if self.machine.hand_over("fetch water, hurt as he is", self.refuge.out_for_water):
+                if answer == "boil":
+                    if self.machine.hand_over("boil water, hurt as he is", self.refuge.out_to_boil):
+                        return True
+                elif self.machine.hand_over("fetch water, hurt as he is", self.refuge.out_for_water):
                     return True
         # who waits for the dark to fetch water does not go to bed before it: that night passed in sleep
         self.days.sit_in(self.PIECE, awake=dry and not self.night and (self.sky.clock(s) > 14 or self.sky.dark(s)) and
