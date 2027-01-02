@@ -410,6 +410,16 @@ class Hammered(State):
 
     def start(self):
         self.blows, self.pressing = (0, 0), False
+        self.stood = 0  # how often in a row he stood ready behind that door and nobody came through
+
+    def lacks(self, s):
+        """What the shut door costs him. Three times he was asked about the blows alone and stood ready, very thirsty, six steps from
+        the water."""
+        bad = [w for w in (s["thirst"], s["hunger"]) if re.search("very thirsty|dehydr|parched|very hungry|famish|starv", w, re.I)]
+        kcal, litres = self.refuge.laid_by()
+        return (f" He is {' and '.join(bad)}; in here are {litres:.1f} L of clean water and {kcal:.0f} kcal, in the store beyond that door "
+                f"{self.notes.trips.get('stock', 0):.1f} L: nobody gets there while the blows last." if bad else "") + (
+                f" {self.stood} times in a row he stood ready behind it and nobody came through." if self.stood > 1 else "")
 
     def wanted(self, now):
         s, self.blows = now.s, (0, 0)
@@ -438,21 +448,27 @@ class Hammered(State):
         text = (f"He sits in the den with its one door shut. Blows in the last half hour: {here} at the door or walls of this room, {there} elsewhere at "
                 f"the house. Rounds: {', '.join(f'{n} in the {name}' for n, name in guns[:2]) or 'none, only ' + s['wielding']}"
                 f"{f', and a magazine with {more[2]}' if more else ''}. Head and torso {self.body.worst_hp(s)} of 5 bars, {s['pain'] or 'no pain'}, "
-                f"stamina {s['stamina']}. Dark in {self.sky.daylight(s)[1] - self.sky.clock(s):.0f} hours. Who beats there is not seen.")
+                f"stamina {s['stamina']}. Dark in {self.sky.daylight(s)[1] - self.sky.clock(s):.0f} hours. Who beats there is not seen.{self.lacks(s)}")
         options = {
             "answer": "open the door from inside and meet them one at a time in the doorway, in daylight; shut it again when he is hurt or the last magazine is in",
             "stay": "keep the door shut and wait: one alone may lose interest, but its noise goes on drawing others, and by dusk several may stand there"}
         if self.pressing:
             held = self.refuge.held(s)
             text += " The blows fall on the very door he sits behind, NOW" + (
-                f", and have for {held:.1f} hours, yet it stands: whoever beats there is too weak to break it soon, but does not go away either, "
-                "and as long as it lasts he gets neither food nor water from outside this room." if held >= self.refuge.HOLDS else
+                f", and have for {held:.1f} hours, yet it stands: whoever beats there now is too weak to break it, but does not go away either. "
+                "The noise carries far and draws others: a strong one breaks such a door in seconds and is in the room with him, which has no other "
+                "way out. As long as it lasts he gets neither food nor water from outside this room." if held >= self.refuge.HOLDS else
                 ": such a door has held half a minute.")
             options["ready"] = "weapon in hand, a step back from the door, eyes on it until the blows end or it breaks: whoever comes through is met at once" + (
                 "; it ends nothing by itself" if held >= self.refuge.HOLDS else "")
             if self.guns.spent() or not self.able(now):
                 del options["answer"]
-        answer = self.mind.judge("hammering", text, "What does he do about the blows?", options, "ready" if self.pressing else "stay", grave=True)
+        rule = "ready" if self.pressing else "stay"
+        if self.pressing and held >= self.refuge.HOLDS and self.stood and "answer" in options:
+            rule = "answer"  # he stood ready for it already, in vain: the weak one is the one to meet, before a strong one comes
+            options["answer"] += "; that ends the noise while only weak ones are there"
+        answer = self.mind.judge("hammering", text, "What does he do about the blows?", options, rule, grave=True)
+        self.stood = self.stood + 1 if answer == "ready" else 0
         if answer == "answer":
             self.combat.answer_door()
         elif answer == "ready":

@@ -46,7 +46,17 @@ class House(Part):
                 if lead > 0 and not self.leads_by(past, x, y, 2 if run else 1):
                     places.append((lead - .1 * far(px + x, py + y, *home), lead, px + x, py + y))
         places.sort(reverse=True)
+        if places and not s["outside"]:
+            places = self.around(s, past or foes, places)
         return [p[1:] for p in places[::max(1, len(places) // 40)][:5]]
+
+    def around(self, s, foes, places):
+        """Those of @p places (.., x, y) that the walls leave him a way to, past none of @p foes within reach. From a den with one door
+        he "ran away" to a spot in the street, twice: into the arms of the two that stood in that door. A shut door is a way."""
+        px, py, _z = s["pos"]
+        beside = [(c["dx"] + a, c["dy"] + b) for c in foes for a in (-1, 0, 1) for b in (-1, 0, 1)]
+        steps = self.spread({**s, "map": [line.replace("+", "'") for line in s["map"]]}, [(0, 0)], *beside)
+        return [p for p in places if steps.get((p[-2] - px, p[-1] - py), 99) <= max(abs(p[-2] - px), abs(p[-1] - py)) + 10]
 
     def not_past(self, s, foe, places):
         """Those of @p places (see `way_out`) that are walked to without passing within reach of that one, by the walls as they

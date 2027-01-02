@@ -46,6 +46,13 @@ class DrySiege(unittest.TestCase):
                 self.assertEqual(not asks, p.body.stays_in(p.game.state(), "Very thirsty"))
                 self.assertEqual(["hungry"] * asks, asked)
 
+    def test_what_beats_at_that_very_door_is_another_question(self):
+        p, asked = self.start({}, pos=[100, 90, 0], thirst="Dehydrated"), []
+        p.mind.judge = lambda key, *_a, **_k: asked.append(key) or "eat"
+        p.refuge.beaten = lambda *_a: True
+        self.assertTrue(p.body.stays_in(p.game.state(), "Dehydrated"))
+        self.assertEqual([], asked)
+
     def test_water_before_sleep_once_it_is_dark(self):
         for dark, left, goes in ((True, 0, True), (False, 0, False), (True, 2, False)):
             with self.subTest(dark=dark, left=left):
