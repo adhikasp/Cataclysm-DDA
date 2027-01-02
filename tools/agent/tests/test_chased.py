@@ -3,6 +3,7 @@ import unittest
 
 from pilot.fight import Fight
 from pilot.game import Stop
+from pilot.moves import shoot
 
 from . import test_fight
 from .fake import ZOMBIE, Game, pilot
@@ -51,6 +52,17 @@ class Chased(test_fight.AFight):
             self.assertTrue(t.in_hand)
             self.assertEqual(swaps, "take_weapon" in t.options, (foe, t.odds))
             self.assertIn("wait", t.options)
+
+    def test_a_long_aim_with_two_in_reach_says_what_it_risks(self):
+        """Aug 4, held by one arm: six seconds of aiming, the runner took the other arm, and the rifle fell to the ground."""
+        self.p.guns.at_hand = lambda: [(30, "M4 carbine+1")]
+        self.p.guns.aims = lambda: ({"Current": (30, 48, ""), "Regular": (492, 100, "")}, "zombie")
+        for dist, warned in ((1, True), (4, False)):
+            fight, t = self.turn({"dist": dist, "dx": dist}, {"dist": dist, "dx": 0, "dy": dist}, wielding="M4 carbine+1")
+            texts = dict((k, text) for k, text, _ in shoot(fight, t))
+            self.assertEqual(warned, "the gun falls" in texts["shoot_regular"])
+            self.assertNotIn("the gun falls", texts["shoot_current"])
+            self.assertEqual("shoot_current", self.p.guns.best_shot(t.aims, t.foes, texts)) if warned else None
 
     def test_while_the_gas_blinds_it_the_rifle_comes_out(self):
         fight, t = self.armed({**COP, "dist": 1, "dx": 1, "dy": 0})
