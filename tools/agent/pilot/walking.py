@@ -139,6 +139,10 @@ class Walking(Part):
 
     def way(self, target):
         """Travel to a place on the overmap by NAME, by DX DY in map tiles, or to a tile @X,Y, dealing with what comes up."""
+        with self.guard.on_the_way():
+            self.on_and_on(target)
+
+    def on_and_on(self, target):
         # "DX DY" counts from where the walk begins, so an interrupted one does not start over from there
         if target.strip() == "home":  # and not some place on the map with "home" in its name
             self.house.home()
@@ -593,6 +597,10 @@ class Walking(Part):
 
     def walk_to(self, pos):
         """To a tile by its absolute position, however far."""
+        with self.guard.on_the_way():
+            self.tile_by_tile(pos)
+
+    def tile_by_tile(self, pos):
         x, y, z = pos
         smoke, been = 0, {}
         for _ in range(60):

@@ -28,6 +28,7 @@ class Guard(Part):
 
     def start(self):
         self.off = 0  # how many of those at work look after the enemies themselves
+        self.passing = False  # whether he is on a walk, see on_the_way()
         self.passed = ()  # (name, metres) of those it was decided to take no notice of
         self.hits = 0  # blows in a row out of nowhere
 
@@ -38,6 +39,15 @@ class Guard(Part):
             yield
         finally:
             self.off -= 1
+
+    @contextmanager
+    def on_the_way(self):
+        """On a walk in here: it goes on from wherever a fight leaves him, never back to where he met them."""
+        before, self.passing = self.passing, True
+        try:
+            yield
+        finally:
+            self.passing = before
 
     def leave_alone(self, foes):
         """Take no notice of these until they come much nearer."""
@@ -86,6 +96,8 @@ class Guard(Part):
                 if line.startswith("travel"):  # the walk itself goes on from wherever he is
                     return {**s, "stopped": "a fight"}
                 if self.step_back(stood):
+                    if self.passing and self.game.state()["pos"] != stood:
+                        return {**self.game.do("state"), "stopped": "a fight"}
                     break
             else:
                 raise Interrupted("they keep coming")
@@ -111,7 +123,10 @@ class Guard(Part):
         if here == stood:
             return True
         far = max(abs(a - b) for a, b in zip(here[:2], stood[:2]))
-        if here[2] == stood[2] and far <= self.BACK:
+        if here[2] == stood[2] and (self.combat.lurks_at(self.game.state(), *stood[:2]) or self.passing and far > 3):
+            if self.passing:
+                return True
+        elif here[2] == stood[2] and far <= self.BACK:
             self.game.do(f"goto @{stood[0]},{stood[1]}")
             s = self.game.state()
             if s["pos"] == stood:

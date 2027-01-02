@@ -523,7 +523,8 @@ class House(Part):
         """Just go there."""
         if not self.notes.base_file.exists():
             raise Stop("no base yet, set it with `auto base`")
-        self.come_in()
+        with self.guard.on_the_way():
+            self.come_in()
         self.walking.walk_to(json.loads(self.notes.base_file.read_text()))
         self.come_in()
 

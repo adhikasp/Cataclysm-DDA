@@ -2,6 +2,7 @@
 import unittest
 
 from pilot.around import legs, stretch
+from pilot.part import Interrupted
 
 from .fake import Game, pilot
 
@@ -72,3 +73,28 @@ class Home(unittest.TestCase):
         foes = self.p.foes.hostiles(s)
         for _lead, x, y in self.p.house.way_out(s, foes, past=foes):
             self.assertFalse(x > 206 and abs(y - 200) < 2, (x, y))
+
+    def met(self, moved):
+        """A walk of his meets one and the fight leaves him @p moved tiles further on. @return where he goes then."""
+        def fight(*_a):
+            self.g.quiet()
+            self.g.s["pos"] = [200, 200 + moved, 0]
+        self.p.combat.fight = fight
+        self.g.enemy(dist=8, dx=-8, dy=0, name="fat zombie")
+        self.g.asked.clear()
+        self.p.game.do("state")
+        return self.walks()
+
+    def test_a_walk_goes_on_from_where_the_fight_left_him(self):
+        """Ten tiles further on toward home he turned round, to where he had first seen them, and two shady zombies had him."""
+        with self.p.guard.on_the_way():
+            self.assertEqual([], self.met(10))
+
+    def test_work_is_taken_up_where_it_was(self):
+        self.assertEqual([(200, 200)], self.met(10))
+
+    def test_but_not_where_those_he_fled_from_stand(self):
+        self.p.combat.fled = {"who": "fat zombie", "at": [(192, 200)], "hour": self.p.sky.hours(self.g.reply())}
+        with self.assertRaises(Interrupted):
+            self.met(10)
+        self.assertEqual([], self.walks())
