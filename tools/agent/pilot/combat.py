@@ -51,10 +51,11 @@ class Combat(Part):
             if dark and self.gear.torch:
                 self.gear.flashlight(False)
 
-    def encounter(self, s, foes, options, odds):
+    def encounter(self, s, foes, options, odds, rifle=None):
         """What to do about those that came into view is for the decider, and when it is unsure for whoever watches, never for
         a rule; the moves after that only carry it out. Asked again when others turn up, or when it gets worse.
         As one question of three, for among six moves its voice for leaving was split over three of them.
+        With a loaded @p rifle, as (rounds, name, odds with it), he is another man than with a cleaver.
         Gives back (the stance, whether it was decided just now)."""
         ways = [w for w, yes in (
             ("fight", any(re.match("hit|stab|zap|shoot|hold|draw|wait|approach|narrow", k) for k in options)),
@@ -92,6 +93,10 @@ class Combat(Part):
                 told["pass_by"] = f"; the {who} is faster than the survivor and will not be left behind: it comes while his back is turned"
             told["fight"] = f"; the {who} alone would be {self.foes.odds(s, quick):.1f} times as strong as the survivor" + \
                 (f", the others are {slow} m off" if slow < 99 else "")
+        if rifle and "fight" in ways and any(re.match("shoot|hold|draw", k) for k in options):
+            told["fight"] = told.get("fight", "") + f"; with the {rifle[1]}, {rifle[0]} rounds loaded, they are {rifle[2]:.1f} times as strong as the survivor"
+            if rule == "leave" and quick and rifle[2] <= 1:
+                rule = "fight"  # nobody outruns them, and this is what the rounds are kept for
         stance = self.mind.judge(
             "encounter", self.foes.describe(s, foes) + f"\nBy strength, health and breath together the enemies are {odds:.1f} times "
             "as strong as the survivor." + self.foes.shied_from(foes) + (f" The errand: {self.aim}." if "pass_by" in ways else "") +

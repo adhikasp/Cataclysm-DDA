@@ -142,6 +142,11 @@ class Walking(Part):
         home = self.notes.base_tile()
         return bool(home) and max(abs(home[0] - s["pos"][0]), abs(home[1] - s["pos"][1])) > 20
 
+    def homeward(self, goal):
+        """Whether the way to that map tile ends at the house."""
+        home = self.notes.base_tile()
+        return bool(goal and home) and max(abs(home[i] // 24 - goal[i]) for i in (0, 1)) == 0
+
     @skill("go PLACE...")
     def go(self, target):
         """See `way`; whoever decides about enemies on the way has to know that he is on one."""
@@ -182,6 +187,8 @@ class Walking(Part):
                 self.guard.leave_alone(self.foes.hostiles(s) if how == "alone" else ())
                 if bad := self.body.unfit(s) or self.body.sore_abroad(s):
                     raise Stop(f"turning back, {bad}: {self.foes.describe(s, [])}")
+                if self.combat.leaving(s) and not self.away(s) and not self.homeward(goal):  # he ran on past the one he had just blinded
+                    raise Stop("staying in: what he just got away from is at the house")
                 self.body.rest(20, 4, False)  # the noise brings more of them, and they should find us with breath
                 s = self.game.state()
             ahead = self.foes.hostiles(s)

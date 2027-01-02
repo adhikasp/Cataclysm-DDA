@@ -90,9 +90,10 @@ def hold_fire(f, t):
 def draw_gun(f, t):
     ready = [g for g in t.guns if f.guns.plain(g[1]) not in f.guns.plain(t.s["wielding"])] if t.in_hand or t.jammed else t.guns
     # once put away it stays away: else gun and bar change places for as long as the enemy keeps off
-    if ready and "take_weapon" not in f.moves and (not t.in_hand or t.jammed) and not t.near and not t.held and not t.crawls and t.foes[0]["dist"] >= 2 and seconds_off(f, t) >= 2:
+    if ready and "take_weapon" not in f.moves and (not t.in_hand or t.jammed) and not t.held and not t.crawls and \
+            (t.dazed or not t.near and t.foes[0]["dist"] >= 2 and seconds_off(f, t) >= 2):
         rounds, gun = ready[0]
-        yield "draw_gun", f"take the {gun} in hand, {rounds} rounds in it, to shoot while they come" \
+        yield "draw_gun", f"take the {gun} in hand, {rounds} rounds in it, to shoot {'while the gas has them blind' if t.dazed else 'while they come'}" \
             f"{'' if t.s['wielding'] == 'nothing' else '; what is in hand now is put away or laid down here'}", lambda: f.gear.wield(gun)
 
 
@@ -185,7 +186,7 @@ def go_home(f, t):
 
 @move
 def walk_away(f, t):
-    if t.can_leave and (places := f.house.way_out(t.s, t.slow, past=t.foes)):
+    if t.can_leave and (places := f.house.way_out(t.s, t.slow + f.lost(t), past=t.foes + f.lost(t))):
         close = [c for c in t.foes if c["dist"] <= 3 and f.foes.pace(c) >= .6]
         if t.breath >= 1.5 and t.s.get("can_run", True) and any(c["dist"] <= 1 and f.foes.pace(c) >= .9 for c in close):
             return  # at his heels from the first step on, and holds him at the second: at a run or not at all
@@ -196,12 +197,12 @@ def walk_away(f, t):
 
 @move
 def run_away(f, t):
-    if t.can_leave and t.breath >= 1.5 and t.s.get("can_run", True) and (places := f.house.way_out(t.s, t.slow, True, t.foes)):
+    if t.can_leave and t.breath >= 1.5 and t.s.get("can_run", True) and (places := f.house.way_out(t.s, t.slow + f.lost(t), True, t.foes + f.lost(t))):
         yield "run_away", f"six steps away at a run, ending {places[0][0]:.0f} m ahead of them; costs breath" + \
             ("" if t.s["outside"] else "; six steps rarely lead out of a building, and they know where you went in"), \
             lambda: f.house.leave(t.s, places, True)
     elif not t.can_leave and not t.crawls and not t.held and t.breath >= 3 and t.s.get("can_run", True) and \
-            all(f.foes.pace(c) < 1.9 for c in t.foes) and (places := f.house.way_out(t.s, t.foes, True)):
+            all(f.foes.pace(c) < 1.9 for c in t.foes) and (places := f.house.way_out(t.s, t.foes + f.lost(t), True, f.lost(t))):
         yield "run_away", f"six steps away at a run, ending {places[0][0]:.0f} m ahead: at a run even these are slower, for as " \
             f"long as the breath lasts, some {t.breath * 15:.0f} steps, and out of sight they soon give up", \
             lambda: f.house.leave(t.s, places, True)

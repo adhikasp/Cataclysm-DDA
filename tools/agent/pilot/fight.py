@@ -42,6 +42,7 @@ class Fight(Part):
         self.closest = 99  # the closest in this stand-off: whoever swings back and forth behind a fence does not come
         self.nearest = None
         self.seen_at = []  # (name, x, y) of them when they were last in sight
+        self.met = {}  # name: (the move, x, y, pace) where each kind was last seen, for when it is out of sight
         self.orders = []  # the next moves, as answered by whoever watches
         self.asked, self.asked_hp = -9, None  # the move of the last such question, and the health then
         self.asked_limb = self.body.worst_limb(self.game.state())
@@ -88,7 +89,7 @@ class Fight(Part):
             for key, text, call in possible(self, t):
                 if key not in self.useless:
                     t.options[key], t.calls[key] = text, call
-        t.stance, fresh = ("leave", False) if t.saved else self.combat.encounter(t.s, t.foes, t.options, t.odds) if t.options else (None, False)
+        t.stance, fresh = ("leave", False) if t.saved else self.combat.encounter(t.s, t.foes, t.options, t.odds, t.rifle) if t.options else (None, False)
         if fresh:  # the answer may have taken a while, and moves by hand
             return AGAIN
         t.every = dict(t.options)
@@ -126,6 +127,7 @@ class Fight(Part):
             return OVER
         c = foes[0]
         self.seen_at = [(c["name"], s["pos"][0] + c["dx"], s["pos"][1] + c["dy"]) for c in foes]
+        self.met.update({name: (len(self.moves), x, y, self.foes.pace(c)) for c, (name, x, y) in zip(foes, self.seen_at)})
         if not self.lamp and not self.gear.torch and not s["outside"] and c["dist"] <= 6 and self.sky.dark(s, -0.5):
             self.lamp = True
             self.gear.flashlight(True)
@@ -187,6 +189,12 @@ class Fight(Part):
         t.in_hand = bool(t.guns) and self.guns.plain(t.guns[0][1]) in self.guns.plain(s["wielding"])
         t.jammed = t.in_hand and self.jammed(s["wielding"])
         t.odds = self.foes.odds(s, foes, t.sides <= 1, loaded=t.in_hand and not t.jammed) + t.hidden
+        # the loaded gun, in hand or in the pack, and what they are worth against it; and whether it has to be used: nobody
+        # leaves a quick one behind, and he ran two laps around his own house with thirty rounds on his back
+        ready = [g for g in t.guns if not (t.jammed and self.guns.plain(g[1]) in self.guns.plain(s["wielding"]))]
+        t.rifle = (*ready[0], self.foes.odds(s, foes, t.sides <= 1, loaded=True) + t.hidden) if ready else None
+        t.chased = bool(t.rifle) and t.rifle[2] <= 1.2 and self.foes.pace(foes[0]) > 1.05 and foes[0]["dist"] <= 12
+        t.dazed = bool(t.near) and all(len(self.moves) - self.sprayed.get(c["name"], -9) <= 3 for c in foes if c["dist"] <= 6)
         t.aims, t.aimed_at = self.guns.aims() if t.in_hand and not t.jammed and not t.crawls else ({}, "")
         # nobody outruns the quick ones, but they can be led away from the rest and fought alone
         t.slow = [c for c in foes if self.foes.pace(c) < 1.25] or foes
@@ -208,10 +216,16 @@ class Fight(Part):
         t.can_leave = not t.crawls and (not t.pressed or t.swarm or t.futile)
         t.holds = t.sides <= 1 and len(foes) == 1 and t.odds <= 2 and self.body.worst_hp(s) >= 3.5  # alone with one, in a doorway
 
+    def lost(self, t):
+        """Those that went out of sight a few moves ago, where they were then: a corner does not make them go away."""
+        px, py, here = *t.s["pos"][:2], {c["name"] for c in t.foes}
+        return [{"name": name, "dx": x - px, "dy": y - py, "dist": max(abs(x - px), abs(y - py)), "pace": pace}
+                for name, (move, x, y, pace) in self.met.items() if name not in here and len(self.moves) - move <= 8]
+
     def keep_to(self, t):
         """Only the moves that carry out what was decided for this encounter. Whoever is held gets away by a blow or a shot too."""
         getting_out = self.combat.LEAVING & set(t.options)
-        fighting = "hit|stab|zap|shoot|hold|draw|wait|approach|narrow" + ("" if t.plods else "|carry_on") + ("" if t.near_by else "|take_weapon")
+        fighting = "hit|stab|zap|wait|approach|narrow" + ("" if t.chased else "|shoot|hold|draw") + ("" if t.plods else "|carry_on") + ("" if t.near_by else "|take_weapon")
         for k in list(t.options):
             if t.stance == "leave" and getting_out and not t.held and re.match(fighting, k) or \
                     t.stance == "fight" and k == "carry_on" or t.stance == "pass_by" and k != "carry_on":
@@ -228,14 +242,14 @@ class Fight(Part):
         yield next((k for k in o if k.startswith("spray") and odds > .5), None)
         yield can("shut_door")
         yield t.away if t.crowd and not t.held and self.moves[-3:] != [t.away] * 3 else None
-        gun = (odds > .6 or afar or "take_weapon" not in o) and (t.stance != "leave" or t.held)
+        gun = (odds > .6 or afar or "take_weapon" not in o) and (t.stance != "leave" or t.held or t.chased)
         sure = max((t.aims[m][1] for m in t.aims if f"shoot_{m.lower()}" in o), default=0) if gun else 0
         if sure >= (30 if afar else self.guns.SURE):
             yield self.guns.best_shot(t.aims, t.foes, o)
         yield can("hold_fire", gun and self.moves[-2:] != ["hold_fire"] * 2)
         if sure >= 30:
             yield self.guns.best_shot(t.aims, t.foes, o)
-        yield can("draw_gun", (odds > .8 or afar) and t.stance == "fight")
+        yield can("draw_gun", (odds > .8 or afar) and (t.stance == "fight" or t.chased))
         yield can("take_weapon", t.near_by)
         yield t.away if t.stance == "leave" else None
         yield can("take_weapon")
