@@ -19,6 +19,24 @@ class Water(unittest.TestCase):
         self.p.notes.trips["stock"] = 3.5
         self.assertEqual(self.p.water.litres(), 3.5)
 
+    def test_a_short_menu_stands_in_two_columns(self):
+        """At the fire the tin can stood in the second column of the unload menu, and the pot was never emptied."""
+        columns, at = [["flag jumpsuit", "flashlight"], ["tupperware > shiv"], ["jerrycan > water", "medium tin can > clean water"]], [0, 0]
+
+        def ask(line):
+            if line == "act RIGHT":
+                at[:] = [(at[0] + 1) % 3, 0]
+            elif line == "act DOWN":
+                at[1] = (at[1] + 1) % len(columns[at[0]])
+            return {"category": "INVENTORY", "highlighted": [columns[at[0]][at[1]]]}
+
+        game, asked = self.p.game, []
+        game.ask = lambda line: asked.append(line) or ask(line)
+        self.assertTrue(game.choose(r"\btin can > ", ask("")))
+        self.assertEqual("act CONFIRM", asked[-1])
+        at[:] = [0, 0]
+        self.assertFalse(game.choose("kettle", ask("")))
+
     def test_a_report_walks_nowhere(self):
         """Aug 11: one step beside the store the morning report wanted to walk there, was not allowed to, and all stood still."""
         self.p = pilot(Game(pos=[1473, 1046, 0]))
