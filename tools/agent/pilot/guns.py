@@ -251,13 +251,16 @@ class Guns(Part):
         self.drained = self.drained or bool(re.search(r"\b0 charges|nothing happens", str(r.get("messages"))))
         return False
 
-    def reload(self, name):
-        """Load it, with the fullest magazine at hand, else with the first that fits; answers whether that worked."""
+    def reload(self, name, least=0):
+        """Load it, with the fullest magazine or battery at hand, else with the first that fits; answers whether that worked.
+        With nothing that holds at least that much it stays as it is."""
         r = self.game.ask("reload " + name)
         if not r.get("ok"):
             return False
         if r.get("category") == "UILIST" or "Choose ammo" in str(r.get("text", r)):
-            self.fullest(r)
+            if self.fullest(r) < least:
+                self.game.close()
+                return False
             return self.work.activity("act CONFIRM")
         if r.get("category") == "POPUP_WAIT":  # "You have nothing to reload"
             self.game.dismiss()
@@ -265,9 +268,10 @@ class Guns(Part):
         return r.get("category") == "DEFAULTMODE"
 
     def fullest(self, r):
-        """Moves the mark to the fullest magazine on the list, or to the biggest pile of loose rounds if there is none."""
+        """Moves the mark to the fullest magazine or battery on the list, or to the biggest pile of loose rounds if there is none.
+        @return how much that holds."""
         rows = [str(row) for row in r.get("text") or [] if "Reload " not in str(row)]
-        for mark in (r"magazine \((\d+)/", r"\((\d+)\)"):
+        for mark in (r"\((\d+)/\d+", r"\((\d+)\)"):
             most = max((int(n) for row in rows for n in re.findall(mark, row)), default=0)
             if most:
                 break
@@ -275,3 +279,4 @@ class Guns(Part):
             if str(most) in re.findall(mark, str(r.get("highlighted"))):
                 break
             r = self.game.ask("act UP")
+        return most

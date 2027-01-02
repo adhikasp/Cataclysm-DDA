@@ -30,6 +30,7 @@ class Gear(Part):
         self.frisked = set()  # where the dead were searched
         self.heavy = False  # whether a blow with the weapon in hand costs much breath
         self.torch = None  # not known yet: it may have been left on
+        self.held = 0  # how many tasks at home work by it right now
         self.no_lamp = self.notes.trips.get("no_lamp", False)
 
     def suit(self, foes):
@@ -297,9 +298,16 @@ class Gear(Part):
             self.game.ask(f"use {self.GOGGLES}")
         return lit()
 
+    def lamp_on(self):
+        """Whether a light of his own is on. After a question to the agent the pilot no longer knows, and a second lamp would be lit."""
+        if self.torch is None:
+            kit = str(self.game.ask("inv").get("inventory"))
+            self.torch = "flashlight (on)" in kit or "smartphone - Flashlight" in kit and "phone"
+        return self.torch
+
     def flashlight(self, on):
         """Only for indoors at night: outside it shows the bearer to all who look that way."""
-        if on == self.torch:
+        if on == bool(self.lamp_on()):
             return
         r = self.game.ask("use flashlight (" + ("off" if on else "on"))
         if on and "0 charges" in str(r.get("messages")) and self.guns.reload("flashlight (off"):
@@ -307,6 +315,13 @@ class Gear(Part):
         if r.get("category") == "UILIST":  # some lamps have a menu
             r = self.game.ask("pick Turn o" + ("n" if on else "ff"))
         lit = " on" in str(r.get("messages")).lower() and "0 charges" not in str(r.get("messages"))
+        if on and lit and self.game.ask("state").get("light") == "very dark":  # it fades with the last fifth of its battery
+            self.game.ask("use flashlight (on")
+            self.guns.reload("flashlight (off", least=15)
+            r = self.game.ask("use flashlight (off")
+            lit = self.game.ask("state").get("light") != "very dark"
+            if not lit:
+                self.game.ask("use flashlight (on")
         if not lit if on else self.torch == "phone":
             lit = self.phone_light(on) and "phone"
         if on:
@@ -338,15 +353,18 @@ class Gear(Part):
     def lamp_at_home(self):
         """Behind the boarded windows the light may stay on while he looks for his things; in a cellar it is dark by day too."""
         s, home = self.game.state(), self.notes.base_tile()
-        on = not self.torch and not s["outside"] and home and \
+        left = self.torch is None and not self.held and self.lamp_on()  # left burning by whoever played before: it goes out after this
+        on = not self.lamp_on() and not s["outside"] and home and \
             (self.sky.dark(s, -0.5) or s["pos"][2] < 0 and s.get("light") not in ("bright", "lit")) and \
             max(abs(home[0] - s["pos"][0]), abs(home[1] - s["pos"][1])) <= 25 and not self.foes.hostiles(s, 15)
         if on:
             self.flashlight(True)
+        self.held += 1
         try:
             yield
         finally:
-            if on:
+            self.held -= 1
+            if on or left:
                 self.flashlight(False)
 
     def lamp_check(self):

@@ -541,10 +541,18 @@ class Body(Part):
     def lean(self, s):
         """Whether he eats though the stomach does not ask for it: berries fill it and feed little, and who waited for
         hunger had 200 kcal a day next to a full larder."""
+        return self.ate_little(s) and re.fullmatch("|peckish", s["hunger"], re.I) is not None and \
+            not self.walking.away(s) and self.kitchen.food_left() >= 3
+
+    def ate_little(self, s):
+        """Whether the last two days' food was less than a body spends, or today's falls behind: after one day of plenty
+        92 kcal until midnight went unnoticed."""
         days = self.notes.trips.get("kcal", {})
         last = [days[k] for k in sorted(days, key=int)[-2:]]
-        return bool(last) and sum(last) / len(last) < 1800 and re.fullmatch("|peckish", s["hunger"], re.I) is not None and \
-            not self.walking.away(s) and self.kitchen.food_left() >= 3
+        if last and sum(last) / len(last) < 2200:
+            return True
+        diet = self.kitchen.diet if self.kitchen.diet.get("date") == s["date"] else {}
+        return bool(diet) and (diet["yesterday"] < 1800 or diet["today"] < min(2200, 200 * (self.sky.clock(s) - 9)))
 
     def soothe(self):
         """A pill from the pocket when out: pain slows, and the slow are caught."""
