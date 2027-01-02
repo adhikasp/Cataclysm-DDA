@@ -28,6 +28,20 @@ class ArmsLength(Turns):
         self.assertNotIn("draw_gun", self.slung(effects=["Grabbed (left arm)"])[1].options)
         self.assertNotIn("draw_gun", self.slung({**TOUGH, "harm": 6})[1].options)
 
+    def test_what_cannot_be_outrun_nor_beaten_by_blows_is_shot(self):
+        """Aug 27: a smoldering stallion was there within two seconds; the carbine stayed on her back, and she waited with the spear."""
+        horse = {"name": "smoldering stallion", "dx": 1, "health": "|||||", "harm": .9, "pace": 2.2}
+        for dist in (1, 5):
+            with self.subTest(dist=dist):
+                fight, t = self.slung({**horse, "dist": dist}, wielding="fire-hardened wooden spear")
+                self.p.foes.odds = lambda *_a, loaded=None, **_k: 3.3 if loaded else 12.4
+                fight.weigh(t)
+                from pilot.moves import MOVES
+                t.options = {key: text for possible in MOVES for key, text, _call in possible(fight, t)}
+                self.assertTrue(t.caught)
+                self.assertIn("cannot be outrun", t.options["draw_gun"])
+                self.assertEqual("draw_gun", self.rule(fight, t))
+
     def knife(self, **state):
         self.p.foes.odds = lambda *_a, **_k: .5
         self.p.gear.for_blows = lambda: "pocket knife"

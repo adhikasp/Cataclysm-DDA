@@ -228,6 +228,10 @@ class Fight(Part):
         t.rifle = (*ready[0], self.foes.odds(s, foes + t.strong, t.sides <= 1, loaded=True) + t.hidden) if ready else None
         if t.in_hand and not self.moves:
             self.gun = self.guns.plain(t.guns[0][1])
+        # Aug 27: a smoldering stallion, 12 times her strength by the spear, was there within two seconds, so the carbine on her back was
+        # not offered and she stood waiting; drawn by hand under its hooves it took five rounds and a few scratches
+        t.caught = bool(t.rifle) and not (t.in_hand or t.held or t.choked) and t.rifle[0] >= 3 and t.odds > 2 and \
+            t.rifle[2] <= t.odds / 2 and len(t.near) <= 2 and self.foes.pace(foes[0]) >= 1.25 and foes[0]["dist"] <= 6
         t.chased = bool(t.rifle) and t.rifle[2] <= 1.2 and any(
             c["dist"] <= 12 and self.foes.pace(c) > 1.05 for c in foes)
         t.dazed = bool(t.near) and all(len(self.moves) - self.sprayed.get(c["name"], -9) <= 3 for c in foes if c["dist"] <= 6)
