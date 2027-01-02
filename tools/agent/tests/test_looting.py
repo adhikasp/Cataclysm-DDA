@@ -21,6 +21,15 @@ class Looting(unittest.TestCase):
         self.pilot.looting.search(24, haul=True)
         self.assertEqual(["army helmet"], self.on_him())
 
+    def test_what_belongs_to_others_stays_there_and_is_not_asked_for_again(self):
+        self.pilot.notes.seen.update({"503,500,0": ["backpack"], "504,500,0": ["hammer"]})
+        self.pilot.inventory.wants = lambda _at, _name: True
+        self.pilot.inventory.take = lambda x, y, names: self.pilot.looting.pick_up(x, y, names)
+        self.game.events = [("^take ", lambda g: g.s.update(ok=False, error="belongs to The Tacoma Commune: backpack"))]
+        self.pilot.looting.search_in(24, "", True)
+        self.assertEqual(1, len([line for line in self.game.asked if line.startswith("take ")]))
+        self.assertTrue(self.pilot.notes.owned(503, 500))
+
     def test_not_past_an_enemy(self):
         self.game.things = [["near", "army helmet", 1, 1.5, 2.]]
         self.pilot.notes.seen["530,510,0"] = ["army helmet"]

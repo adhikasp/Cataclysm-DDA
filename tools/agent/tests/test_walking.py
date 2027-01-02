@@ -1,7 +1,7 @@
 """He runs only for as long as it is asked for, whatever comes in between."""
 import unittest
 
-from pilot.part import Interrupted
+from pilot.part import Interrupted, Stop
 
 from .fake import Game, pilot
 
@@ -56,6 +56,34 @@ class Fenced(unittest.TestCase):
         g.events = [("^goto 2 0$", lambda g: g.s["pos"].__setitem__(0, 102))]
         p.walking.straight_on(p.game.state(), (12, 4))
         self.assertEqual([102, 100, 0], g.s["pos"])
+
+
+class PortalStorm(unittest.TestCase):
+    """From the cellar nobody sees the sky: he went to the barn through a storm."""
+
+    def setUp(self):
+        self.g = Game(weather="Close Portal Storm")
+        self.p = pilot(self.g)
+
+    def test_away_from_home_it_is_sat_out_under_the_roof(self):
+        self.g.s["pos"] = [500, 500, 0]
+        self.g.events = [("^pick 30 min", lambda g: None), ("^pick 30 min", lambda g: g.s.update(weather="Cloudy"))]
+        self.p.walking.travel("0 1", self.g.reply())
+        self.assertEqual(660, self.g.minutes)
+        self.assertEqual("travel 0 1", self.g.asked[-1])
+
+    def test_at_home_the_trip_is_off_for_an_hour(self):
+        with self.assertRaises(Stop):
+            self.p.walking.travel("0 1", self.g.reply())
+        self.g.s.update(weather="Underground", pos=[100, 100, -1])
+        self.assertEqual("a portal storm", self.p.places.unready(self.g.reply()))
+        self.g.minutes += 61
+        self.assertNotEqual("a portal storm", self.p.places.unready(self.g.reply()))
+
+    def test_in_the_open_he_walks_on(self):
+        self.g.s.update(outside=True, pos=[500, 500, 0])
+        self.p.walking.travel("0 1", self.g.reply())
+        self.assertEqual(600, self.g.minutes)
 
 
 class Dragging(unittest.TestCase):

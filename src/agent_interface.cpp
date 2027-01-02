@@ -56,6 +56,7 @@
 #include "debug.h"
 #include "display.h"
 #include "effect.h"
+#include "faction.h"
 #include "fault.h"
 #include "field.h"
 #include "filesystem.h"
@@ -1735,6 +1736,22 @@ int leading_count( std::string &name )
     return count;
 }
 
+// The game picks up nothing of these, and does not say so: the player answered once that they never steal from them.
+bool left_to_its_owner( const item &it )
+{
+    const avatar &u = get_avatar();
+    // what was put down on their land within the hour is still ours
+    const bool just_put_down = it.has_var( "Forfeited_at" ) && it.get_old_owner() == u.get_faction_id() &&
+                               calendar::turn - time_point::from_turn( it.get_var( "Forfeited_at", 0.0 ) ) < 1_hours;
+    if( just_put_down || it.is_owned_by( u, true ) ) {
+        return false;
+    }
+    const std::string mode = u.get_value( "THIEF_MODE" ).str();
+    const faction *owner = g->faction_manager_ptr->get( it.get_owner(), false );
+    return mode == "THIEF_HONEST" ||
+           ( mode != "THIEF_STEAL" && owner && owner->steal_persist.has_value() && !*owner->steal_persist );
+}
+
 wait_result take_items( const std::string &line, const std::vector<std::string> &words )
 {
     avatar &u = get_avatar();
@@ -1769,9 +1786,16 @@ wait_result take_items( const std::string &line, const std::vector<std::string> 
     std::vector<item_location> targets;
     std::vector<int> quantities;
     std::string note;
+    std::list<const item *> not_ours;
+    std::string owner;
     const auto want = [&]( const item_location & loc, int amount ) {
         if( loc->made_of_from_type( phase_id::LIQUID ) ||
             std::find( targets.begin(), targets.end(), loc ) != targets.end() ) {
+            return false;
+        }
+        if( left_to_its_owner( *loc ) ) {
+            not_ours.push_back( loc.get_item() );
+            owner = loc->get_owner_name();
             return false;
         }
         targets.push_back( loc );
@@ -1781,8 +1805,9 @@ wait_result take_items( const std::string &line, const std::vector<std::string> 
     if( all ) {
         std::list<const item *> left;
         for( const item_location &loc : pile ) {
+            const size_t others = not_ours.size();
             if( !( u.can_stash_partial( *loc ) && u.can_pickWeight_partial( *loc, true ) &&
-                   want( loc, 0 ) ) ) {
+                   want( loc, 0 ) ) && others == not_ours.size() ) {
                 left.push_back( loc.get_item() );
             }
         }
@@ -1823,7 +1848,7 @@ wait_result take_items( const std::string &line, const std::vector<std::string> 
                                   loc->get_volume_capacity() >= 250_ml ) ) ) {
                     continue;
                 }
-                if( u.has_weapon() && !u.can_stash_partial( *loc ) ) {
+                if( u.has_weapon() && !u.can_stash_partial( *loc ) && !left_to_its_owner( *loc ) ) {
                     no_room.push_back( loc.get_item() );
                     ++found;
                     continue;
@@ -1833,6 +1858,8 @@ wait_result take_items( const std::string &line, const std::vector<std::string> 
                     if( most > 0 && ( loc->count_by_charges() || found >= most ) ) {
                         break;
                     }
+                } else if( left_to_its_owner( *loc ) ) {
+                    ++found;
                 }
             }
             if( found == 0 ) {
@@ -1843,6 +1870,9 @@ wait_result take_items( const std::string &line, const std::vector<std::string> 
             note += ( note.empty() ? "" : "; " ) + ( "fits in no bag, haul it or free your hands: " +
                     list_items( no_room ) );
         }
+    }
+    if( !not_ours.empty() ) {
+        note += ( note.empty() ? "" : "; " ) + ( "belongs to " + owner + ": " + list_items( not_ours ) );
     }
     if( targets.empty() ) {
         reply_error( note.empty() ? "nothing to take there" : note );
