@@ -23,6 +23,7 @@ again from the top. So whatever grows urgent meanwhile comes first by itself, an
     the den lacks food or water       Provisions: carried there from the store while it is quiet, for the hours he cannot leave it
     blows at the den by day           Hammered
     a noise that goes on for hours    Pounding
+    dry, and somebody was just heard  Listening: whether he keeps still for an hour before he opens the den for water
     undressed, things lying about     Undressed, Leftovers
     on a walk in the dark             NightEyes: goggles on the helmet and lit (before each leg, like the two above)
     too heavy to walk or fight well   Overloaded
@@ -73,6 +74,7 @@ for what another one wanted, and when that is done the list is looked at from th
 | Recovering | handle things, make or read, sleep, the house | Outing |
 | Hammered | anything |  |
 | Pounding | handle things, the house |  |
+| Listening | handle things, make or read, sleep, the house | Outing |
 | Parched | only look | Outing |
 | Undressed | handle things, the house, a few steps |  |
 | Leftovers | handle things, the house, a few steps |  |

@@ -2,7 +2,7 @@
 the door without them, and sat there very thirsty for eight hours."""
 import unittest
 
-from pilot.days import Tired
+from pilot.days import Listening, Parched, Tired
 
 from .fake import pilot
 from .test_provisions import House
@@ -62,6 +62,45 @@ class DrySiege(unittest.TestCase):
                 self.assertTrue(p.body.stays_in(p.game.state(), why))
                 self.assertEqual(asks, bool(told))
                 self.assertEqual(asks and "Famished" not in why, "No clean water is left" in "".join(told))
+
+    def listening(self, answer="listen", heard=True, pos=(100, 90, 0), **state):
+        """The state that minds who is about before he opens the den for water, and what came of it."""
+        p = self.start({}, pos=list(pos), **{"thirst": "Dehydrated"} | state)
+        p.foes.heard, p.water.water_left = lambda *_a: heard, lambda: 0
+        p.house.in_den = lambda s: s["pos"] == [100, 90, 0]
+        self.asked, self.sat = [], []
+        p.mind.judge = lambda key, text, *_a, **_k: self.asked.append((key, text)) or answer
+        p.days.sit_in = lambda minutes, **_k: self.sat.append(minutes)
+        return p, *p.machine.made([Listening(), Parched()])
+
+    def test_he_listens_before_he_opens_the_den_for_water(self):
+        p, listens, goes = self.listening()
+        now = p.machine.now()
+        self.assertTrue(listens.wanted(now))
+        listens.act(now)
+        self.assertEqual(("hush", [60]), (self.asked[0][0], self.sat))
+        self.assertIsNone(listens.wanted(now))
+        self.assertIsNone(goes.wanted(now))  # settled for that hour
+        self.g.minutes += 61
+        now = p.machine.now()
+        self.assertTrue(listens.wanted(now))
+        listens.act(now)
+        self.assertIn("kept still for 1 hours", self.asked[1][1])
+
+    def test_to_go_all_the_same_is_not_asked_twice(self):
+        p, listens, goes = self.listening("go")
+        now = p.machine.now()
+        listens.act(now)
+        self.assertEqual([], self.sat)
+        self.assertIsNone(listens.wanted(now))
+        self.assertTrue(goes.wanted(now))
+
+    def test_nothing_to_listen_for(self):
+        for case in ({"heard": False}, {"pos": (103, 100, 0)}, {"thirst": "Parched"}):
+            with self.subTest(case):
+                p, listens, goes = self.listening(**case)
+                self.assertIsNone(listens.wanted(p.machine.now()))
+                self.assertTrue(goes.wanted(p.machine.now()))
 
     def test_water_before_sleep_once_it_is_dark(self):
         for dark, left, goes in ((True, 0, True), (False, 0, False), (True, 2, False)):
