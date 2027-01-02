@@ -80,6 +80,28 @@ class Detour(unittest.TestCase):
         self.assertEqual([("swamp" in t, "forest" in t) for t in sorted(offers, key=lambda t: "swamp" in t)], [(False, True), (True, False)])
         self.assertIn("giant insects", next(t for t in offers if "swamp" in t))
 
+    def test_through_the_gap_in_a_fence(self):
+        """The pond of a ranch was given up as fenced off, with fifteen steps away a stretch of the fence lying on the ground."""
+        p = pilot(Game(pos=[36, 12, 0]))
+        s, usual, went = p.game.state(), p.game.do, []
+        s.update(map_radius=[20, 5], map=["." * 41 for _ in range(11)], pos=[36, 12, 0])
+        p.game.state = lambda: s
+
+        def do(line, *a, **k):
+            if line.startswith("route"):
+                return {"ok": True, "route": [[0, 0], [-1, 0]]}
+            if line.startswith("goto @"):
+                went.append([int(n) for n in line[6:].split(",")])
+                s["pos"] = [*went[-1], 0]
+                return {"ok": True}
+            return usual(line, *a, **k)
+        p.game.do, tried = do, []
+        self.assertTrue(p.walking.by_gap("-1 0", tried))
+        self.assertEqual(went, [[23, 12]])
+        self.assertEqual(len(tried), 1)
+        s["pos"] = [36, 12, 0]
+        self.assertFalse(p.walking.by_gap("-1 0", tried * 3))  # enough of it
+
     def test_out_over_the_fence_that_barred_the_way(self):
         """Home lay north-east and the wire south of the field: looked for toward home only, it was never stepped over."""
         p = pilot(Game(pos=[12, 12, 0]))
