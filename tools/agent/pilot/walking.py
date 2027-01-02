@@ -207,7 +207,7 @@ class Walking(Part):
             self.house.home()
             return
         size, goal, stuck, far, sides, nearing = 24, None, 0, False, set(), False
-        self.wide, asides = False, []
+        self.wide, asides, gaps = False, [], []
         along = self.people.along(self.game.state())
         if re.fullmatch(r"-?\d+ -?\d+", target.strip()):
             goal = [p // size + int(d) for p, d in zip(self.game.state()["pos"], target.split())]
@@ -272,6 +272,9 @@ class Walking(Part):
                     not self.foes.hostiles(now, 6):
                 self.combat.clear_way(now)
             stuck = stuck + 1 if now["pos"] == before else 0  # to change places with a companion is not yet a step nearer
+            if goal and stuck > 1 and "cannot reach" in " ".join(r.get("messages", [])) and self.by_gap(leg or target, gaps):
+                stuck = 0
+                continue
             if goal and stuck > 1 and "cannot reach" in " ".join(r.get("messages", [])) and self.fenced(leg or target):
                 stuck = 0
                 self.over_wire(now, goal, target)
@@ -321,6 +324,25 @@ class Walking(Part):
                 if gap((x, y)) >= min(clear, now - 1):  # never nearer than he is
                     found.append((math.hypot(end[0] - x, end[1] - y) + 4 * max(0, clear - gap(end, (x, y))), x, y))
         return [px + min(found)[1], py + min(found)[2]] if found else None
+
+    def by_gap(self, target, tried):
+        """Walk tile by tile into the next map tile toward @p target: the long way knows a field with a fence around it as shut,
+        the short one finds the stretch of it that lies on the ground. False if that leads nowhere, or was @p tried enough."""
+        s = self.game.state()
+        was, here, (rx, ry) = s["pos"], [p // 24 for p in s["pos"][:2]], s["map_radius"]
+        way = self.game.do("route " + target).get("route") or []
+        if len(way) < 2 or tried.count(step := (*here, *way[1])) > 2:
+            return False
+        tried.append(step)
+        beyond = [(x - rx, y - ry) for y, row in enumerate(s["map"]) for x, ch in enumerate(row) if ch in ".`" and
+                  [(was[0] + x - rx) // 24, (was[1] + y - ry) // 24] == [here[0] + way[1][0], here[1] + way[1][1]]]
+        beyond.sort(key=lambda d: math.hypot(*d))
+        for dx, dy in beyond[:1] + beyond[len(beyond) // 2:][:1]:
+            self.game.do(f"goto @{was[0] + dx},{was[1] + dy}")
+            if (now := self.game.state()["pos"]) != was:
+                self.game.say(f"a way through on foot, now at {now}")
+                return True
+        return False
 
     def fenced(self, target):
         """Note that the next map tile toward @p target cannot be walked into from this one; False if that is known."""
