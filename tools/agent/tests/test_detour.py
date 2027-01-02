@@ -106,6 +106,21 @@ class Detour(unittest.TestCase):
         self.assertLessEqual(len(self.p.walking.detour) - 1, 9)
         self.assertIsNone(self.way([], (0, 5), route=[[0, n] for n in range(1, 6)], hour=1))
 
+    def test_a_horror_near_the_goal_is_told_of(self):
+        """"The forest, 8 map tiles northeast, nothing dangerous is known on the way": three map tiles from it a hulking horror had killed her the day before."""
+        p = pilot(Game(pos=[12, 12, 0]))
+        usual = p.game.do
+        p.game.do = lambda line, *a, **k: {"ok": True, "route": [[n, -n] for n in range(1, 9)]} if line.startswith("route") else usual(line, *a, **k)
+        p.sky.hours = lambda *_a: 100.
+        p.notes.trips.update(hazards=[[11, -7, 56., 98., "hulking horror"], [11, -8, 2.8, 98., "tough zombie"], [14, -8, 56., 98., "zombie horse"]], said={})
+        facts = p.places.way_facts(8, -8)
+        self.assertIn("3 map tiles east of it hulking horror", facts)
+        self.assertNotIn("nothing dangerous", facts)
+        self.assertNotIn("tough zombie", facts)
+        self.assertNotIn("zombie horse", facts)
+        p.sky.hours = lambda *_a: 300.
+        self.assertIn("nothing dangerous", p.places.way_facts(8, -8))
+
 
 if __name__ == "__main__":
     unittest.main()

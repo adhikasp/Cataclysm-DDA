@@ -17,6 +17,8 @@ class Places(Part):
 
     ROAMER = r"amalgamation|wasp|dog|wolf|runner|hunter|dragonfly|horse"  # fast: met two map tiles further on the next day
 
+    DEADLY = 10  # what is left of a danger that is worth a word some map tiles away: over twice our strength
+
     def start(self):
         self.built = []  # map tiles with a building on them, from the last look at the overmap
 
@@ -45,9 +47,15 @@ class Places(Part):
                      key=lambda a: -a[0])
         bad = [(n, h) for n, h in bad if n >= .5 and h[:2] != home]  # what was at home is the same for every way
         bad = list({h[4]: (n, h) for n, h in reversed(bad)}.values())[::-1]  # one that walked along is told of once
+        far = {h[4]: h for n, h in sorted((self.kitchen.left(h, now), h) for h in self.notes.trips["hazards"])
+               if n >= self.DEADLY and h[:2] != home and max(abs(h[0] - x), abs(h[1] - y)) <= 4 and h[4] not in {b[4] for _n, b in bad}}
         text = f"{max(abs(x - home[0]), abs(y - home[1]))} map tiles {compass(x - home[0], y - home[1])} from home, {len(route)} to walk; "
         text += ("beside the way were met: " + ", ".join(self.hazard_text(h, now) for n, h in bad[:3]) +
-            (f" and {len(bad) - 3} more" if len(bad) > 3 else "")) if bad else "nothing dangerous is known on the way"
+            (f" and {len(bad) - 3} more" if len(bad) > 3 else "")) if bad else \
+            "" if far else "nothing dangerous is known on the way"
+        text += ("; " if bad and far else "") + ("hours there are in reach of what was met near it: " + ", ".join(
+            f"{max(abs(h[0] - x), abs(h[1] - y))} map tiles {compass(h[0] - x, h[1] - y)} of it {self.hazard_text(h, now)}" for h in list(far.values())[::-1][:2])
+                 if far else "")
         if route:
             died, town = self.notes.deaths(here, route), self.notes.town(here, route)
             text += (f"; died {died} times near this way before" if died else "") + \
