@@ -154,6 +154,7 @@ with a skill it does not know lists them all; these are the most used:
 | `forage [DX DY]` | Pick what grows there: bushes, fruit trees, cattails, chicory and sunflowers in gardens |
 | `judge DX DY avoid\|risky\|fine [NOTE]` | Your own word on a place, which then counts for every trip |
 | `door @X,Y`, `lock_up` | Remember a door to the outside; clear and shut all of them (done whenever he goes to the den) |
+| `move` | Look for another home when this one cannot be closed any more; what was left behind is fetched on later trips |
 | `apart NAME` | Take one apart with the lamp on: a bedsheet gives 11 bandages |
 | `treat`, `bandages`, `recover NAME` | Stop bleeding, clean bites with antiseptic and other wounds with soapy water, bandage, or press a hand on it without one; make bandages; fetch a lost weapon |
 | `base`, `den` | Make this tile the store, or the place to rest and sleep |

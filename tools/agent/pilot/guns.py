@@ -46,7 +46,8 @@ class Guns(Part):
             stored = {self.foes.short(part) for name in things for part in name.split(" > ") if kind.search(part) and not self.TOY.search(name) and not among(self.gear.NEVER, part)}
             for gun in sorted(ready) or sorted(stored):
                 fits = sorted((n for n in self.feeds(gun) if any(n.lower() in name.lower() for name in things)), key=lambda n: "magazine" not in n)
-                if gun not in ready and not (fits and self.game.ask(f"take {gun}").get("ok")):
+                if gun not in ready and not (fits and self.game.ask(f"take {gun}").get("ok")) and \
+                        not (kind is self.LONG and self.gear.wield(gun)):  # without a sling it fits no bag: then into his hands
                     continue
                 for n in fits:
                     self.game.ask(f"take {n}")
@@ -56,6 +57,7 @@ class Guns(Part):
                     self.game.say(f"{'armed with' if loaded else 'could not load'} the {gun}: {', '.join(fits)}")
                 if loaded:
                     break
+                self.gear.arm()  # an empty one is no weapon to hold
 
     def fill(self):
         """Every magazine at hand full: changing one is quick in a fight, pressing rounds into one is not. Not only before a

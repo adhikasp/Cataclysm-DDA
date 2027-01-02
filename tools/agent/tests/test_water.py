@@ -71,6 +71,28 @@ class Water(unittest.TestCase):
                     self.assertIn("no trip for water yet", str(why))
                 self.assertEqual(goes, bool(went))
 
+    def test_no_trip_when_they_are_seen_while_he_shuts_the_doors(self):
+        """Aug 6: he hid from a runner 16 m off, and the next thing was the question where to fetch water."""
+        for thirst, asks in (("Very thirsty", False), ("Dehydrated", True)):
+            with self.subTest(thirst):
+                p, asked = pilot(Game(pos=[1473, 1047, 0], thirst=thirst)), []
+                p.notes.base_tile = lambda: [1473, 1047, 0]
+                p.notes.trips["water"] = [[1541, 1066, 0]]
+                p.house.home = p.house.to_den = p.water.big_bag = p.notes.keep_save = p.body.needs = p.gear.stash = lambda *_a: None
+                p.work.undisturbed = lambda *_a, **_k: True
+                p.water.empties, p.water.water_left = lambda *_a: 3, lambda: 0
+                p.places.way_facts = lambda x, y: "a short way"
+                p.house.breach = lambda: (1470, 1052)
+                p.house.lock_up = lambda p=p: setattr(p.house, "put_off", "the zombie runner is 16 m off")
+                p.mind.judge = lambda _k, told, *_a, asked=asked, **_m: asked.append(told) or "wait"
+                if asks:
+                    p.water.fetch_water()
+                    self.assertIn("the zombie runner is 16 m off", asked[0])
+                else:
+                    with self.assertRaisesRegex(Stop, "no trip for water yet.*runner is 16 m off"):
+                        p.water.fetch_water()
+                    self.assertEqual([], asked)
+
     def test_he_goes_to_the_near_one(self):
         p, went = self.p, []
         p.house.home = p.house.to_den = lambda *_a: went.append("home")

@@ -322,20 +322,20 @@ class Water(Part):
             finally:
                 self.desperate = self.settled = False
 
-    def not_among_them(self, s):
+    def not_among_them(self, s, coming=""):
         """Thirst that does no harm yet waits while something is at the house. A trip counts as thought over, which opens the
         fences of den and house: very thirsty he went out by day, met four of them at the door, and was besieged for hours."""
-        if why := self.kept_from(s):
+        if why := self.kept_from(s, coming):
             self.notes.trips["water_waits"] = self.sky.hours(s)
             raise Fenced(f"no trip for water yet, {s['thirst'].lower() or 'not thirsty'}: {why}")
 
-    def kept_from(self, s):
+    def kept_from(self, s, coming=""):
         """What at the house speaks against a trip for water now, or None. The day asks as well: what is refused is not offered."""
         now = self.sky.hours(s)
         if re.search("dehydr|parched", s["thirst"], re.I) or self.walking.away(s) or \
                 0 <= now - self.notes.trips.get("let_out", -99) < self.refuge.LET_OUT:  # `Recovering` asked, and was told of it
             return None
-        return ("groans or blows were heard at the house in the last ten minutes" if self.foes.heard(s) else
+        return coming or ("groans or blows were heard at the house in the last ten minutes" if self.foes.heard(s) else
                 "about the house: " + ", ".join(sorted({c["name"] for c in near})) if (near := self.foes.hostiles(s, 20)) else
                 "something quick, or armed, was seen near it in the last two hours"
                 if 0 <= now - self.notes.trips.get("stalked", -99) < 2 else None)
@@ -386,7 +386,10 @@ class Water(Part):
                     f"wait with it, {stock:.1f} L of clean water are left, {self.glasses(False) / 4:.1f} L of raw water "
                     "wait to be boiled, and about 2 L are drunk a day")
             near = next((k for k, (x, y) in names.items() if (x // 24, y // 24) == home), None)  # no trip, nothing to weigh up
-            first = near or self.mind.judge("water", self.house.about(state), "Where should the survivor fetch water now?" +
+            told = "" if near or not names else self.house.about(state)
+            if told and self.house.put_off and not self.walking.away(state):  # seen only now, while he shut the doors
+                self.not_among_them(state, self.house.put_off)
+            first = near or self.mind.judge("water", told, "Where should the survivor fetch water now?" +
                                (" The last place gave none, and the survivor is still out there." if tried else ""),
                                {k: "fetch water there: " + facts[at] for k, at in names.items()} | ({} if self.settled and not tried else {"wait": wait}),
                                "water_1" if self.desperate or stock < 1 and not tried else "wait", up=True) if names else "wait"

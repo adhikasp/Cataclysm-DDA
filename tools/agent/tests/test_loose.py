@@ -60,7 +60,7 @@ class LooseEnds(unittest.TestCase):
         for bagged in (True, False):
             self.loose.open.clear()
             s["wielding"], gear.against, gear.changed = "|\\ cudgel", None, -99
-            gear.arm = lambda *_a: s.update(wielding="pocket knife")
+            gear.arm = lambda *_a, **_k: s.update(wielding="pocket knife")
             gear.carried = lambda name: bagged and "cudgel" in name
             gear.suit([{"name": "mimic treefrog", "dist": 3, "dx": 3, "dy": 0, "harm": .5}])
             self.assertEqual([] if bagged else ["laid down for another weapon: cudgel"], [self.loose.told(e) for e in self.loose.open])
