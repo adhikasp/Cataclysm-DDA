@@ -256,6 +256,19 @@ class Household(unittest.TestCase):
         self.pilot.gear.wear_bag()
         self.assertEqual(1, len(made))
 
+    def test_the_sheet_may_lie_in_another_room(self):
+        gear, made, walked = self.pilot.gear, [], []
+        here = self.game.s["pos"]
+        gear.armour, gear.bag_on = lambda: None, lambda: False
+        gear.notes.store_tile = lambda: here
+        gear.walking.to_floor = lambda tile: walked.append(tile) or True
+        gear.crafts.make, gear.put_on = made.append, lambda _name: True
+        for dx, goes in ((40, False), (4, True)):  # the far one lies in somebody else's house
+            gear.notes.seen = {f"{here[0] + dx},{here[1]},0": ["2 x rock", "++ sheet"], f"{here[0]},{here[1]},0": ["small mild steel sheet"]}
+            gear.wear_bag()
+            self.assertEqual(["makeshift sling"] * goes, made)
+        self.assertEqual([[here[0] + 4, here[1], 0], here], walked)
+
     def test_no_tree_with_somebody_about_or_in_the_dark(self):
         self.trees((105, 100))
         self.game.enemy(dx=15, dy=0, dist=15)
