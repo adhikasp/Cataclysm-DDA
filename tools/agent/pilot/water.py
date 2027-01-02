@@ -128,14 +128,43 @@ class Water(Part):
             if self.house.storm_at_work():
                 return False
             self.fire.light(tile, 3)
-            if self.boil_on(min(portions, max(4, int(self.room() * 4)))):
+            if self.boil_on(min(portions, max(2, int(self.room() * 4)))):
                 return True
         return False
 
+    def holding(self, names):
+        """How many litres all of those bottles and jugs take."""
+        return sum(int((re.match(r"(\d+) x ", n) or [0, 1])[1]) * next((much for kind, much in self.HOLDS.items() if kind in n), .25)
+                   for n in names)
+
     def room(self):
         """How many litres the empty bottles in reach take: what is boiled beyond that ends on the ground."""
-        return sum(int((re.match(r"(\d+) x ", n) or [0, 1])[1]) * next((much for kind, much in self.HOLDS.items() if kind in n), .25)
-                   for n in self.empties())
+        return self.holding(self.empties())
+
+    def vessel_trips(self):
+        """[(what it is, how to do it)]: the empty bottles that were seen and left, while those at home hold less clean water than two
+        people drink in a day. With a can of raw water and one jar to her name, half of every litre she boiled went onto the ground."""
+        home = self.notes.base_tile()
+        mine = [n for line in self.game.ask("inv").get("inventory", []) for n in re.split(r", |: ", line)]
+        mine += [n for i in self.game.ask("look 1").get("items", []) for n in i["names"]]
+        mine = [n for n in (n.split(" > ")[0].replace("⁺", "") for n in mine) if self.EMPTY.search(n.strip())]
+        largest = max((self.holding([re.sub(r"^\d+ x ", "", n)]) for n in mine), default=0)  # that one is for the raw water
+        if not home or self.holding(mine) - largest >= 4:
+            return []
+        now, spots, out = self.sky.hours(self.game.state()), {}, []
+        been, owned = self.notes.trips.setdefault("fetched", {}), self.notes.trips.get("owned", {})
+        for at, names in self.notes.seen.items():
+            x, y, z = map(int, at.split(","))
+            tile, far = f"{x // 24},{y // 24}", max(abs(x - home[0]), abs(y - home[1]))
+            good = [n for n in names if self.EMPTY.search(n.strip())]
+            if good and z == home[2] and 2 < far < 340 and now - been.get(tile, -999) > 72 and tile not in owned:
+                spots.setdefault((x // 24, y // 24), []).append((x, y, good))
+        for (x, y), lots in sorted(spots.items(), key=lambda a: max(abs(a[0][0] - home[0] // 24), abs(a[0][1] - home[1] // 24))):
+            if len(out) < 2 and not self.places.avoided(x, y) and (facts := self.places.way_facts(x, y)):
+                what = ", ".join(n for _x, _y, names in lots for n in names)
+                out.append((f"fetch the empty {what[:120]} seen there: too few bottles are at home to keep boiled water in; {facts}",
+                            lambda x=x, y=y, lots=lots: self.looting.fetch_from(x, y, lots)))
+        return out
 
     def boil_on(self, portions):
         """Go on with the pot that is half boiled, or put on that many glasses, or as much as there is."""
