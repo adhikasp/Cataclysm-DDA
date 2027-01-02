@@ -163,6 +163,7 @@ class Looting(Part):
         bare = set() if text else self.gear.uncovered()
         if self.notes.base_file.exists():
             done.add(tuple(json.loads(self.notes.base_file.read_text())[:2]))
+        abroad = self.walking.away(self.game.state())
         for _ in range(150):
             s = self.game.state()
             if self.foes.hostiles(s, 15):
@@ -172,6 +173,8 @@ class Looting(Part):
                 if bad := self.body.unfit(s):
                     self.snatch(radius)
                     raise Stop(f"leaving, {bad}: {self.foes.describe(s, [])}")
+                if abroad and not self.walking.away(s):  # Aug 9: he ran home and went on searching there, through his own store
+                    raise Stop("leaving this place: the way from them led home")
                 if self.combat.fled:  # three times he went back to the window the crowd stood behind, and the third time it was broken
                     raise Stop(f"leaving this place to those he got away from: {self.combat.fled['who']}")
                 self.snatch(8)
