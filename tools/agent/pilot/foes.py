@@ -64,7 +64,23 @@ class Foes(Part):
         harm = first.get("harm") if first else None  # the game's figure for this weapon on this enemy, armour taken off
         club = re.search(self.guns.LONG, s["wielding"]) or re.search(self.guns.SHORT, s["wielding"])
         vain = 1 if loaded else 2 if blunt or club and harm is None else 1 if harm is None else min(4, max(1, 1.5 / max(harm, .1)))
+        if first and first["dist"] <= 12 and not loaded:
+            # both arms hurt, each blow took five to ten seconds, and they bit all the while: by health alone it was an even fight
+            vain = max(vain, min(4, self.blow_seconds(s) / self.BRISK))
         return self.danger(foes) * crowd * vain / max(ours, .1)
+
+    BRISK = 2  # seconds for a blow: up to that, he strikes as often as they do
+
+    def blow_seconds(self, s):
+        """How long one blow takes with what is in hand: with hurt arms and in pain four times as long as in health.
+        Asked of the game once a look, for each weapon."""
+        held, known = self.guns.plain(s["wielding"]), s.setdefault("blow_seconds", {})
+        if held == "nothing":
+            return 0
+        if held not in known:
+            m = re.search(r"Adjusted moves per attack: (\d+)", str(self.game.ask(f"info {held}")))
+            known[held] = int(m[1]) / max(30, s.get("speed", 100)) if m else 0
+        return known[held]
 
     @staticmethod
     def grip(s):
@@ -85,6 +101,8 @@ class Foes(Part):
                 (": bare-handed blows do no damage at all." if s["wielding"] == "nothing" and low["str"] <= 3 else ", blows are weak.")
         if s.get("speed", 100) < 75:
             text += f" The survivor moves and strikes at {s['speed']}% of the normal speed."
+        if (blow := s.get("blow_seconds", {}).get(self.guns.plain(s["wielding"]), 0)) >= 2 * self.BRISK:
+            text += f" One blow takes {blow:.0f} seconds: they strike several times in between."
         if s.get("can_run") is False:
             text += " Running is not possible."
         for name, harm in {c["name"]: c["harm"] for c in s.get("creatures", []) if c["attitude"] == "hostile" and

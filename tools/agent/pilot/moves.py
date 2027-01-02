@@ -23,7 +23,7 @@ def seconds_off(f, t):
 
 @move
 def hit(f, t):
-    blow = f.combat.blow_seconds(t.s) if t.near else 0
+    blow = f.foes.blow_seconds(t.s) if t.near else 0
     for i, c in enumerate(t.near):
         yield f"hit_{i + 1}", f"strike the {c['name']} next to you, its health is {f.body.bars(c['health'])} of 5" + \
             ("; with the gun as a club, which does little" if t.in_hand or t.empty else "") + \

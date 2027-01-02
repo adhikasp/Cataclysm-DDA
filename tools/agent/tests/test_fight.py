@@ -50,6 +50,26 @@ class AFight(unittest.TestCase):
         t.away = next((k for k in fight.AWAY if k in t.options), None)
         return fight, t
 
+    def slow(self, moves):
+        """With this many moves for each blow."""
+        ask = self.p.game.ask
+        self.p.game.ask = lambda line: {"info": f"Adjusted moves per attack: {moves}\n"} if line.startswith("info") else ask(line)
+
+    def test_blows_that_take_six_seconds_make_it_a_losing_fight(self):
+        odds = {}
+        for moves in (90, 420):
+            self.slow(moves)
+            odds[moves] = self.odds_of({**self.p.game.state(), "wielding": "|. hatchet", "speed": 70}, [{**ZOMBIE, "dist": 1, "dx": 1, "harm": 4}])
+        self.assertGreater(odds[420], 2.5 * odds[90])
+
+    def test_whoever_watches_is_told_when_the_arms_hardly_obey(self):
+        for moves, told in ((90, False), (420, True)):
+            self.slow(moves)
+            fight, t = self.turn({"dist": 1, "dx": 1}, wielding="|. hatchet", speed=70)
+            fight.asked_hp = self.p.body.worst_hp(t.s)
+            self.assertEqual(told, "hardly obey" in str(fight.doubt(t, "hit_1")), moves)
+            self.assertIsNone(fight.doubt(t, "hit_1"))  # once is enough
+
     def test_behind_his_window_he_lets_them_come(self):
         """Aug 6: "approach" had him open the next window to climb out to a zombie."""
         for there in (False, True):
