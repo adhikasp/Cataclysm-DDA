@@ -20,6 +20,8 @@ class Refuge(Part):
     LITRES, MEALS = 1.5, 2  # with less in the den he has to be let out while he can still walk
     LET_OUT = 3  # hours that leave to go out holds
     PRESSED = .1  # until blows at his own door are a question again
+    HOLDS, PRESSED_LONG = .5, .5  # a door that stood for so long is not about to break, and is asked about less often
+    LULL = 1.5  # hours without blows after which new ones are somebody else's
     ERRAND = .5  # and leave to fetch something from another room
 
     def start(self):
@@ -38,7 +40,19 @@ class Refuge(Part):
     def pressed(self, s):
         """Whether the door he sits behind is being beaten down right now. By day it once took half a minute from the first blow
         to the last, and he waited on through thirty warnings, rifle slung."""
-        return not 0 <= self.sky.hours(s) - self.answered < self.PRESSED and self.beaten(s)
+        return not 0 <= self.sky.hours(s) - self.answered < (self.PRESSED_LONG if self.held(s) >= self.HOLDS else self.PRESSED) and self.beaten(s)
+
+    def held(self, s):
+        """For how many hours that door has stood under blows. One held through a night and a morning while he stood ready behind it
+        every six minutes, because all he was told is that such a door lasts half a minute: what beat there was too weak for it."""
+        now = self.sky.hours(s)
+        first, last = self.notes.trips.get("pounded", (now, -99))
+        if self.beaten(s):
+            if not 0 <= now - last < self.LULL:
+                first = now
+            self.notes.trips["pounded"] = [first, now]
+            return now - first
+        return 0
 
     def beaten(self, s):
         """Whether blows fall on that door, whatever was decided about them. The game names no direction for what he could see
@@ -236,8 +250,13 @@ class Hammered(State):
             "answer": "open the door from inside and meet them one at a time in the doorway, in daylight; shut it again when he is hurt or the last magazine is in",
             "stay": "keep the door shut and wait: one alone may lose interest, but its noise goes on drawing others, and by dusk several may stand there"}
         if self.pressing:
-            text += " The blows fall on the very door he sits behind, NOW: such a door has held half a minute."
-            options["ready"] = "weapon in hand, a step back from the door, eyes on it until the blows end or it breaks: whoever comes through is met at once"
+            held = self.refuge.held(s)
+            text += " The blows fall on the very door he sits behind, NOW" + (
+                f", and have for {held:.1f} hours, yet it stands: whoever beats there is too weak to break it soon, but does not go away either, "
+                "and as long as it lasts he gets neither food nor water from outside this room." if held >= self.refuge.HOLDS else
+                ": such a door has held half a minute.")
+            options["ready"] = "weapon in hand, a step back from the door, eyes on it until the blows end or it breaks: whoever comes through is met at once" + (
+                "; it ends nothing by itself" if held >= self.refuge.HOLDS else "")
             if self.guns.spent() or not self.able(now):
                 del options["answer"]
         answer = self.mind.judge("hammering", text, "What does he do about the blows?", options, "ready" if self.pressing else "stay", grave=True)

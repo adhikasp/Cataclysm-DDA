@@ -228,7 +228,12 @@ class Pressed(Behind):
         self.did, self.options = [], []
         self.p.combat.await_door = lambda: self.did.append("ready")
         self.p.combat.answer_door = lambda: self.did.append("answer")
-        self.p.mind.judge = lambda _k, text, _q, options, default, **_how: self.options.append((text, list(options))) or default
+
+        def judge(_kind, text, _question, options, default, **_how):
+            self.options.append((text, list(options)))
+            self.ready = options["ready"]
+            return default
+        self.p.mind.judge = judge
 
     def test_blows_at_his_own_door_are_met_ready(self):
         self.g.said = ["9:59:20 AM You hear whump! x 3"]
@@ -236,6 +241,19 @@ class Pressed(Behind):
         self.assertEqual(["ready"], self.did)
         self.assertEqual(["answer", "stay", "ready"], self.options[0][1])
         self.assertFalse(self.round())  # it was decided just now
+
+    def test_a_door_that_held_for_hours_is_told_so_and_asked_about_less_often(self):
+        for minute in range(10 * 60, 12 * 60, 4):
+            self.g.minutes = minute
+            self.g.said = [f"{(minute - 1) // 60}:{(minute - 1) % 60:02}:20 AM You hear whump! x 3"]
+            self.round()
+        self.assertIn("half a minute", self.options[0][0])
+        self.assertRegex(self.options[-1][0], r"have for 1\.[5-9] hours.*too weak")
+        self.assertIn("ends nothing", self.ready)
+        self.assertLess(len(self.options), 10)
+        self.g.minutes, self.g.said = 15 * 60, ["2:59:20 PM You hear whump! x 3"]  # somebody else, hours later
+        self.assertTrue(self.round())
+        self.assertIn("half a minute", self.options[-1][0])
 
     def test_hurt_by_night_or_short_of_rounds_he_still_gets_ready_but_opens_to_nobody(self):
         self.g.said, self.g.rounds, self.g.more = ["9:59:20 AM You hear whump! x 3"], 3, 0
