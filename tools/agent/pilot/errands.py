@@ -27,6 +27,7 @@ OFFERS = (
     Offer("move", lambda me: me.lodging.moves(), 1),
     Offer("old_home", lambda me: me.lodging.left_homes(), 2),
     Offer("left", lambda me: me.loose.trips(), 3, by_night=True),
+    Offer("friend", lambda me: me.people.left_behind(), 1),
     Offer("treasure", lambda me: me.looting.treasure_trips(), 3, by_night=True),
     Offer("fetch", lambda me: me.looting.food_spots(), 4, by_night=True),
     Offer("forage", lambda me: me.wilds.wild_places()),
