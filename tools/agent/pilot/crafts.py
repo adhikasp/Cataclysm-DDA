@@ -70,7 +70,8 @@ class Crafts(Part):
     @contextmanager
     def heavy_in_hand(self, there):
         """Inside, something heavy to smash with is in his hand if there is one, and he is on the floor of there; his weapon after that again."""
-        before = self.guns.plain(self.game.state()["wielding"])
+        s = self.game.state()
+        before = self.guns.plain(s["wielding"])
         mine = "; ".join(w for w in self.game.ask("gear").get("weapons", []) if "(carried)" in w or "(wielded)" in w)
         heavy = re.search(self.HEAVY, before) or re.search(self.HEAVY, mine) or self.fetch_heavy()
         swapped = heavy and not re.search(self.HEAVY, before)
@@ -78,7 +79,8 @@ class Crafts(Part):
             self.gear.dropped[before] = self.game.state()["pos"]
             self.gear.wield(heavy[0])
         try:
-            self.walking.to_floor(there)  # the search for something heavy may have led downstairs
+            self.walking.to_floor(s["pos"])  # the search for something heavy may have led downstairs, and a tree is too far from there
+            self.walking.to_floor(there)
             yield
         finally:
             if swapped and before != "nothing":

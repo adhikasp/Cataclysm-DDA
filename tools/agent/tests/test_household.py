@@ -595,6 +595,23 @@ class Household(unittest.TestCase):
         self.assertTrue(self.pilot.work.long_work("use it", "stop", "DEFAULTMODE"))
         self.assertEqual("act pause", lines[-1])
 
+    def test_a_flint_and_steel_asks_for_tinder_once_begun(self):
+        reply, lines = self.game.reply, []
+        says = {"state": reply(category="INVENTORY"), "screen": {"ok": True, "text": ["Select tinder to use for lighting a fire"]}}
+        self.pilot.game.ask = lambda line: lines.append(line) or says.get(line, reply())
+        self.assertTrue(self.pilot.work.long_work("state", "stop", "DEFAULTMODE"))
+        self.assertEqual("act CONFIRM", lines[-1])
+
+    def test_from_the_store_he_goes_back_up_to_a_tree_too_far_to_be_his_floor(self):
+        """The firewood round of Aug 25 ended in the cellar, where the heavy club had been looked for."""
+        crafts, floors, pos = self.pilot.crafts, [], self.game.s["pos"]
+        crafts.walking.to_floor = lambda tile: floors.append(tile[2]) or max(abs(tile[0] - pos[0]), abs(tile[1] - pos[1])) <= 25 and (
+            pos.__setitem__(2, tile[2]) or True)
+        crafts.fetch_heavy = lambda: crafts.walking.to_floor([pos[0], pos[1], -1]) and None
+        self.game.s["wielding"] = "spear"
+        with crafts.heavy_in_hand([150, 100, 0]):
+            self.assertEqual(0, pos[2])
+
     def test_a_noise_while_catching_breath(self):
         """"Heard thump!" begins with a capital letter, and the one who watched was asked what to do about it."""
         reply, lines = self.game.reply, []
