@@ -13,6 +13,7 @@ again from the top. So whatever grows urgent meanwhile comes first by itself, an
 
     out of breath, thirsty            Breath, Parched
     undressed, things lying about     Undressed, Leftovers
+    on a walk in the dark             NightEyes: goggles on the helmet and lit (before each leg, like the two above)
     too heavy to walk or fight well   Overloaded
     away from home, laden             Homeward, Laden
     hurt, hungry                      Hurt, Hungry

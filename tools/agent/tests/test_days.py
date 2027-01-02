@@ -2,7 +2,7 @@
 import unittest
 from unittest import mock
 
-from pilot.days import day
+from pilot.days import NightEyes, day
 from pilot.loose import BAGS, TAKEN_OFF
 
 from .fake import Game, pilot
@@ -52,6 +52,19 @@ class WhatComesFirst(unittest.TestCase):
         foe = {"name": "zombie", "attitude": "hostile", "health": "|||||", "dist": 12, "dx": 12, "dy": 0}
         self.assertEqual("Leftovers", self.first(lambda p: p.loose.note(BAGS, ["pack"])))
         self.assertNotEqual("Leftovers", self.first(lambda p: p.loose.note(BAGS, ["pack"]), creatures=[foe]))
+
+    def test_goggles_on_in_the_dark_out_there_only(self):
+        """He walked through the night with them in a pouch."""
+        for hour, away, lit, wanted in (23, True, False, "on"), (23, False, False, None), (12, True, True, "off"), (23, True, True, None):
+            g = Game(pos=[200, 100, 0] if away else [100, 100, 0])
+            p = pilot(g)
+            p.sky.clock = lambda _s, hour=hour: hour
+            p.gear.goggles = mock.Mock(return_value=lit)
+            if wanted is None and away:
+                p.gear.eyes_right(p.game.state())
+            now = p.machine.now()
+            why = NightEyes.wanted(p.machine.made([NightEyes()])[0], now)
+            self.assertEqual(wanted, why and why.split()[-1], (hour, away))
 
     def test_home_before_healing(self):
         self.assertEqual("Homeward", self.first(pos=[200, 100, 0], hp={"head": "||", "torso": "|"}))
