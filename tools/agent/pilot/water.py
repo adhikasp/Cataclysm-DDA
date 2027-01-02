@@ -226,6 +226,11 @@ class Water(Part):
             s = self.game.state()  # counting is no reason to walk home, five steps from a full tub, nor to leave a shut room
             if self.walking.away(s) or self.house.shut_in(s):
                 return self.stock if self.stock is not None else self.notes.trips.get("stock", 0)
+            base = self.notes.base_tile()
+            if base and self.machine.refused(f"goto @{base[0]},{base[1]}"):  # a report is told from where he stands
+                if base[2] == s["pos"][2] and max(abs(base[i] - s["pos"][i]) for i in (0, 1)) <= 1:
+                    self.drunk()
+                return self.stock if self.stock is not None else self.notes.trips.get("stock", 0)
             self.house.home()
         much = self.counted(self.game.ask(f"look {radius or 1} water").get("items", []))
         if not radius:

@@ -19,13 +19,16 @@ class Kitchen(Part):
               ("fillet of fish", "cooked fish", True), ("chunk of porkbelly", "cooked fatty meat", True),
               ("scrap of meat", "cooked scrap of meat", False), ("scrap of poultry", "cooked scrap of poultry", False),
               ("scrap of fish", "cooked scrap of fish", False), ("wild vegetables", "cooked wild vegetables", True),
-              (r"(?<!boiled )(?<!fried )(?<!scrambled )(?:(?!boiled |fried |scrambled )[a-z]+ ){0,2}egg\b(?! carton)", "boiled egg", True),
+              (r"(?<!boiled )(?<!fried )(?<!scrambled )(?:(?!boiled |fried |scrambled )[\w-]+ ){0,3}egg\b(?! carton)", "boiled egg", True),
               ("uncooked TV dinner", "cooked TV dinner", True), ("raw (?:macaroni|spaghetti)", "boiled noodles", False),
               ("raw potato", "boiled potato", True), ("dried lentils", "cooked lentils", False),
               ("bread flour", "flatbread", True), (r"(?<!bread )flour", "flatbread", True),
               ("handfuls? of elderberries", "cooked elderberries", True),
               (r"(?<!roasted )cattail rhizome", "roasted cattail rhizome", True),
               ("Handful of shelled hickory nuts", "Handful of roasted hickory nuts", True)]
+    # how many of the small ones make one boiled egg, and two kinds do not go together; of all others one is enough
+    EGGS = {"hummingbird": 100, "chickadee": 34, "sparrow": 17, "waxwing": 17, "woodpecker": 17, "worm snake": 17, "skink": 17,
+            "cardinal": 12, "robin": 7, "blue jay": 6, "turtle": 4, "crow": 3, "raven": 3, "pigeon": 3}
     UNROASTED = r"shelled hickory nuts|(?<!roasted )cattail rhizome"  # bitter as they are, good from the fire
     # what the game itself calls toxic before it is cooked
     TOXIC_RAW = r"(?<!cooked )(?:elderberr|fiddlehead|bamboo shoot)|\bsnails?\b|frog's eggs|\broe\b|^[\d ]*morel mushroom|slime glob"
@@ -84,9 +87,17 @@ class Kitchen(Part):
                     n += int(much) * ("rotten" not in m[5] and not re.search(r"\[[\d.]+ L\]", m[5]))  # a puddle is no water
         return n
 
+    def helpings(self, raw, dish):
+        """How many of that dish the raw things in reach may make: the game names what is missing only beside a fire."""
+        n = self.at_hand(raw)
+        if dish != "boiled egg" or not n:
+            return n
+        kinds = {kind: self.at_hand(rf"(?:[\w-]+ ){{0,2}}{kind} egg\b(?! carton)") for kind in self.EGGS}
+        return max(0, n - sum(kinds.values())) + sum(k // self.EGGS[kind] for kind, k in kinds.items())
+
     def to_cook(self):
-        return [(self.at_hand(raw), raw, dish, own) for raw, dish, own in self.DISHES
-                if self.at_hand(raw) and not ("nuts" in dish and not self.nuts_now()) and not self.too_few(raw, dish)]
+        return [(n, raw, dish, own) for raw, dish, own in self.DISHES
+                if (n := self.helpings(raw, dish)) and not ("nuts" in dish and not self.nuts_now()) and not self.too_few(raw, dish)]
 
     def nuts_now(self):
         """How many handfuls of nuts are worth their 24 minutes each: by day only what is needed now, in the evening until bedtime."""
@@ -304,7 +315,7 @@ class Kitchen(Part):
             if self.water.glasses(True) < 4 and (self.water.worth_boiling() or self.water.half_boiled()):
                 self.water.boil(tile, 16)  # before the last wood goes for nuts: thirst comes sooner than hunger
             for raw, dish, _own in self.DISHES:
-                n = self.at_hand(raw)  # asked as it comes: the slices come before the frying
+                n = self.helpings(raw, dish)  # asked as it comes: the slices come before the frying
                 n = min(n, 4) if dish == "boiled noodles" else min(n, 20) if "berries" in dish else n  # cooked they keep no longer
                 if n and "nuts" in dish:
                     n = min(n, self.nuts_now())

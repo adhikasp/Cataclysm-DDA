@@ -87,6 +87,32 @@ class CompanionInTheDoor(unittest.TestCase):
         self.p.walking.go("6 0")
         self.assertEqual(([1], []), (self.swaps, self.fenced))
 
+    def test_she_makes_room_so_that_the_door_shuts(self):
+        """Aug 11: two steps behind her was the doorway, and the den stood open all morning."""
+        self.game.s["creatures"][0].update(dx=1, dy=0)
+        x, y, z = self.game.s["pos"]
+        blocked, went = [True], []
+
+        def ask(line, usual=self.p.game.ask):
+            if line == "act close":
+                return self.game.reply(messages=["Francisco is in the way!" if blocked[0] else "You close the door."])
+            if line.startswith("goto"):
+                return self.game.reply()
+            return usual(line)
+
+        def steps_to(s, pos, _steps):
+            went.append(tuple(pos[:2]))
+            if max(abs(pos[0] - x - 1), abs(pos[1] - y)) >= 3:
+                blocked[0] = False
+            self.game.s["pos"] = [*pos[:2], z]
+            return True
+        self.p.game.ask, self.p.walking.steps_to = ask, steps_to
+        self.p.game.do = lambda line: {**self.game.reply(), "center": self.game.s["pos"], "features": [], "items": []}
+        self.assertEqual("", self.p.house.shut(x + 1, y, "open"))
+        self.assertTrue(self.p.house.clapped)
+        self.assertEqual(3, max(abs(went[0][0] - x - 1), abs(went[0][1] - y)))
+        self.assertEqual((x, y), went[1])
+
     def test_somebody_who_does_not_follow_is_waited_for(self):
         self.game.s["creatures"][0]["follows"] = False
         self.p.combat.clear_way(self.game.reply())

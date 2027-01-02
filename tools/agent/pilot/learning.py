@@ -70,7 +70,8 @@ class Learning(Part):
         for part in ("practice", "lessons"):
             here = r.setdefault(part, {})
             for name, e in store.get(part, {}).items():
-                if "time" in e and "time" not in here.get(name, {}):
+                # an exercise only the companion in the cellar knew is none up here without them
+                if "time" in e and "time" not in here.get(name, {}) and (part == "lessons" or name in here):
                     here[name] = e
         found = []
         for name, e in r.get("practice", {}).items():

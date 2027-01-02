@@ -708,6 +708,8 @@ class Walking(Part):
             r = None
             if max(abs(x - px), abs(y - py)) <= 55 and pz == z:
                 r = self.game.do(f"goto @{x},{y}")
+                if "may not go there" in r.get("error", ""):  # by what he is at, and that does not change while he waits
+                    raise Stop("no way there: " + r["error"])
                 if not r["ok"] and self.refuge.refused:  # no smoke, and no other way either: waiting here clears nothing
                     raise Fenced(self.refuge.refused)
             if (not r or not r["ok"]) and far != (0, 0):
