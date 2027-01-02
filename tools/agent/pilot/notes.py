@@ -188,6 +188,15 @@ class Notes(Part):
                     self.body.visited.add(tile)
                     if self.work.undisturbed(f"goto {tile} 1"):
                         return True
+        # the den's door hides what is laid by in there: in pain he found nothing at hand, five steps from fifteen aspirins
+        den = self.den_tile() if wanted is self.body.PILLS else None
+        for at, names in self.seen.items() if den else ():
+            x, y, z = map(int, at.split(","))
+            if z == den[2] == pos[2] and max(abs(x - den[0]), abs(y - den[1])) <= 2 and f"@{x},{y}" not in self.body.visited and \
+                    any(w in n for w in wanted for n in names):
+                self.body.visited.add(f"@{x},{y}")
+                if self.work.undisturbed(f"goto @{x},{y} 1"):
+                    return True
         return False
 
     def deaths(self, here, route):
