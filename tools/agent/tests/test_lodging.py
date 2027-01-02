@@ -231,7 +231,7 @@ class Moves(unittest.TestCase):
         self.g, self.p = newcomer()
         self.p.lodging.find_home()
         self.old = self.p.notes.base_file.read_text(), self.p.notes.den_file.read_text()
-        self.p.places.pack = lambda: None
+        self.p.places.pack = lambda **_k: None
         self.p.wilds.wild_places = self.p.hunting.egg_rounds = lambda: []
         self.p.notes.trips.update(hearth=[1, 2, 0], stock=9)
 
@@ -316,6 +316,18 @@ class CannotBeHeld(unittest.TestCase):
         self.assertEqual("Untenable", self.first(self.home()[1]))
         self.assertEqual("Recovering", self.first(self.home(holes=())[1]))
 
+    def test_whatever_hours_he_keeps(self):
+        """This one goes out by day only, so the first time it mattered nobody asked."""
+        g, p = self.home()
+        del p.sky.out_hours
+        p.sky.HOURS = "day"
+        self.assertEqual("Untenable", self.first(p))
+        p.body.rest = p.body.bandages = p.gear.arm = p.gear.wear_bag = p.guns.arm = p.gear.quick_draw = p.inventory.pack = \
+            p.gear.ready_lamp = lambda *_a: None
+        p.places.pack(moving=True)
+        with self.assertRaises(Stop):
+            p.places.pack()
+
     def test_shut_doors_that_they_come_through_all_the_same(self):
         self.assertEqual("Untenable", self.first(self.home(holes=(), storms=(3, 20, 50))[1]))
         self.assertEqual("Recovering", self.first(self.home(holes=(), storms=(3, 20, 90))[1]))  # one of them long ago
@@ -336,7 +348,7 @@ class CannotBeHeld(unittest.TestCase):
         state.act(p.machine.now())
         (text, rule, more), = asked
         self.assertIn("@103,104", text)
-        self.assertEqual(("move", {"grave": True}), (rule, more))
+        self.assertEqual(("move", {"up": "either way"}), (rule, more))
         self.assertEqual("Recovering", self.first(p))
 
     def test_he_goes_hurt_as_he_is(self):
