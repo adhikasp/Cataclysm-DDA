@@ -112,7 +112,9 @@ class Guns(Part):
             return {}, ""
         text = self.at_nearest()[0]
         self.game.ask("act QUIT")
-        target = re.search(r"Target: *([^\n|]+)", text)
+        aimed = re.search(r"Target: *([^\n|]+)|-CREATURE-+\n\W*([^\n|]+)", text)
+        aimed = (aimed[1] or aimed[2]).strip() if aimed else ""  # the name, and after it what ails it
+        aimed = max((c["name"] for c in self.foes.hostiles(self.game.ask("state")) if aimed.startswith(c["name"])), key=len, default=aimed)
         found = {}
         for m in re.finditer(r"\] *(\w+) Aim *\| *Moves to fire: *(\d+)[^\n]*\n((?:(?!\[)[^\n]*\n)+)", text):
             miss = re.search(r"Miss: *(\d+)%", m[3])
@@ -120,7 +122,7 @@ class Guns(Part):
                 found[m[1]] = (int(m[2]), 100 - int(miss[1]), " ".join(re.findall(r"\w+: *\d+%", m[3])))
         if not found:  # seen, but behind something that stops a bullet: the log has to say so
             self.game.say(f"no line of fire: the aiming window names {(re.search(r'Targets: *([0-9]+)', text) or [0, 'no'])[1]} targets")
-        return found, target[1].strip() if target else ""
+        return found, aimed
 
     def shoot(self, mode):
         """One shot, aimed as long as the mode asks; broken off when something comes close."""
@@ -149,7 +151,14 @@ class Guns(Part):
 
     def window(self):
         """The aiming window in words, and how far off the one aimed at is."""
-        text = "\n".join(line for w in self.game.ask("screen").get("windows", []) for line in w["lines"])
+        r = self.game.ask("screen")
+        lines = [line for w in r.get("windows", []) for line in w["lines"]]
+        drawn = [line.rstrip() for line in r.get("text", [])]  # since the merge the window is drawn into the whole screen, frame and all
+        top = next((i for i, line in enumerate(drawn) if "-< Firing " in line), None)
+        if top is not None:
+            left = drawn[top].rindex("+", 0, drawn[top].index("-< Firing ")) + 1
+            lines += [line[left:].strip("| ") for line in drawn[top + 1:]]
+        text = "\n".join(lines) + "\n"
         at = re.search(r"Range: *(\d+)", text)
         return text, int(at[1]) if at else None
 
