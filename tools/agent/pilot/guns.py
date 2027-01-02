@@ -251,13 +251,15 @@ class Guns(Part):
         self.drained = self.drained or bool(re.search(r"\b0 charges|nothing happens", str(r.get("messages"))))
         return False
 
-    def reload(self, name, least=0):
+    def reload(self, name, least=0, better=False):
         """Load it, with the fullest magazine or battery at hand, else with the first that fits; answers whether that worked.
-        With nothing that holds at least that much it stays as it is."""
+        With nothing that holds at least that much, or with @p better more than what is in it, it stays as it is."""
         r = self.game.ask("reload " + name)
         if not r.get("ok"):
             return False
         if r.get("category") == "UILIST" or "Choose ammo" in str(r.get("text", r)):
+            if better and (inside := re.search(r"Reload .*?\((\d+)/\d+", str(r.get("text")))):
+                least = max(least, int(inside[1]) + 1)
             if self.fullest(r) < least:
                 self.game.close()
                 return False

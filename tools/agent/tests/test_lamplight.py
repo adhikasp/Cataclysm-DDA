@@ -91,6 +91,44 @@ class Lamplight(unittest.TestCase):
             self.assertEqual(seen, ["bright"], hour)
             self.assertFalse(game.on, hour)
 
+    def test_a_full_battery_stays_in_and_a_fuller_one_goes_in(self):
+        for charge, spares, after in ((50, (20, 50), 50), (10, (20, 50), 50), (0, (0, 0), 0)):
+            game = Cellar(charge=charge, spares=spares)
+            p = pilot(game)
+            p.gear.ready_lamp()
+            self.assertEqual((game.charge, game.on, bool(p.gear.no_lamp)), (after, False, not after), (charge, spares))
+
+
+class GasLamp(Game):
+    """An empty flashlight, a phone without charge, and a full acetylene lamp that asks back before it goes out."""
+    on = False
+
+    def __call__(self, line):
+        r = super().__call__(line)
+        if line == "inv":
+            return {**r, "inventory": [f"++ vest > 9 items [6.1 of 15.5 L]: |\\ hammer, acetylene lamp ({'on' if self.on else 'off'}), ++ tourniquet",
+                                       "belt: flashlight (off)"]}
+        if line == "use flashlight (off":
+            return {**r, "messages": ["The flashlight has 0 charges but needs 1."]}
+        if line == "use acetylene lamp (off":
+            self.on = True
+        if line == "use acetylene lamp (on":
+            return {**r, "category": "UILIST", "menu": {"entries": ["1: Turn off", "2: Start a fire"]}}
+        if line == "pick Turn off":
+            self.on = False
+        return r
+
+
+class OtherLamps(unittest.TestCase):
+    def test_what_else_burns_is_lit_and_put_out(self):
+        game = GasLamp(light="very dark")
+        p = pilot(game)
+        p.gear.flashlight(True)
+        self.assertEqual((game.on, p.gear.torch, p.gear.no_lamp), (True, "acetylene lamp", False))
+        p.gear.torch = None  # as after a question to the agent
+        p.gear.flashlight(False)
+        self.assertEqual((game.on, p.gear.torch), (False, False))
+
 
 if __name__ == "__main__":
     unittest.main()

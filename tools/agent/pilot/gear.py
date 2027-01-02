@@ -302,12 +302,15 @@ class Gear(Part):
         """Whether a light of his own is on. After a question to the agent the pilot no longer knows, and a second lamp would be lit."""
         if self.torch is None:
             kit = str(self.game.ask("inv").get("inventory"))
-            self.torch = "flashlight (on)" in kit or "smartphone - Flashlight" in kit and "phone"
+            self.torch = "flashlight (on)" in kit or "smartphone - Flashlight" in kit and "phone" or self.other_lamp(kit, "on")
         return self.torch
 
     def flashlight(self, on):
         """Only for indoors at night: outside it shows the bearer to all who look that way."""
         if on == bool(self.lamp_on()):
+            return
+        if not on and self.torch not in (True, "phone"):
+            self.torch = self.light_other(False)
             return
         r = self.game.ask("use flashlight (" + ("off" if on else "on"))
         if on and "0 charges" in str(r.get("messages")) and self.guns.reload("flashlight (off"):
@@ -323,16 +326,42 @@ class Gear(Part):
             if not lit:
                 self.game.ask("use flashlight (on")
         if not lit if on else self.torch == "phone":
-            lit = self.phone_light(on) and "phone"
+            lit = self.phone_light(on) and "phone" or on and self.light_other(True)
         if on:
             if not lit and not self.no_lamp:
                 self.game.say("no working lamp")
             self.no_lamp = self.notes.trips["no_lamp"] = not lit
         self.torch = on and lit
 
+    @staticmethod
+    def other_lamp(kit, how):
+        """The name of a lamp that burns gas or oil, or of a lantern, which is on or off; or False."""
+        m = re.search(rf"([a-z][\w' -]*?(?:lamp|lantern)) \({how}\)", kit)
+        return m[1] if m and "smart lamp" not in m[1] else False
+
+    def light_other(self, on):
+        """A full acetylene lamp stood in the bag, and he searched a shop in the dark. @return the name of the lamp that burns now, or False."""
+        name = self.other_lamp(str(self.game.ask("inv").get("inventory")), "off" if on else "on")
+        if not name:
+            return False
+        r = self.game.ask(f"use {name} (" + ("off" if on else "on"))
+        entry = next((e for e in r.get("menu", {}).get("entries", []) if re.search("turn " + ("on" if on else "off"), e, re.I)), None)
+        if entry:
+            self.game.ask("pick Turn o" + ("n" if on else "ff"))
+        elif r.get("category") != "DEFAULTMODE":
+            self.game.close()
+        return self.other_lamp(str(self.game.ask("inv").get("inventory")), "on")
+
+    def ready_lamp(self):
+        """Before a trip: the fullest battery at home goes into the flashlight, and it is tried; it was empty in a dark shop a mile away."""
+        if "flashlight (off)" in str(self.game.ask("inv flashlight").get("inventory", [])):
+            self.guns.reload("flashlight (off", better=True)
+        self.flashlight(True)
+        self.flashlight(False)
+
     def try_lamp(self):
         """A lamp that was brought home since the last one failed may shine."""
-        if self.no_lamp and "flashlight (off)" in str(self.game.ask("inv flashlight").get("inventory", [])):
+        if self.no_lamp and re.search(r"(flashlight|lamp|lantern) \(off\)", str(self.game.ask("inv").get("inventory", []))):
             self.flashlight(True)
             self.flashlight(False)
             if not self.no_lamp:

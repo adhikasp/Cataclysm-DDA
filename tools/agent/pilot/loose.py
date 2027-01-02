@@ -66,6 +66,13 @@ class Loose(Part):
                     self.open.remove(e)
                 return
 
+    def worn_again(self):
+        """Strikes off what he wears, whoever put it on him: it sent him out at night for the bag on his own back."""
+        worn = " | ".join(text.split(" > ")[0].split(": enc")[0] for text in self.game.ask("gear").get("worn", []))
+        for e in [e for e in self.open if e["kind"] in (BAGS, TAKEN_OFF)]:
+            for name in [n for n in e["what"] if n in worn]:
+                self.done(e["kind"], name, e["at"])
+
     def away_from(self, e, s):
         return max(abs(e["at"][i] - s["pos"][i]) for i in (0, 1)) + 50 * abs(e["at"][2] - s["pos"][2])
 
@@ -80,6 +87,9 @@ class Loose(Part):
 
     def settle(self, e):
         """Go there and see to it. @return whether that is over."""
+        self.worn_again()
+        if e not in self.open:
+            return True
         e["tries"] += 1
         x, y, z = e["at"]
         if self.game.state()["pos"] != e["at"]:
@@ -126,6 +136,8 @@ class Loose(Part):
     def trips(self):
         """What lies too far off to be settled in passing: [(what it is, how to do it)]."""
         s, out = self.game.state(), []
+        if self.open:
+            self.worn_again()
         for e in self.open:
             far = self.away_from(e, s)
             if e["kind"] == TAKEN_OFF or far <= self.NEAR or e["tries"] >= 2 * self.TRIES or not (facts := self.places.way_facts(*(p // 24 for p in e["at"][:2]))):

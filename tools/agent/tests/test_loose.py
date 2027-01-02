@@ -55,6 +55,14 @@ class LooseEnds(unittest.TestCase):
         self.assertIn("take @101,100 M4 carbine+1", self.g.asked)
         self.assertEqual(["makeshift bandage"], e["what"])
 
+    def test_what_he_wears_again_is_not_looked_for(self):
+        self.loose.note(BAGS, ["assault pack", "sling"], at=[300, 100, 0])
+        ask = self.p.game.ask
+        self.p.game.ask = lambda line, *a, **k: {"ok": True, "worn": ["++ MOLLE assault pack+3 > 2 items: encumbrance 22, 7.1 kg"]} \
+            if line == "gear" else ask(line, *a, **k)
+        self.loose.worn_again()
+        self.assertEqual(["put down: sling"], [self.loose.told(e) for e in self.loose.open])
+
     def test_far_off_is_a_trip_and_not_settled_in_passing(self):
         self.loose.note(BAGS, ["assault pack"], at=[300, 100, 0], holds=["M4A1"])
         self.assertIsNone(self.loose.near(self.p.game.state()))

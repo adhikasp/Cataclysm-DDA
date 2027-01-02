@@ -150,6 +150,7 @@ class Places(Part):
         self.gear.wear_bag()
         self.guns.arm()
         self.inventory.pack()
+        self.gear.ready_lamp()
         s = self.game.state()
         if self.body.worst_hp(s) < 3 or not self.sky.out_hours(s, 1):
             raise Stop("still not fit to go out: " + self.foes.describe(s, []))

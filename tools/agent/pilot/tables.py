@@ -70,7 +70,11 @@ UNLOCKS = [
     ("tailoring", "clothes are mended and fitted"),
 ]
 
-WORTH = [(GUN, 9),
+# Weighs next to nothing and is traded for anything; filthy or not.
+JEWEL = (r"\b(gold|silver|platinum|diamond|pearl|engagement|wedding|signet|class) (ring|locket|bracelet|necklace|earrings?|watch|hairpin|tiara|"
+         r"cufflinks|pendant|medal|coin)\b|\blocket\b|\b(and|with) (gold|silver|platinum) (ring|bracelet|cufflinks|earrings|pendant|tiara)|"
+         r"\b(gold|silver|platinum) (bar|ingot)\b")
+WORTH = [(GUN, 9), (JEWEL, 3),
          (r"ballistic|kevlar|stun gun|taser|tear gas|pepper spray|gas mask|body armou?r|night vision", 9),
          (RUBBISH, 0),
          (r"seasoning|cinnamon|pepper\b|\bsalt\b|curry|mustard|mayonnaise|ketchup|tea leaves|tea bag|sunscreen|antacid|"
@@ -92,7 +96,7 @@ WORTH = [(GUN, 9),
           r"peanut|granola|protein|chocolate|candy|cracker|chips|sugar|\bsalt\b|honey|soup|beans|tuna|"
           r"sardine|spam|soda|juice|water|milk|cola|coffee|\btea\b|raisin|dried|pickle", 6),
          (r"\bpot\b|frying pan|\bpan\b|canteen|gallon jug|water purif|lighter|matches|knife|battery|"
-          r"flashlight|lantern|thread|needle|\brope\b|duct tape|glue|nail|charcoal|sleeping bag|blanket|"
+          r"flashlight|lantern|\blamp\b|thread|needle|\brope\b|duct tape|glue|nail|charcoal|sleeping bag|blanket|"
           r"radio|bottle|manual|handbook|cookbook|guide|\bplank\b|bleach|candle|cleaver|long string|copper pot", 5)]
 
 # The dead who carried more than their clothes.
@@ -196,7 +200,8 @@ KIT = [("to break doors open and to strike with", ["Halligan", "pipe mace"], 1),
        ("against bleeding", ["bandage", "gauze", "first aid"], 10), ("against a dirty wound", ["antiseptic"], 1),
        ("to clean a wound", ["alcohol wipe"], 20), ("to wash with", ["soap bar"], 4),
        ("against pain", ["tramadol", "codeine", "acetaminophen", "naproxen", "ibuprofen", "aspirin"], 4), ("to breathe", ["inhaler"], 1),
-       ("to make fire", ["lighter", "matches"], 1), ("for light", ["flashlight"], 1), ("to see in the dark", ["night vision"], 1),
+       ("to make fire", ["lighter", "matches"], 1), ("for light", ["flashlight"], 1),
+       ("for light when the battery is empty", ["acetylene lamp", "oil lamp", "kerosene lamp", "lantern"], 1), ("to see in the dark", ["night vision"], 1),
        ("for the lamp and the goggles", ["light battery"], 6), ("to see from afar what waits", ["binoculars"], 1),
        ("to tell the time", ["pocket watch", "smartphone (UPS)"], 1),
        ("to draw them away", ["whistle"], 1), ("against noise", ["ear plugs"], 1)]
@@ -205,7 +210,7 @@ INSETS = [("in front and back of the vest", ["ESAPI ballistic plate"], 2), ("in 
 # Of these a heap at home is enough: one more is worth little then, and much while there are hardly any.
 ENOUGH = [(r"alcohol wipe|cotton ball", 60), (r"bandage|gauze", 40), (r"antiseptic|disinfect|peroxide", 4), (r"\bnails?\b", 300),
           (r"cotton sheet|blanket", 8), (r"plastic bottle|glass bottle|gallon jug|canteen", 12), (r"lighter|matches", 4),
-          (r"flashlight|lantern", 3), (r"battery", 12), (r"thread|needle", 4), (r"hammer|wrench|screwdriver|pliers|scissors|crowbar", 3),
+          (r"flashlight", 3), (r"lantern|\blamp\b", 3), (r"battery", 12), (r"thread|needle", 4), (r"hammer|wrench|screwdriver|pliers|scissors|crowbar", 3),
           (r"knife|cleaver", 4), (r"\bpot\b|\bpan\b", 3), (r"backpack|duffel|rucksack|gym bag|messenger bag", 4), (r"candle", 10), (r"\bplank\b", 40)]
 # In the order to try; the plain and the perishable first.
 FOOD = ["soup", "canned", "cheese spread", "protein ration", "jerky", "oatmeal", "fruit", "jam", "cereal", "cracker",
