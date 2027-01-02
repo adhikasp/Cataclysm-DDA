@@ -87,8 +87,9 @@ class Game(Part):
             r = {"stopped": "a popup came up", **self.dismiss()}
         for _ in range(5):  # an enemy came in sight meanwhile, and maybe one more
             if r.get("category") == "CANCEL_ACTIVITY_OR_IGNORE_QUERY":
-                # beside the fire he let go of all his water at the second step, and it was called brought home
-                warm = self.walking.dragged and re.search(r"overheating|freezing", str(r.get("menu", "")) + self.question(r))
+                # beside the fire he let go of all his water at the second step, and it was called brought home;
+                # nor does he drop it because he is thirsty: what he drags is the water
+                warm = self.walking.dragged and re.search(r"overheating|freezing|before going on", str(r.get("menu", "")) + self.question(r))
                 r = self.ask("act IGNORE") if warm else {"stopped": "interrupted", **self.ask("act YES")}
         for n in range(60):  # out of breath, and at a run or with a heavy load again a little further on, all the long way
             if r.get("category") == "UILIST" and not r.get("menu"):  # the answer came before the menu was up

@@ -1,6 +1,7 @@
 """Cooking, butchering and what the larder holds."""
 import json
 import re
+from contextlib import nullcontext
 
 from .part import Died, Part, Stop
 from .skills import skill
@@ -254,9 +255,17 @@ class Kitchen(Part):
         if not at or self.foes.hostiles(self.game.state(), 20):
             return
         brought, store = [], self.notes.store_tile()
-        for _ in range(3):  # on Aug 3 the load was let go at the second step, and all the water stood outside for eleven hours
-            self.walking.to_floor(at)
-            self.work.undisturbed(f"goto @{at[0]},{at[1]}")
+        for n in range(3):  # on Aug 3 the load was let go at the second step, and all the water stood outside for eleven hours
+            # having just come from there he goes back for the rest, and so he does for his water; else it waits until he may go out
+            with self.refuge.leave() if n or self.water.glasses(True) < 4 else nullcontext():
+                try:
+                    self.walking.to_floor(at)
+                    self.work.undisturbed(f"goto @{at[0]},{at[1]}")
+                except Stop:
+                    if not self.refuge.refused:
+                        raise
+                    self.game.say(f"what is at the fire place stays there for now: {self.refuge.refused}")
+                    return
             if self.game.state()["pos"] != at:
                 return
             names = [n for n in self.underfoot()
