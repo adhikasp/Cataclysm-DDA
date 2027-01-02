@@ -37,8 +37,14 @@ class Work(Part):
             where = r.get("category", "DEFAULTMODE")
             if where in ("DEFAULTMODE", until):
                 self.missing = " ".join((r.get("cannot_make") or {}).values())
-                # a walk that broke off on its way is not done, though the command itself went well
-                return r["ok"] and not (line.startswith("goto") and "interrupted" in str(r.get("stopped")))
+                # a walk that broke off on its way is not done, though the command itself went well: halfway to three planks in the
+                # next room a biter came into view far off, and "nothing like that on your own tile" was told as no planks there
+                if not (line.startswith("goto") and re.search("interrupted|hostile|you were hurt", str(r.get("stopped")))):
+                    return r["ok"]
+                if self.guard.threats(s := self.game.ask("state")):
+                    self.disturbed = True
+                    self.guard.settle(line, {**s, "stopped": r["stopped"]})
+                return False
             if where == "UILIST":
                 asked = str(r.get("menu", ""))
                 if "Treat which wound" in asked and line.startswith("pick "):  # it lies over the work, which begins once it is shut
@@ -72,6 +78,7 @@ class Work(Part):
                     self.game.ask("act YES")
                     self.disturbed = True
                     self.guard.settle(line, {**self.game.ask("state"), "stopped": "you were hurt"})
+                    self.disturbed = True  # the work done after that fight, pulping, took it back
                     return False
                 if (foul := re.search(r"You stand in ([^!]*)!", asked)) and self.air.GAS.match("DANGER: " + foul[1]):
                     self.game.ask("act YES")

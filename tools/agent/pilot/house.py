@@ -402,6 +402,12 @@ class House(Part):
             filled = self.notes.trips.setdefault("filled", [])
             stands = [[px + f["dx"], py + f["dy"], z] for f in self.game.ask("look 14").get("features", []) if re.search(self.HEAVY, f["name"], re.I)]
             filled[:] = [w for w in bare if w in stands or w in filled and tuple(w[:2]) not in seen]
+            if [*self.notes.trips.get("breach", ()), z] in filled:  # he was to move out for that one, from a den that hides the others
+                x, y, _z = self.notes.base_tile() or s["pos"]
+                near = [(away, w[:2]) for w in self.bare() if w[2] == z and (away := max(abs(w[0] - x), abs(w[1] - y))) <= self.NEAR]
+                self.notes.trips.pop("breach")
+                if near:
+                    self.notes.trips["breach"] = min(near)[1]
         return set(seen)
 
     def look_round(self):

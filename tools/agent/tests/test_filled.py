@@ -41,6 +41,15 @@ class Filled(unittest.TestCase):
         self.g.sight = 0
         self.assertEqual([], self.p.house.breaches())  # also from where he does not see it
 
+    def test_nobody_moves_out_for_it(self):
+        self.g.things = ((103, 100, "utility shelf"),)
+        self.p.notes.trips["breach"] = [103, 100]
+        self.p.house.breaches()
+        self.assertEqual("", self.p.lodging.open_at())
+        self.p.notes.trips.update(breach=[103, 100], bare=[[103, 100, 0], [97, 101, 0], [60, 60, 0]])
+        self.p.house.breaches()
+        self.assertEqual("@97,101", self.p.lodging.open_at())  # one that is open is told instead
+
     def test_it_is_one_again_when_the_shelf_is_gone_or_only_a_chair(self):
         self.g.things = ((103, 100, "utility shelf"),)
         self.p.house.breaches()
