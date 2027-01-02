@@ -423,6 +423,10 @@ class Body(Part):
         return "Groans or blows were heard near the house in the last ten minutes" if self.foes.heard(s) else \
             f"{self.foes.who_is_about()} was near the house {ago:.1f} hours ago" if 0 <= ago < 8 else "A portal storm is up"
 
+    def steps_home(self, s):
+        home = self.notes.base_tile() or s["pos"]
+        return max(abs(home[i] - s["pos"][i]) for i in (0, 1))
+
     def stays_in(self, s, why):
         """Whether he bears it behind his shut door. Asked each time, the small model sent him out to a soldier for a handful
         of nuts: so there is a question only when hunger or thirst do harm by themselves."""
@@ -430,10 +434,11 @@ class Body(Part):
             return True
         hole = self.house.breach() or next(iter(self.house.gaps), None)
         stays = self.mind.judge(
-            "hungry", f"{self.house.about(s)} {self.why_shut_in(s)}. He sits behind a shut door; food and drink stand in another room, "
-            + ("and the house has a hole through which they can walk in." if hole else "inside the same locked house."),
+            "hungry", f"{self.house.about(s)} {self.why_shut_in(s)}. He sits behind the shut door of the den and has nothing against it in there; the store is {self.steps_home(s)} steps away, "
+            + ("and the house has a hole through which they can walk in." if hole else
+               "inside the same locked house: on the way there nothing from outside gets at him."),
             f"The survivor is: {why}. Go there now?",
-            {"eat": "go for food and drink, and back", "wait": "stay behind the door, and go later"}, "eat") == "wait"
+            {"eat": "go for food and drink, bring some back for the next hours, and shut the door again", "wait": "stay behind the door, and go later"}, "eat") == "wait"
         if not stays:
             self.refuge.errand = self.sky.hours(s)
         return stays

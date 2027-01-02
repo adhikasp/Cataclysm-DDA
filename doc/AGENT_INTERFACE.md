@@ -56,7 +56,7 @@ or is cut short. `--json` prints the raw replies.
 | `route DX DY` | The way `travel` would take, without going |
 | `mark DX DY RADIUS NOTE`, `unmark DX DY` | Put a note on a map tile and mark that many tiles around it as dangerous; remove it |
 | `car TILE` | What is known of the vehicle there: parts, fuel, what is broken |
-| `take [TILE] all\|NAMES` | Pick up there, or from your own tile and those around it; NAMES separated by commas. `goto` it first if it is far. `take empty jug` takes only one with nothing in it |
+| `take [TILE] all\|NAMES` | Pick up there, or from your own tile and those around it; NAMES separated by commas. `goto` it first if it is far. `take empty jug` takes only one with nothing in it, `take 2 clean water` two of the bottles it stands in |
 | `haul [NAMES]` | Drag things along the ground that fit no bag, such as planks |
 | `drop [@X,Y] NAMES`, `drop [@X,Y] all [but NAMES]` | On your tile or one next to you. A number in front is an amount: `drop 2 nail`. Worn things and what is in hand too |
 | `eat`, `use`, `wear`, `takeoff`, `wield`, `read`, `reload`, `apart` + [@X,Y] NAME | With an item on you or in reach, or only what lies on that tile. The best fit counts: `water` is not soapy water, `pistol` not the holster with one in it |

@@ -48,6 +48,8 @@ class Water(Part):
         for at, names in list(self.notes.seen.items()):
             x, y, z = (int(n) for n in at.split(","))
             full = {m[1] for n in names if (m := re.match(r"(?:\d+ x )?([a-z][a-z \d.-]*?)\W* > (?:.* > )?(?:[\d.]+ ?m?L )?(?:clean )?water$", n))}
+            if self.refuge.of_den(x, y, z) and self.notes.trips.get("stock", 0) >= .5:
+                continue  # that is for the hours he cannot leave the den
             if z == bz and full and 1 < max(abs(x - bx), abs(y - by)) <= 14:
                 self.work.undisturbed(f"goto @{x},{y} 1")
                 self.work.undisturbed(f"take @{x},{y} " + ", ".join(sorted(full)))
@@ -204,7 +206,7 @@ class Water(Part):
         return True
 
     def draw(self, tank=None):
-        done, odd, drained = {}, False, False
+        done, odd, drained, beside = {}, False, False, None
         for _ in range(60):
             s = self.game.state()  # so that what comes near is seen to between two bottles
             if done and self.gear.load(s) > self.LADEN and not (self.house.shut_in(s) and self.glasses(False) < 4):  # he drinks it here
@@ -212,7 +214,11 @@ class Water(Part):
                 break
             r = self.game.ask("act examine")
             if "Examine terrain" in str(r.get("windows")):  # which tile: his own, or that of the tank
-                r = self.game.ask("act " + self.combat.STEPS[(tank[0] - s["pos"][0], tank[1] - s["pos"][1]) if tank else (0, 0)])
+                if beside is None:  # a toilet is drawn from as well from the next tile, and his own holds nothing then
+                    wet = [(i["dx"], i["dy"]) for i in self.game.ask("look 1 water").get("items", [])
+                           if any(re.match(r"(?:\d+ x )?(?:clean )?water \[", n) for n in i["names"])]
+                    beside = min(wet, key=lambda d: max(map(abs, d)), default=(0, 0))
+                r = self.game.ask("act " + self.combat.STEPS[(tank[0] - s["pos"][0], tank[1] - s["pos"][1]) if tank else beside])
             if "belongs to" in (r := self.notes.theirs(r)).get("stopped", ""):
                 raise Stop("no water to draw here: " + r["stopped"])
             menu = r.get("menu", {})
@@ -301,10 +307,10 @@ class Water(Part):
             i for i in look["items"] if max(abs(pos[0] + i["dx"] - base[0]), abs(pos[1] + i["dy"] - base[1])) <= 1)
 
     def water_left(self):
-        """What stands at the store and what is in his own pockets, in litres."""
+        """What stands at the store and in the den, and what is in his own pockets, in litres."""
         mine = [n for line in self.game.ask("inv water").get("inventory", []) for n in re.split(r", |: ", line)]
         found = [re.search(r"^(?:(\d+) x )?[^>]*> (?:([\d.]+) ?(m?)L )?(?:clean )?water$", n) for n in mine]
-        return self.litres() + sum(
+        return self.litres() + self.refuge.laid_by()[1] + sum(
             int(m[1] or 1) * float(m[2] or .25) / (1000 if m[3] else 1) for m in found if m)
 
     def vessel(self):

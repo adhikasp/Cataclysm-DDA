@@ -661,7 +661,7 @@ class Kitchen(Part):
             self.notes.trips["counted"], self.notes.trips["portions"], self.notes.trips["unroasted"] = now, round(total / 400), unroasted // 400
             self.notes.trips["brief"] = round(brief / 400)
             self.notes.trips_file.write_text(json.dumps(self.notes.trips))
-        return self.notes.trips.get("portions", 0)
+        return self.notes.trips.get("portions", 0) + int(self.refuge.laid_by()[0] // 400)
 
     @staticmethod
     def left(hazard, now):

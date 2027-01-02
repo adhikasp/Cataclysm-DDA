@@ -1877,11 +1877,15 @@ wait_result take_items( const std::string &line, const std::vector<std::string> 
                 return lcmatch( name, part ) && lcmatch( part, name );
             };
             const bool exact = std::any_of( pile.begin(), pile.end(), is_it );
-            for( const item_location &loc : pile ) {
+            for( item_location loc : pile ) {
                 if( part.empty() || !( exact ? is_it( loc ) : lcmatch( plain_name( *loc ), part ) ) ||
                     ( hollow && !( loc->is_watertight_container() && loc->is_container_empty() &&
                                   loc->get_volume_capacity() >= 250_ml ) ) ) {
                     continue;
+                }
+                // "clean water" is carried in what it stands in, and no empty bottle comes along
+                if( loc->made_of_from_type( phase_id::LIQUID ) && loc.has_parent() ) {
+                    loc = loc.parent_item();
                 }
                 if( u.has_weapon() && !u.can_stash_partial( *loc ) && !left_to_its_owner( *loc ) ) {
                     no_room.push_back( loc.get_item() );
