@@ -115,6 +115,8 @@ class Errands(Part):
         about = self.house.about(s)
         if self.house.put_off or self.water.kept_from(s):  # the wood is quiet, the way out of the door is not
             quiet = []
+        elif not quiet and "friend" in tasks and self.body.worst_hp(s) >= 4:  # a companion does not find the way home alone
+            quiet = ["friend"]
         task = self.choose("day", about + " More food in store is wanted, and good health.",
                            "What should the survivor do with this part of the day?", tasks, "rest and heal in the house" +
                            ("" if self.sky.when() == "day" else " until dark, when houses and shops can be looted unseen"),

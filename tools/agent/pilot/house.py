@@ -868,6 +868,8 @@ class House(Part):
         """Just go there."""
         if not self.notes.base_file.exists():
             raise Stop("no base yet, set it with `auto base`")
+        if self.walking.away(s := self.game.state()):  # together, or the others lose sight of him at the first corner
+            self.people.regroup(self.people.along(s))
         with self.guard.on_the_way():
             self.come_in()
         try:

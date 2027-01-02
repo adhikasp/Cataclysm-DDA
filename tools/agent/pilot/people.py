@@ -100,7 +100,9 @@ class People(Part):
             known = self.notes.trips["people"].setdefault(c["name"], {"follower": False, "stands": "", "at": s["pos"]})
             known["seen"] = self.sky.hours(s)
             known["last"] = [s["pos"][0] + c["dx"], s["pos"][1] + c["dy"], s["pos"][2] + c.get("dz", 0)]
-            if c["dist"] <= self.BESIDE and not c.get("dz"):
+            home = self.notes.base_tile()  # a wall between them does not matter there
+            if c["dist"] <= self.BESIDE and not c.get("dz") or home and c.get("follows") and \
+                    max(abs(known["last"][i] - home[i]) for i in (0, 1)) <= 15:
                 known.pop("lost", None)
                 known.pop("sought", None)
             if c.get("follows") and not known["follower"]:
@@ -226,19 +228,59 @@ class People(Part):
         """To where a companion was seen last, and home again together."""
         known = self.notes.trips["people"][name]
         known["sought"] = known.get("sought", 0) + 1
-        self.walking.go("@{},{}".format(*known["last"][:2]))
-        for _ in range(3):  # they walk about, or stand behind a fence
+        try:
+            self.walking.go("@{},{}".format(*known["last"][:2]))
+        except Stop as e:
+            if "cannot get to" not in str(e):
+                raise
+        broke = False
+        for _ in range(4):  # they walk about, or stand on that very tile, behind a fence
             s = self.game.state()
             self.welcome(s)
             c = next((c for c in self.mates(s, 60) if c["name"] == name), None)
-            if not c or c["dist"] <= self.BESIDE or self.foes.hostiles(s, 12):
+            if not c or c["dist"] <= self.BESIDE and (broke or not self.walled(s, c)) or self.foes.hostiles(s, 12):
                 break
-            self.game.do("goto @{},{} 2".format(*known["last"][:2]))
+            if not self.game.do("goto @{},{} 2".format(*known["last"][:2]))["ok"] or self.walled(s, c):
+                broke = self.breach(name) or broke
+                self.wait_for([name], 3)
         if not c:
             self.game.say(f"{name} is not there any more")
         elif c.get("mood") != "Following" and self.order("Tell .* to follow", name):
             self.game.say(f"{name} comes along again")
         self.house.home()
+
+    def walled(self, s, c):
+        """Whether fence wire stands right beside that companion, who does not step over it."""
+        (rx, ry), rows = s["map_radius"], s["map"]
+        x, y = c["dx"] + rx, c["dy"] + ry
+        return any(rows[j][i] == "^" for j in range(max(0, y - 2), min(len(rows), y + 3)) for i in range(max(0, x - 2), min(len(rows[0]), x + 3)))
+
+    def breach(self, name):
+        """Break the wire between the survivor and that companion, for it holds them and cuts whoever steps over. Whether it lies."""
+        s = self.game.state()
+        c = next((c for c in self.mates(s, 60) if c["name"] == name), None)
+        if not c or self.foes.hostiles(s, 20):
+            return False
+        (px, py, _z), (rx, ry), rows = s["pos"], s["map_radius"], s["map"]
+        wire = {(i - rx, j - ry) for j, row in enumerate(rows) for i, ch in enumerate(row) if ch == "^"}
+        far = lambda x, y: max(abs(x - c["dx"]), abs(y - c["dy"]))
+        sides = [(far(x, y) + max(abs(x), abs(y)) / 10, x, y, x - dx, y - dy, dx, dy) for x, y in wire if far(x, y) <= 8
+                 for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)) if (x - dx, y - dy) not in wire and (x + dx, y + dy) not in wire]
+        for _far, x, y, a, b, dx, dy in sorted(sides)[:8]:
+            at = [px + a, py + b]
+            if self.game.state()["pos"][:2] != at and not self.game.do(f"goto @{at[0]},{at[1]}")["ok"] or self.game.state()["pos"][:2] != at:
+                continue  # that is the side the companion is on
+            for _ in range(3):
+                self.game.ask("act smash")
+                r = self.game.ask(f"act {self.combat.STEPS[dx, dy]}")
+                if r.get("category") == "YESNO":  # "Keep smashing until destroyed?"
+                    r = self.game.ask("act YES")
+                self.game.close()
+                s = self.game.state()
+                if s["map"][ry + dy][rx + dx] != "^":
+                    self.game.say(f"broke the fence @{px + x},{py + y} that kept {name}")
+                    return True
+        return False
 
     def mouths(self):
         """How many live on the stores: the survivor, and every companion seen in the last three days."""
