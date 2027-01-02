@@ -118,6 +118,8 @@ class Guns(Part):
             miss = re.search(r"Miss: *(\d+)%", m[3])
             if miss and m[1] in self.AIMED:
                 found[m[1]] = (int(m[2]), 100 - int(miss[1]), " ".join(re.findall(r"\w+: *\d+%", m[3])))
+        if not found:  # seen, but behind something that stops a bullet: the log has to say so
+            self.game.say(f"no line of fire: the aiming window names {(re.search(r'Targets: *([0-9]+)', text) or [0, 'no'])[1]} targets")
         return found, target[1].strip() if target else ""
 
     def shoot(self, mode):

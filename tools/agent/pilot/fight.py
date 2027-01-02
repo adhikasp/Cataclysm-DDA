@@ -191,6 +191,9 @@ class Fight(Part):
         t.in_hand = bool(t.guns) and self.guns.plain(t.guns[0][1]) in self.guns.plain(s["wielding"])
         t.jammed = t.in_hand and self.jammed(s["wielding"])
         t.odds = self.foes.odds(s, foes, t.sides <= 1, loaded=t.in_hand and not t.jammed) + t.hidden
+        # and with his own weapon in place of the gun; the harm that the game names is that of the gun as a club
+        t.bare = self.foes.odds({**s, "wielding": self.weapon or "nothing"}, [{k: v for k, v in c.items() if k != "harm"} for c in foes],
+                                t.sides <= 1, loaded=False) + t.hidden if t.in_hand else t.odds
         # the loaded gun, in hand or in the pack, and what they are worth against it; and whether it has to be used: nobody
         # leaves a quick one behind, and he ran two laps around his own house with thirty rounds on his back
         ready = [g for g in t.guns if not (t.jammed and self.guns.plain(g[1]) in self.guns.plain(s["wielding"]))]
