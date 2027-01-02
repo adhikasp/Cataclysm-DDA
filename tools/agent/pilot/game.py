@@ -202,9 +202,9 @@ class Game(Part):
 
     @staticmethod
     def question(r):
-        """The text of the window on top."""
-        windows = r.get("windows") or [{}]
-        return str(windows[-1])
+        """What the window on top says. Its name in front once kept "Heard whump!" from being known for what it was."""
+        top = (r.get("windows") or [{}])[-1]
+        return " ".join(top.get("lines", [])) or str(top or "")
 
     def close(self):
         """Close whatever menus are open."""

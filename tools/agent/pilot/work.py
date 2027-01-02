@@ -10,6 +10,12 @@ class Work(Part):
     def start(self):
         self.missing = ""  # what the last piece of work lacked
 
+    def heed(self, asked, s):
+        """Blows at the very door he sits behind end whatever he does there, sleep too; those farther off do not."""
+        if asked.startswith("Heard") and self.machine.heeds_alarms() and self.refuge.pressed(s):
+            self.game.ask("act YES")
+            raise Alarm("the door he sits behind is being beaten down")
+
     def activity(self, line, other="stop", until="DEFAULTMODE"):
         """Do something long, going on through its questions unless an enemy is close. It is done when @p until is shown.
         Any other question is left to the caller, or refused with other="no"."""
@@ -71,9 +77,7 @@ class Work(Part):
                     self.game.ask("act YES")
                     self.body.in_need = True
                     return False
-                if asked.startswith("Heard") and self.machine.heeds_alarms() and self.refuge.pressed(self.game.ask("state")):
-                    self.game.ask("act YES")
-                    raise Alarm("the door he sits behind is being beaten down")
+                self.heed(asked, self.game.ask("state"))
                 if self.house.storm_at_work():
                     self.game.ask("act YES")
                     return False
