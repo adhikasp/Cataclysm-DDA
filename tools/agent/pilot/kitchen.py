@@ -689,12 +689,13 @@ class Kitchen(Part):
 
     def food_left(self):
         """Portions of 400 kcal at home that are eaten gladly, counted from the eating menu when he is there, else as
-        last counted: names alone took soy sauce, flowers and a cheese long gone for five meals, and he starved on them."""
+        last counted: names alone took soy sauce, flowers and a cheese long gone for five meals, and he starved on them.
+        The menu reaches one tile: from the step beside the store the full cupboard was "0 portions"."""
         base, s = self.notes.base_tile(), self.game.state()
         now = self.sky.hours(s)
         if not base:
             return 0
-        if s["pos"][2] == base[2] and max(abs(s["pos"][i] - base[i]) for i in (0, 1)) <= 1 and \
+        if s["pos"] == [*base] and \
                 s.get("category", "DEFAULTMODE") == "DEFAULTMODE" and not 0 <= now - self.notes.trips.get("counted", -99) < .1:
             found = self.pantry()[0]
             self.game.close()
