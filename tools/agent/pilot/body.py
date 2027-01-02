@@ -444,6 +444,14 @@ class Body(Part):
 
     BEARS = 1.5  # hours of great thirst behind the shut door, with water at the store, before it is thought over
 
+    def none_there(self, s, why):
+        """Whether harmful thirst is all that drives him out, and the store is known to hold nothing against it: then the way to the
+        water is the question. Parched he was asked only whether to go five steps for food and drink, into an open house, and
+        "eat" was the rule, for a store that had been dry for a day."""
+        settled = "parched" not in why.lower() and self.sky.hours(s) < self.notes.trips.get("water_light", -99)
+        return bool(re.search("dehydr|parched", why, re.I)) and not re.search("famish|starv", why, re.I) and \
+            self.notes.trips.get("stock", 9) < .25 and not settled
+
     def stays_in(self, s, why):
         """Whether he bears it behind his shut door. Asked each time, the small model sent him out to a soldier for a handful
         of nuts: so there is a question only when hunger or thirst do harm by themselves, or when he is very thirsty in a whole and
@@ -455,6 +463,8 @@ class Body(Part):
         thirst = not re.search("famish|starv", why, re.I)
         if thirst and not re.search("parched", why, re.I) and self.sky.hours(s) < self.notes.trips.get("water_light", -99):
             return True  # there is none at the store, and that was settled until first light
+        if self.none_there(s, why):
+            return True
         hole = self.house.breach() or self.notes.trips.get("breach") or next(iter(self.house.gaps), None)
         if re.search("very thirsty", why, re.I) and (hole or self.foes.heard(s)):
             now = self.sky.hours(s)
@@ -467,8 +477,7 @@ class Body(Part):
         stays = self.mind.judge(
             "hungry", f"{self.house.about(s)} {self.why_shut_in(s)}. He sits behind the shut door of the den and has nothing against it in there; the store is {self.steps_home(s)} steps away, "
             + ("and the house has a hole through which they can walk in." if hole else
-               "inside the same locked house: on the way there nothing from outside gets at him.")
-            + (" No clean water is left at the store." if thirst and self.notes.trips.get("stock", 9) < .25 else ""),
+               "inside the same locked house: on the way there nothing from outside gets at him."),
             f"The survivor is: {why}. Go there now?",
             {"eat": "go for food and drink, bring some back for the next hours, and shut the door again", "wait": "stay behind the door, and go later"}, "eat") == "wait"
         if not stays:
@@ -592,7 +601,8 @@ class Body(Part):
                 if shut and self.stays_in(s, why):
                     self.game.say(f"{why}, but {self.why_shut_in(s)}: stays behind the door for now")
                     failed.add(why)
-                    full.add(why)
+                    if not self.none_there(s, why):
+                        full.add(why)
                     continue
                 if options is DRINK and near and not boiled and not self.refuge.kept_in(s) and not self.water.boiling and not self.foes.hostiles(s, 15) and \
                         not self.water.drinkable() and self.water.glasses(False) >= 2:

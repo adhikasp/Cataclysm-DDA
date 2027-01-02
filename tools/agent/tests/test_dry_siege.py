@@ -54,14 +54,24 @@ class DrySiege(unittest.TestCase):
         self.assertEqual([], asked)
 
     def test_settled_until_light_he_is_not_sent_to_the_store_for_water_it_has_not(self):
-        for hours, why, asks in ((3, "Dehydrated", False), (3, "Dehydrated, Famished", True), (3, "Parched", True), (-1, "Dehydrated", True)):
+        for hours, why, asks in ((3, "Dehydrated", False), (3, "Dehydrated, Famished", True), (3, "Parched", False), (-1, "Dehydrated", False)):
             with self.subTest(hours=hours, why=why):
                 p, told = self.start({}, pos=[100, 90, 0], thirst="Dehydrated"), []
                 p.notes.trips |= {"stock": 0, "water_light": p.sky.hours(p.game.state()) + hours}
                 p.mind.judge = lambda _key, text, *_a, **_k: told.append(text) or "wait"
                 self.assertTrue(p.body.stays_in(p.game.state(), why))
                 self.assertEqual(asks, bool(told))
-                self.assertEqual(asks and "Famished" not in why, "No clean water is left" in "".join(told))
+
+    def test_parched_with_a_dry_store_the_way_to_the_water_is_the_question(self):
+        for stock, dry in ((0, True), (1, False)):
+            with self.subTest(stock):
+                p = self.start({}, pos=[100, 90, 0], thirst="Parched")
+                p.notes.trips["stock"] = stock
+                p.foes.stalked, p.water.from_den = lambda *_a: True, lambda *_a: False
+                p.mind.judge = lambda *_a, **_k: "wait"
+                p.refuge.kept_in = lambda *_a: "badly hurt"
+                p.body.meet_needs()
+                self.assertEqual(dry, "Parched" in p.body.lacking)
 
     def listening(self, answer="listen", heard=True, pos=(100, 90, 0), **state):
         """The state that minds who is about before he opens the den for water, and what came of it."""
