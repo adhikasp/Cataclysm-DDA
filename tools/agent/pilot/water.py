@@ -1,6 +1,7 @@
 """Finding, fetching, cleaning and keeping water."""
 import json
 import re
+from contextlib import contextmanager
 
 from .part import Died, Fenced, Part, Stop
 from .skills import skill
@@ -29,6 +30,7 @@ class Water(Part):
         self.stock = None
         self.settled = False  # whether it was already decided that he goes for water now
         self.bagged = False
+        self.tow = None  # the empty can that fits no bag, and follows him to the water along the floor
 
     def pour(self, lines):
         """What was made goes into the biggest thing in the menu that is neither pot nor bag to wear."""
@@ -435,7 +437,8 @@ class Water(Part):
                 self.large_first()
                 for size in re.split(r", (?=\d)", self.EMPTIES, maxsplit=3):  # one list is taken in the order things lie in: the small ones filled the bag
                     self.work.undisturbed("take " + size)
-            if not self.empties(False) and not self.desperate:  # three walks to the pond brought nothing home
+                self.tow = self.too_big()
+            if not self.empties(False) and not self.tow and not self.desperate:  # three walks to the pond brought nothing home
                 self.notes.trips["water_waits"] = self.sky.hours(self.game.state())
                 raise Stop("no room on him for even one empty bottle: a bag is wanted before water")
         hx, hy, hz = self.notes.base_tile()
@@ -492,6 +495,8 @@ class Water(Part):
             try:
                 if not tried:
                     self.notes.keep_save()
+                    if self.tow and self.walking.grab(self.tow, "{},{}".format(*self.notes.store_tile())).get("ok"):
+                        self.game.say(f"drags the {self.tow} along")
                 here = state["pos"]
                 self.gear.goggles(self.sky.dark(state, -0.5))
                 far = (x // 24 - here[0] // 24, y // 24 - here[1] // 24)
@@ -499,10 +504,13 @@ class Water(Part):
                     self.walking.go(f"{far[0]} {far[1]}")
                 there = [x, y, next(z for _much, a, b, z in spots if (a, b) == (x, y))]
                 if (x, y) in words:
-                    self.fill(there)
+                    self.walking.walk_to(there, 1)
+                    with self.tow_down():
+                        self.fill(there)
                 else:
                     self.walking.walk_to(there)
-                    self.fill()
+                    with self.tow_down():
+                        self.fill()
                 if lots := self.looting.food_seen().get((x // 24, y // 24)):  # the food seen there comes along
                     self.wilds.gather(lots)
                 break
@@ -516,12 +524,34 @@ class Water(Part):
                 if chased or not self.errands.chosen and not self.desperate:
                     break
         self.errands.over()
+        if self.walking.dragged:  # to the store itself, before anything else is done at home
+            self.house.home()
+            self.walking.let_go(self.game.state()["pos"] == self.notes.store_tile())
         self.gear.stash()
         if self.bagged:  # it hinders in a fight, and is worn for the water alone
             self.work.undisturbed("takeoff duffel bag")
             self.bagged = False
         self.house.to_den()
         self.body.needs()
+
+    def too_big(self):
+        """The largest empty can or jug that stayed on the floor because no bag takes it, unless one as large came along. Aug 29: a can
+        of ten litres did not go into a sling of ten, and the walk of two hours brought home one and a quarter."""
+        size = lambda n: next((much for kind, much in self.HOLDS.items() if kind in n), 0)
+        here = [n for i in self.game.ask("look 1").get("items", []) if (i.get("dx"), i.get("dy")) == (0, 0) for n in i["names"]]
+        left = re.sub(r"^\d+ x ", "", max((n for n in here if self.EMPTY.search(n)), key=size, default=""))
+        return left if size(left) > max(3, *map(size, self.empties(False)), 0) else None
+
+    @contextmanager
+    def tow_down(self):
+        """What was dragged to the water lies beside him while he fills it, and comes along again."""
+        load = self.walking.dragged
+        self.walking.let_go()
+        try:
+            yield
+        finally:
+            if load:
+                self.walking.grab(*load)
 
     def big_bag(self):
         """Put on a duffel bag from the store for the empty jugs: no pocket holds more than one of them."""

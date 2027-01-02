@@ -80,7 +80,7 @@ class Water(unittest.TestCase):
                 p.notes.trips["water"] = [[1541, 1066, 0]]
                 p.house.home = p.house.to_den = p.water.big_bag = p.notes.keep_save = p.body.needs = p.gear.stash = lambda *_a: None
                 p.work.undisturbed = lambda *_a, **_k: True
-                p.water.empties, p.water.water_left = lambda *_a: 3, lambda: 0
+                p.water.empties, p.water.water_left = lambda *_a: ["glass jar"] * 3, lambda: 0
                 p.places.way_facts = lambda x, y: "a short way"
                 p.house.left_open = lambda _s: [[1470, 1052]]
                 p.house.lock_up = lambda p=p: setattr(p.house, "put_off", "the zombie runner is 16 m off")
@@ -155,6 +155,38 @@ class Water(unittest.TestCase):
         p.notes.keep_save = p.body.needs = p.gear.stash = lambda *_a: None
         p.water.fetch_water()
         self.assertEqual(went, [[1494, 916, 0], "fill", "home"])
+
+    def test_a_can_that_fits_no_bag_is_dragged(self):
+        """Aug 29: the can of ten litres did not fit the sling of ten, and the walk brought home one litre and a quarter."""
+        for lying, carried, tow in ((["plastic jerrycan", "glass jar"], "glass jar", "plastic jerrycan"), (["plastic jerrycan"], "steel jerrycan", None),
+                                    (["glass jar"], "plastic tupperware", None), (["plastic jerrycan > 10L water"], "glass jar", None)):
+            with self.subTest(lying=lying, carried=carried):
+                p, did = pilot(Game(pos=[1473, 1047, 0], thirst="Thirsty")), []
+                p.notes.base_tile = p.notes.store_tile = lambda: [1473, 1047, 0]
+                p.notes.trips["water"] = [[1541, 1066, 0]]
+                usual = p.game.ask
+
+                def ask(line, *a, lying=lying, carried=carried, did=did, usual=usual, **k):
+                    if line.startswith("haul"):
+                        did.append(line)
+                        return {"ok": True}
+                    if line.startswith("look 1"):
+                        return {"ok": True, "center": [1473, 1047, 0], "features": [], "items": [{"dx": 0, "dy": 0, "names": lying}]}
+                    return {"inventory": ["sling > 1 item: " + carried]} if line.startswith("inv") else usual(line, *a, **k)
+                p.game.ask = ask
+                p.house.home = lambda did=did: did.append("home")
+                p.house.to_den = p.notes.keep_save = p.body.needs = p.gear.stash = p.water.large_first = p.water.big_bag = lambda *_a: None
+                p.work.undisturbed = lambda *_a, **_k: True
+                p.walking.go = lambda _where, did=did: did.append("go")
+                p.walking.walk_to = lambda _at, *_a: None
+                p.water.fill = lambda did=did: did.append("fill")
+                p.water.water_left = lambda: 0
+                p.places.way_facts = lambda x, y: "a short way"
+                p.mind.judge = lambda _k, _s, _q, options, default, **_more: default
+                p.water.fetch_water()
+                while did[0] == "home":
+                    did.pop(0)
+                self.assertEqual(did, ["haul " + tow, "go", "haul", "fill", "haul " + tow, "home", "haul"] if tow else ["go", "fill"])
 
     def test_no_waiting_beside_a_shelf(self):
         p, asked = self.p, []
