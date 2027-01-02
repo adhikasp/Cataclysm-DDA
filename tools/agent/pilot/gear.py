@@ -4,7 +4,7 @@ import json
 import re
 from contextlib import contextmanager
 
-from .loose import ARMS, BAGS, TAKEN_OFF
+from .loose import ARMS, BAGS, TAKEN_OFF, UNPACK
 from .part import Died, Interrupted, Part, Stop
 from .skills import skill
 from .tables import among, BAG, CLOTHES, GUN
@@ -14,6 +14,7 @@ class Gear(Part):
     """What is worn, wielded and carried."""
 
     BLADES = r"knife|cleaver|machete|sword|dagger|hatchet"  # as good as nothing against armour
+    TOOLS = "binocular|goggles|flashlight|lantern|lamp|radio|camera|phone|laptop|tablet|mp3|battery"  # the game gives blows for them too
     NEVER = ""  # weapons this character does not fight with
     TRIED = 12  # weapons, one after the other: with one good arm the game refuses the heavy ones, which takes no time
     SHAFT = "long pointy stick|long stick"
@@ -105,7 +106,7 @@ class Gear(Part):
         best = []
         for text in self.game.ask("gear").get("weapons", []):
             m = re.match(r"(.*) \((wielded|carried|nearby)\): .*Vs. Agile ([\d.]+), Vs. Armored ([\d.]+), .*?([\d.]+)% of stamina", text)
-            if m and not re.search("stun gun|" + self.BROKEN, m[1]) and not among(self.NEVER, m[1]):  # breath runs out long before the enemies do
+            if m and not re.search(f"stun gun|{self.TOOLS}|{self.BROKEN}", m[1], re.I) and not among(self.NEVER, m[1]):  # breath runs out long before the enemies do
                 agile, armoured, cost = (float(n) for n in m.groups()[2:])
                 # a kitchen blade cuts bare skin well and does nothing at all to a shell or a uniform
                 good = armoured if hard else .8 * agile + .4 * armoured
@@ -594,7 +595,16 @@ class Gear(Part):
 
     @skill("stash")
     def stash(self):
-        """Carry the loot home and drop all but the everyday kit."""
+        """Carry the loot home and drop all but the everyday kit. With something after him he keeps it all on him and goes
+        straight behind the den's door: for 41 seconds he sorted his bags, and they stood in the yard by then."""
+        if self.notes.den_tile() and self.foes.stalked(self.game.ask("state")):
+            self.torch = None
+            self.flashlight(False)
+            self.goggles(False)
+            if self.loose.unpacked:
+                self.loose.note(UNPACK, ["his load"], at=self.notes.store_tile() or self.notes.base_tile())
+            self.game.say("the bags wait: " + self.foes.who_is_about())
+            return self.house.to_den()
         self.house.home()
         self.torch = None
         self.flashlight(False)
@@ -602,6 +612,7 @@ class Gear(Part):
         self.guns.reload("flashlight (off")
         r = self.game.do("drop all but " + ", ".join(self.inventory.keeps()))
         self.game.say(r.get("note", r.get("error", "")))
+        self.loose.done(UNPACK, "his load")
         self.inventory.fresh()
         self.lighten()
         self.arm()

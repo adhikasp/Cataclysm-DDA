@@ -46,6 +46,10 @@ class Errands(Part):
     def unwound(self):
         self.chosen = False
 
+    def over(self):
+        """He is home, or driven back: what was allowed for the sake of the trip is so no longer."""
+        self.chosen = False
+
     @contextmanager
     def meant(self):
         """A trip picked with all that is known of its way: the old marks of danger beside it no longer forbid it."""

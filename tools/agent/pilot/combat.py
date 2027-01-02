@@ -295,6 +295,7 @@ class Combat(Part):
             self.notes.mark()
             return
         self.weighed = 0
+        self.foes.after_him(s, foes)
         raise Stop(f"too many on the way: {self.foes.describe(s, foes)}")
 
     def delayed(self, s, target, place=None):
@@ -313,6 +314,7 @@ class Combat(Part):
                 self.shied = []
                 return
             self.bound = None
+            self.foes.after_him(s, foes)
             raise Stop(f"gave up the way {target}: turned back {len(self.shied)} times from {names}")
         if max(abs(a - b) for a, b in zip(s["pos"], self.held_at)) >= 12:  # he does get on, if in short stretches
             self.held_up, self.held_at = 0, s["pos"]

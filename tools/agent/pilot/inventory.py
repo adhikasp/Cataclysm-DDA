@@ -5,7 +5,7 @@ from dataclasses import dataclass, replace
 
 from .part import Part, Stop
 from .skills import skill
-from .tables import among, ENOUGH, INSETS, KIT
+from .tables import among, ENOUGH, GUN, INSETS, KIT
 
 
 @dataclass(frozen=True)
@@ -109,6 +109,8 @@ class Inventory(Part):
         shoot, and the spare weapon. @return ([what stays, as `drop all but` wants it], [Thing: what he carries beyond that])."""
         left_at_home, spare = self.notes.trips.get("kit_left", {}), self.notes.trips.get("spare")
         rows = [(names, n) for _why, names, n in self.kit() + INSETS] + [([name], 0) for name in self.guns.armoury()] + ([([spare], 1)] if spare else [])
+        if blade := re.search(GUN, self.game.ask("state").get("wielding", ""), re.I) and self.gear.for_blows():
+            rows.append(([self.full(blade)], 1))  # with the rifle in hand his hatchet counted as loot, and was put away with it
         over, stays = {i: t.count for i, t in enumerate(things) if t.where != "near"}, {}
         for names, n in rows:
             for name in names:

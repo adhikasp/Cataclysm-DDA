@@ -10,6 +10,7 @@ class Foes(Part):
     """Who is around, what they can do, and how a fight against them would go."""
 
     HEARD = re.compile(r"You hear .*(moan|groan|grunt|wheez|gasp|shuffl|growl|shriek)", re.I)
+    FOLLOW = 60  # tiles from home: nearer than that, even the slow come after him to the door
     GUNMEN = r"feral (soldier|militia|guard|cop|police|sniper|sapper)"
     ARMOURED = r"\bcop\b|hazmat|fireman|firefighter|soldier|swat|guard|skelet|armou?red|hulk|brute|riot|armor|bio-op|pupating"
     SHOOTS = "thorny|spitter|shocker|feral|turret|soldier"
@@ -161,13 +162,31 @@ class Foes(Part):
     def stalked(self, s):
         """Whether one of those that nobody outruns, or that shoot, was about in the last two hours."""
         now = self.sky.hours(s)
-        if any(re.search(self.house.SHUT_OUT, c["name"], re.I) for c in self.hostiles(s, 20)) or \
-                any(re.search(self.GUNMEN, c["name"], re.I) for c in self.hostiles(s, 30)):
-            self.notes.trips["stalked"] = now
-            self.notes.trips_file.write_text(json.dumps(self.notes.trips))
+        if near := [c["name"] for c in self.hostiles(s, 30) if re.search(self.GUNMEN, c["name"], re.I) or
+                    c["dist"] <= 20 and re.search(self.house.SHUT_OUT, c["name"], re.I)]:
+            self.about(now, near)
         if "portal storm" in s.get("weather", "").lower() or self.heard(s):
             return True
         return abs(now - self.notes.trips.get("stalked", -99)) < (8 if self.sky.dark(s) else 2)
+
+    def about(self, now, names):
+        """These are near the house, or will be soon."""
+        self.notes.trips.update(stalked=now, stalkers=sorted(set(names)))
+        self.notes.trips_file.write_text(json.dumps(self.notes.trips))
+
+    def after_him(self, s, foes):
+        """A trip was broken off because of those. What is quick, or not far from home, comes there behind him: so the trip is
+        over, with all that it allowed him, and the house is a place to hide in. He ran home from seven, shut two doors,
+        and opened the den again at once to count the water."""
+        home = self.notes.base_tile()
+        if home and foes and (max(abs(home[i] - s["pos"][i]) for i in (0, 1)) <= self.FOLLOW or any(self.pace(c) >= 1.25 for c in foes)):
+            self.errands.over()
+            self.about(self.sky.hours(s), [c["name"] for c in foes])
+
+    def who_is_about(self):
+        """Who was seen there last, in words."""
+        names = self.notes.trips.get("stalkers")
+        return f"Danger ({', '.join(names[:5])})" if names else "Something quick, or armed,"
 
     def heard(self, s, minutes=10):
         """Whether something groaned or struck at the house just now, by the game's own list of messages: a pilot that was
@@ -192,10 +211,11 @@ class Foes(Part):
         return here, there
 
     def recent(self, s, minutes):
-        """What the game told in the last minutes, without the time."""
+        """What the game told in the last minutes, without the time. Thirty lines are not enough: loading a magazine and a
+        walk over his own stores filled them, and the groans at the door had gone by unread."""
         if not (clock := self.seconds(s.get("time", ""))):
             return
-        for line in self.game.ask("messages 30").get("messages", []):
+        for line in self.game.ask("messages 90").get("messages", []):
             at, _, text = line.partition("M ")
             if (when := self.seconds(at + "M")) is not None and (clock - when) % 86400 <= 60 * minutes:
                 yield text

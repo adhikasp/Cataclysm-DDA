@@ -5,7 +5,7 @@ import traceback
 from .loose import TAKEN_OFF
 from .machine import Chore, Outing, State
 from .may import ALL, HOME, INSIDE, NOTHING, STEPS, WORK, May, told
-from .part import Died, Part, Stop
+from .part import Died, Fenced, Part, Stop
 from .refuge import Hammered, Recovering
 from .skills import skill
 
@@ -246,9 +246,13 @@ class Laden(State):
 
     def wanted(self, now):
         load = self.gear.load(now.s)
-        return f"carrying {load}%" if load >= self.MUCH and not now.away and not self.foes.hostiles(now.s, 15) else None
+        if now.away or self.foes.hostiles(now.s, 15):
+            return None
+        return f"carrying {load}%" if load >= self.MUCH else None if self.loose.unpacked else "the last load is not put away yet"
 
     def act(self, now):
+        if self.notes.den_tile() and self.foes.stalked(now.s):
+            raise Fenced(f"the bags wait: {self.foes.who_is_about()} was near")
         self.gear.stash()
 
 
