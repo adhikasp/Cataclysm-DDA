@@ -61,6 +61,15 @@ class Game(Part):
         if self.ask("state").get("category") in ("UILIST", "INVENTORY", "POPUP_WAIT"):
             self.close()
 
+    def past_mate(self, line, r):
+        """A companion in a doorway stops every walk, and one on guard may stand there all day: change places. @return the last reply."""
+        for _ in range(12 if line.startswith(("goto", "travel")) else 0):
+            named = r.get("error", "") if "stands in the only way" in r.get("error", "") else ""
+            if not named and "NPC in the way" not in str(r.get("messages")) or not self.people.swap_places(named):
+                break
+            r = self.ask(line)
+        return r
+
     def do(self, line):
         if line.startswith(("goto", "travel")):
             self.walking.gait()
@@ -68,10 +77,7 @@ class Game(Part):
         if "only works on the main map" in r.get("error", "") and r.get("category") in ("POPUP_WAIT", "UILIST"):
             self.dismiss()  # a notice that the command before left open would swallow all that follow
             r = self.ask(line)
-        for _ in range(12):  # a companion in a doorway stops every walk
-            if not line.startswith(("goto", "travel")) or "NPC in the way" not in str(r.get("messages")) or not self.people.swap_places():
-                break
-            r = self.ask(line)
+        r = self.past_mate(line, r)
         self.messages += [m for m in r.get("messages", []) if "safe mode" not in m]
         for n in r.get("noticed", []):  # food and ripe plants passed on a walk
             self.noticed[n["x"], n["y"], n["z"]] = n["name"]

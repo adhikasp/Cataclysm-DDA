@@ -305,11 +305,11 @@ class People(Part):
         self.game.close()
         return False
 
-    def swap_places(self):
-        """Change places with the companion who stands in the way. @return whether it was done."""
+    def swap_places(self, named=""):
+        """Change places with the companion who stands in the way, and is @p named in what the game says, if it says so. @return whether it was done."""
         before = self.game.ask("state")
         for c in self.mates(before, 1):
-            if self.hand_on(c):
+            if (not named or c["name"] in named) and self.hand_on(c):
                 self.game.ask("pick Swap positions")
                 self.game.close()
                 if self.game.ask("state")["pos"] != before["pos"]:

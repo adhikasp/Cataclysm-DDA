@@ -23,7 +23,7 @@ class Work(Part):
     def long_work(self, line, other, until):
         self.body.in_need = self.kitchen.too_full = False
         self.missing = ""
-        r, no_vessel = self.game.ask(line), False
+        r, no_vessel = self.game.past_mate(line, self.game.ask(line)), False
         # a wound that bleeds hurts by itself, and half a bandage stops nothing
         staunching = re.match("pick .*(staunch|emergency bandage|pressure)", line, re.I)
         for _ in range(300 if staunching else 60):
