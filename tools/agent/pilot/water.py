@@ -178,11 +178,36 @@ class Water(Part):
             if lit:
                 self.gear.flashlight(False)
 
+    def from_den(self, s):
+        """Shut in and thirsty: what stands in the den itself, in a toilet or a tub, is drawn and made clean, without opening the
+        door. He dried out to "dehydrated" two steps from six litres, with the tablets for them in his pack. @return whether he moved."""
+        if self.glasses(True):
+            return False
+        (px, py, _z), door = s["pos"], self.house.den_door(s)
+        room = self.house.spread(s, [(0, 0)], *([(door[0] - px, door[1] - py)] if door else []))
+        full = [(i["dx"], i["dy"]) for i in self.game.ask("look 4 water").get("items", [])
+                if (i["dx"], i["dy"]) in room and any(re.match(r"(?:\d+ x )?(?:clean )?water \[[\d.]+ L\]", n) for n in i["names"])]
+        if self.glasses(False) < 4:
+            if not full:
+                return False
+            x, y = min(full, key=room.get)
+            self.game.say(f"draws the water that stands in the den itself @{px + x},{py + y}")
+            if (x, y) != (0, 0):
+                self.walking.steps_to(s, [px + x, py + y], 6)
+            self.fill()
+        try:
+            self.purify()
+        except Died:
+            raise
+        except Stop as e:
+            self.game.say(f"not made clean: {e}")
+        return True
+
     def draw(self, tank=None):
         done, odd, drained = {}, False, False
         for _ in range(60):
             s = self.game.state()  # so that what comes near is seen to between two bottles
-            if done and self.gear.load(s) > self.LADEN:
+            if done and self.gear.load(s) > self.LADEN and not (self.house.shut_in(s) and self.glasses(False) < 4):  # he drinks it here
                 self.game.say(f"the rest stays empty, {s['carry']} of what can be carried is on him")
                 break
             r = self.game.ask("act examine")

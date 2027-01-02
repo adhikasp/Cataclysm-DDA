@@ -51,6 +51,56 @@ class Behind(unittest.TestCase):
         return why
 
 
+class WaterInTheDen(Behind):
+    """The den is a bathroom: a toilet with six litres two steps north, and another one behind the door."""
+    def setUp(self):
+        super().setUp()
+        self.raw, self.clean, self.toilets, self.tablets = 0, 0, {(100, 99): "water [6.00 L]", (100, 104): "water [6.00 L]"}, 3
+        self.g.s.update(thirst="Dehydrated", pos=[100, 101, 0])
+        self.said, water, answer = [], self.p.water, self.g.__call__
+        self.p.game.say = self.said.append
+        self.p.foes.stalked = lambda _s: True
+        water.glasses = lambda clean: self.clean if clean else self.raw
+
+        def ask(line):
+            if line.startswith("look 4 water"):
+                x, y, _z = self.g.s["pos"]
+                return {"ok": True, "items": [{"dx": a - x, "dy": b - y, "names": [what]} for (a, b), what in self.toilets.items()]}
+            return answer(line)
+
+        def fill(_tile=None):
+            self.drawn_at, self.raw = self.g.s["pos"][:2], 8
+
+        def make(_what, **_how):
+            if not self.tablets:
+                raise Stop("cannot make clean water: missing: hotplate")
+            self.tablets, self.raw, self.clean = self.tablets - 1, self.raw - 4, self.clean + 4
+
+        def consume(_drink):
+            if self.clean or self.raw:
+                self.drank, self.g.s["thirst"] = "clean" if self.clean else "raw", ""
+                return self.drank
+        self.drawn_at = self.drank = None
+        self.p.game.ask, water.fill, self.p.crafts.make, self.p.kitchen.consume = ask, fill, make, consume
+
+    def test_he_draws_it_and_makes_it_clean_without_opening_the_door(self):
+        self.p.body.meet_needs()
+        self.assertEqual(([100, 99], "clean", 1), (self.drawn_at, self.drank, self.tablets))
+        self.assertNotIn("act DOWN", self.g.asked)
+
+    def test_without_tablets_he_drinks_it_as_it_is_before_he_dries_out(self):
+        self.tablets = 0
+        self.p.body.meet_needs()
+        self.assertEqual(([100, 99], "raw"), (self.drawn_at, self.drank))
+
+    def test_what_stands_behind_the_door_is_left_there(self):
+        del self.toilets[100, 99]
+        self.g.s["map"] = ROOM[:21] + ["#" * 20 + "+" + "#" * 20] + ROOM[22:]
+        self.p.body.stays_in = lambda *_a: True
+        self.p.body.meet_needs()
+        self.assertEqual((None, None), (self.drawn_at, self.drank))
+
+
 class Hammering(Behind):
     def test_what_beats_at_the_room_is_told_from_what_beats_elsewhere(self):
         self.g.said = ["9:50:00 AM You hear whump! x 4", "9:55:00 AM From the north you hear crash! x 2", "9:10:00 AM You hear whack! x 9",

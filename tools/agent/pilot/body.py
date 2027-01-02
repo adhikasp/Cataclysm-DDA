@@ -440,7 +440,7 @@ class Body(Part):
     def meet_needs(self):
         failed, full = set(), set()
         self.visited = set()
-        boiled = False
+        boiled = drew = False
         s = self.game.state()
         if self.foes.stalked(s) and not self.house.in_den(s) and not self.walking.away(s):  # food and bandages can wait for a shut door
             self.house.to_den()
@@ -519,6 +519,10 @@ class Body(Part):
                 continue
             if options is not self.PILLS:
                 shut = self.house.in_den(s) and self.foes.stalked(s)
+                if options is DRINK and not drew and self.house.shut_in(s):
+                    drew = True  # once a call: without a bottle or a tablet it is drunk as it stands there
+                    if self.water.from_den(s):
+                        continue
                 if self.house.in_den(s) and (had := self.kitchen.consume(options is DRINK)):  # kept in here for a siege
                     self.game.say("had " + had)
                     continue
