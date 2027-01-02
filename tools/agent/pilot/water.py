@@ -284,6 +284,9 @@ class Water(Part):
     @skill("water")
     def provide(self, settled=False):
         """With all empty jugs and bottles to one of the known waters, and home again."""
+        self.machine.hand_over("fetch water", lambda: self.fetch(settled))
+
+    def fetch(self, settled):
         self.settled = settled
         self.desperate = bool(re.search("dehydr|parched", self.game.state()["thirst"], re.I)) and self.water_left() < .25
         with self.errands.meant():

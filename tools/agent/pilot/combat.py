@@ -45,7 +45,8 @@ class Combat(Part):
         """Whoever fights indoors in the dark hits little: there the light is on for as long as it lasts."""
         dark = not self.gear.torch
         try:
-            return Fight(self, within).run()
+            with self.machine.danger():
+                return Fight(self, within).run()
         finally:
             if dark and self.gear.torch:
                 self.gear.flashlight(False)

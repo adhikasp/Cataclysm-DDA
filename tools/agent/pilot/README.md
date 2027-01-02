@@ -12,6 +12,7 @@ does one piece of work. The loop (`machine.py`) takes the first one that is want
 again from the top. So whatever grows urgent meanwhile comes first by itself, and no state has to think of the others.
 
     out of breath, thirsty            Breath, Parched
+    out for what another one wanted   Outing
     undressed, things lying about     Undressed, Leftovers
     on a walk in the dark             NightEyes: goggles on the helmet and lit (before each leg, like the two above)
     too heavy to walk or fight well   Overloaded
@@ -24,7 +25,56 @@ again from the top. So whatever grows urgent meanwhile comes first by itself, an
 A state that gets nowhere three times within an hour is left alone for half an hour. If it is a *vital* one, nothing
 below it may go on either: then somebody is asked.
 
-**Danger is no state**, it does not wait for the work to end. Every command to the game goes through the guard
+**What may be done from a state is a list of its own** (`may`, kinds in `may.py`), and `Game.ask`, the one channel to the
+game, refuses everything else; `cdda-agent why` shows it as `✗ Hurt may not go there`. Looking, menus, doors, eating,
+seeing to wounds and striking at what stands beside him are free everywhere. Of states inside each other every one has to
+allow it. Given by hand, with no state at work, nothing is refused.
+
+**Nobody leaves home from a state that may not.** It hands over (`machine.hand_over`) to `Outing`, the state that goes out
+for what another one wanted, and when that is done the list is looked at from the top. Only the states that name it in
+`then` can. The table is made from the code (`days.table()`), a test keeps it so:
+
+| State | May | Hands over to |
+|---|---|---|
+| Breath | handle things, the house |  |
+| Outing | anything |  |
+| Recovering | handle things, make or read, sleep, the house | Outing |
+| Parched | only look | Outing |
+| Undressed | handle things, the house, a few steps |  |
+| Leftovers | handle things, the house, a few steps |  |
+| Overloaded | handle things, the house, a few steps |  |
+| Homeward | handle things, make or read, the house, a few steps, toward home |  |
+| Laden | handle things, the house and yard |  |
+| Hurt | handle things, make or read, sleep, the house and yard | Outing |
+| Hungry | handle things, make or read, the house and yard | Outing |
+| progress | only look |  |
+| health | handle things, make or read, sleep, the house and yard | Outing |
+| dead weight | handle things, the house |  |
+| the kit | handle things, the house |  |
+| clothes for the weather | handle things, the house |  |
+| fire watch | only look |  |
+| outfit | handle things, make or read, the house and yard |  |
+| care | handle things, make or read, the house and yard |  |
+| gear | handle things, make or read, the house and yard |  |
+| lamp | handle things, make or read, the house and yard |  |
+| report | only look |  |
+| people | handle things, the house |  |
+| water | handle things, the house | Outing |
+| cooking | handle things, make or read, the house and yard |  |
+| the dead about the house | handle things, make or read, shoot, the house and yard |  |
+| StayIn | handle things, make or read, sleep, the house and yard | Outing |
+| Errand | anything |  |
+| Siege | anything |  |
+| Unready | handle things, make or read, sleep, the house and yard | Outing |
+| Trip | anything |  |
+| NightEyes | handle things |  |
+| Needs | handle things, make or read, the house and yard | Outing |
+| Tired | handle things, sleep, the house |  |
+| Train | handle things, make or read, the house and yard |  |
+| InDen | handle things, the house |  |
+| Wait | handle things, the house |  |
+
+**Danger is no state**, it does not wait for the work to end, and while it lasts no state's list counts. Every command to the game goes through the guard
 (`guard.py`): is an enemy close, he fights until nobody is back, gets his breath, goes back to where he was and carries
 on. Only if he cannot (hurt, driven too far off, no end of them) the work is cut short by `Interrupted`, and the loop
 decides from the top.
@@ -65,7 +115,7 @@ stuck ends the run.
 | To add | Do this |
 |---|---|
 | a small thing to see to now and then | a `Chore("name", lambda me, now: ..., every=HOURS)` in `days.py` |
-| something he can be in the middle of | a `State` with `wanted` and `act`, and its place in the list in `days.py` |
+| something he can be in the middle of | a `State` with `may`, `wanted` and `act`, and its place in the list in `days.py` |
 | a move in a fight | a function in `moves.py` that yields its name, what it means, and how it is done |
 | a command | `@skill("name ARGS")` above a method; the docstring is its help |
 | a kind of trip | an entry in `OFFERS` in `errands.py`: its name, what there is to fetch, how many to offer at most, by night or not; which one is taken is asked there |

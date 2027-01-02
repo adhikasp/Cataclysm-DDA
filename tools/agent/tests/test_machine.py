@@ -71,7 +71,7 @@ class Order(unittest.TestCase):
             self.run_states(Told("hop", lambda now: True, hop, lasting=True))
 
     def test_chores_only_when_due(self):
-        chore = Chore("tidy", lambda me, now: self.did.append("tidy"), .5)
+        chore = Chore("tidy", 0, lambda me, now: self.did.append("tidy"), .5)
         self.run_states(chore, Told("work", lambda now: True, self.work("work", 20), lasting=True), hours=1)
         self.assertEqual(["tidy", "work", "work", "tidy", "work"], self.did)
 

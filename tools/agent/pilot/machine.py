@@ -2,14 +2,17 @@
 
 A state says why it is wanted now, or nothing, and does one piece of work. The loop takes the first that is wanted, and when
 something came of it starts from the top: so whatever grows urgent meanwhile comes first by itself, and no state has to
-think of the others. A new thing to do in a day is one more state in the list (`days.py`), or one more `Chore`.
+think of the others. What may be done from a state is a list of its own, `may`, and the game hears nothing else from it
+(`may.py`). Where more is wanted, to fetch water while he rests, the state does not go: it hands over to one that may. A new thing to do in a day is one more state in the list (`days.py`), or one more `Chore`.
 
 Danger is no state: it does not wait for the work to end. The guard (`guard.py`) sees to it around every single action, and
 only when the work cannot go on after that does `Interrupted` bring the loop back to the top.
 """
+from contextlib import contextmanager
 from typing import NamedTuple
 
-from .part import Interrupted, Part, Stop
+from .may import ALL, DANGER, NOTHING, Level, May, refused
+from .part import HandOver, Interrupted, Part, Stop
 
 
 class Now(NamedTuple):
@@ -25,6 +28,8 @@ class State(Part):
     """Something to be in the middle of."""
 
     lasting = False  # wanted for hours on end, such as rest: only when no time passes does it get nowhere
+    may = NOTHING  # what can be done from it, beside looking
+    then = ()  # the states it may hand over to
     vital = False  # nothing below it may go on while it is wanted, even if it gets nowhere
 
     @property
@@ -44,8 +49,8 @@ class State(Part):
 class Chore(State):
     """A small thing seen to every so often."""
 
-    def __init__(self, name, call, every=.25):
-        self.label, self.call, self.every, self.due = name, call, every, -1e9
+    def __init__(self, name, may, call, every=.25, then=()):
+        self.label, self.may, self.call, self.every, self.then, self.due = name, may, call, every, then, -1e9
 
     @property
     def name(self):
@@ -59,6 +64,22 @@ class Chore(State):
         self.call(self, now)
 
 
+class Outing(State):
+    """Out for the one thing that another state wanted and may not do itself, such as water for who lies hurt."""
+    lasting = True
+    may = ALL
+
+    def start(self):
+        self.wish = None
+
+    def wanted(self, now):
+        return str(self.wish) if self.wish else None
+
+    def act(self, now):
+        wish, self.wish = self.wish, None
+        wish.call()
+
+
 class Machine(Part):
     """Runs a list of states."""
 
@@ -67,6 +88,8 @@ class Machine(Part):
 
     def start(self):
         self.depth = 0  # how many of these loops run inside each other: the work of a state may have to wait an hour
+        self.levels = []  # the states being acted on, the outermost first
+        self.handed = {}  # what was handed over, and when
         self.parts = {k: v for k, v in vars(self).items() if isinstance(v, Part)}
 
     def made(self, states):
@@ -82,6 +105,8 @@ class Machine(Part):
     def run(self, states, until):
         """Until that hour. @return False when there was nothing left to do before."""
         tried, rest, idle, last = {}, {}, 0, None
+        if not self.depth and not any(isinstance(state, Outing) for state in states):
+            states = self.made([Outing()]) + states  # started by hand, nobody else is there to hand over to
         self.depth += 1
         try:
             while True:
@@ -95,6 +120,11 @@ class Machine(Part):
                         raise Stop("going in circles: " + ", ".join(sorted({name for name, _why in tried})))
                     if not self.step(states, now, tried, rest):
                         return False
+                except HandOver as wish:
+                    self.unwind()
+                    if not (out := next((state for state in states if isinstance(state, Outing)), None)):
+                        raise
+                    out.wish = wish
                 except Interrupted as why:
                     self.unwind()
                     if self.depth > 1 and self.walking.away(self.game.ask("state")):
@@ -113,7 +143,8 @@ class Machine(Part):
             if not (why := state.wanted(now)):
                 continue
             self.game.caption(state=state.name, why=why)
-            again = state.act(now)
+            with self.within([*self.levels, Level(state.name, state.may, state.then, now.s["pos"])]):
+                again = state.act(now)
             then = self.now()
             moved = then.hours - now.hours >= 1 / 60
             if not isinstance(state, Chore) and not (moved and state.lasting):
@@ -131,6 +162,37 @@ class Machine(Part):
         if stuck:
             raise Stop("nothing more to be done while these get nowhere: " + ", ".join(stuck))
         return False
+
+    @contextmanager
+    def within(self, levels):
+        before, self.levels = self.levels, levels
+        try:
+            yield
+        finally:
+            self.levels = before
+
+    def danger(self):
+        """While it lasts no state's list counts: whatever he was at, he may run and fight. After it they count again."""
+        return self.within([Level("danger", DANGER, (), self.levels[-1].at)] if self.levels else [])
+
+    def refused(self, line):
+        """Why the states at work do not let this command through, or None."""
+        return refused(line, self.levels, self.notes.base_tile(), lambda: self.game.ask("state")["pos"]) if self.levels else None
+
+    def hand_over(self, why, call):
+        """To go out for something: at once where that may be done, else by the state that may. @return False when it
+        was handed over within the hour and is wanted again: then it did not help, and the state goes on with its own."""
+        if all(May.OUT in level.may for level in self.levels):
+            call()
+            return True
+        if Outing.__name__ not in self.levels[-1].then:
+            raise Stop(f"{self.levels[-1].name} may not send him out: {why}")
+        now = self.sky.hours(self.game.state())
+        if 0 <= now - self.handed.get(why, -99) < self.WITHIN:
+            self.game.say(f"{why}: that was tried within the hour")
+            return False
+        self.handed[why] = now
+        raise HandOver(why, call)
 
     def unwind(self):
         """What was going on is off: every part forgets what it was in the middle of."""

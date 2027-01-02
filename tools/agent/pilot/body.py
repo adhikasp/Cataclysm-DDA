@@ -358,8 +358,7 @@ class Body(Part):
             self.house.to_den()
             self.days.pass_time(120 * times)
         elif choice == "water":
-            self.water.provide(True)
-            self.kitchen.serve()
+            self.machine.hand_over("fetch water, and boil it", self.water.water_trip)
         elif choice == "treat":
             self.house.home()
             self.notes.at_base()
@@ -371,7 +370,7 @@ class Body(Part):
                 self.kitchen.cook(told=True)
             self.kitchen.eat_up()
         elif choice in dict(spots):
-            dict(spots)[choice][1]()
+            self.machine.hand_over(f"for his health, {choice.split('_')[0]}", dict(spots)[choice][1])
 
     def get_breath(self, s, clock):
         """Home with empty lungs: sit down behind shut doors before anything else. Whoever is winded drops his weapon,

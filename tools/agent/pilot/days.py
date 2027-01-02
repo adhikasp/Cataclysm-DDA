@@ -3,10 +3,13 @@ import re
 import traceback
 
 from .loose import TAKEN_OFF
-from .machine import Chore, State
+from .machine import Chore, Outing, State
+from .may import ALL, HOME, INSIDE, NOTHING, STEPS, WORK, May, told
 from .part import Died, Part, Stop
 from .refuge import Recovering
 from .skills import skill
+
+OUTING = (Outing.__name__,)  # who may hand over to it
 
 
 class Days(Part):
@@ -80,40 +83,41 @@ class Days(Part):
 
 def day():
     """What a day is made of, the most urgent first."""
-    return [Breath(), Recovering(), Parched(), Undressed(), Leftovers(), Overloaded(), Homeward(), Laden(), Hurt(), Hungry(),
-            Chore("progress", lambda me, now: me.body.no_progress(now.s, now.clock)),
-            Chore("health", lambda me, now: me.body.health_watch(now.s, now.clock)),
-            Chore("dead weight", lambda me, now: me.gear.dead_weight(now.s)),
-            Chore("the kit", lambda me, now: me.inventory.review(now.s)),
-            Chore("clothes for the weather", lambda me, now: me.fire.cool_off()),
-            Chore("fire watch", lambda me, now: me.game.do("look 14")),  # nobody goes out while the house burns
-            Chore("outfit", lambda me, now: me.crafts.outfit()),
-            Chore("care", lambda me, now: me.care.daily(now.s)),
-            Chore("gear", lambda me, now: me.gear.equip(now.s)),
-            Chore("lamp", lambda me, now: me.gear.try_lamp()),
-            Chore("report", lambda me, now: me.days.day_report(now)),
-            Chore("people", lambda me, now: me.people.meet(now.s)),
-            Chore("water", lambda me, now: me.water.water_low(2)),
-            Chore("cooking", lambda me, now: me.kitchen.serve(), 2),
-            Chore("the dead about the house", lambda me, now: None if now.dark or me.body.worst_hp(now.s) < 2 else me.combat.pulp(15), 1),
+    return [Breath(), Outing(), Recovering(), Parched(), Undressed(), Leftovers(), Overloaded(), Homeward(), Laden(), Hurt(), Hungry(),
+            Chore("progress", NOTHING, lambda me, now: me.body.no_progress(now.s, now.clock)),
+            Chore("health", HOME, lambda me, now: me.body.health_watch(now.s, now.clock), then=OUTING),
+            Chore("dead weight", INSIDE, lambda me, now: me.gear.dead_weight(now.s)),
+            Chore("the kit", INSIDE, lambda me, now: me.inventory.review(now.s)),
+            Chore("clothes for the weather", INSIDE, lambda me, now: me.fire.cool_off()),
+            Chore("fire watch", NOTHING, lambda me, now: me.game.do("look 14")),  # nobody goes out while the house burns
+            Chore("outfit", WORK, lambda me, now: me.crafts.outfit()),
+            Chore("care", WORK, lambda me, now: me.care.daily(now.s)),
+            Chore("gear", WORK, lambda me, now: me.gear.equip(now.s)),
+            Chore("lamp", WORK, lambda me, now: me.gear.try_lamp()),
+            Chore("report", NOTHING, lambda me, now: me.days.day_report(now)),
+            Chore("people", INSIDE, lambda me, now: me.people.meet(now.s)),
+            Chore("water", INSIDE, lambda me, now: me.water.water_low(2), then=OUTING),
+            Chore("cooking", WORK, lambda me, now: me.kitchen.serve(), 2),
+            Chore("the dead about the house", WORK | May.FIGHT, lambda me, now: None if now.dark or me.body.worst_hp(now.s) < 2 else me.combat.pulp(15), 1),
             StayIn(), Errand(), Siege(), Unready(), Trip()]
 
 
 def ready():
     """What comes before a single trip that was asked for."""
-    return [Breath(), Recovering(), Undressed(), Leftovers(), Overloaded(), Homeward(), Laden(), Hurt(), Hungry(),
-            Chore("water", lambda me, now: me.water.water_low(), 2),
-            Chore("cooking", lambda me, now: me.kitchen.serve(), 2), Unready()]
+    return [Breath(), Outing(), Recovering(), Undressed(), Leftovers(), Overloaded(), Homeward(), Laden(), Hurt(), Hungry(),
+            Chore("water", INSIDE, lambda me, now: me.water.water_low(), 2, OUTING),
+            Chore("cooking", WORK, lambda me, now: me.kitchen.serve(), 2), Unready()]
 
 
 def rest(minutes, den=False, awake=False):
     """What an hour at home is made of."""
-    return [Undressed(), Needs()] + [Tired()] * (not awake) + [Chore("clothes for the weather", lambda me, now: me.fire.cool_off())] + \
+    return [Undressed(), Needs()] + [Tired()] * (not awake) + [Chore("clothes for the weather", INSIDE, lambda me, now: me.fire.cool_off())] + \
         ([Train()] if minutes >= 60 else []) + [InDen()] * den + [Wait(minutes)]
 
 
 class Breath(State):
     """Whoever is winded drops his weapon, finds every load too heavy, and is caught while he changes his clothes."""
+    may = INSIDE
     vital = True
 
     def wanted(self, now):
@@ -125,6 +129,8 @@ class Breath(State):
 
 class Parched(State):
     """Before all else: nobody heals without water."""
+    may = NOTHING
+    then = OUTING
 
     def wanted(self, now):
         return "no water" if re.search("dehydr|parched", now.s["thirst"], re.I) and self.water.water_left() < .5 and \
@@ -138,6 +144,7 @@ class Parched(State):
 
 class Undressed(State):
     """What he took off for a while, and was kept from putting on again."""
+    may = STEPS
 
     def wanted(self, now):
         e = self.loose.near(now.s, (TAKEN_OFF,))
@@ -149,6 +156,7 @@ class Undressed(State):
 
 class Leftovers(State):
     """Anything of his that lies near, once nobody is about."""
+    may = STEPS
 
     def wanted(self, now):
         e = self.loose.near(now.s)
@@ -163,6 +171,7 @@ class Leftovers(State):
 
 class NightEyes(State):
     """Out in the dark with the goggles in a pouch, or with their battery running by day."""
+    may = May.HANDS
 
     def wanted(self, now):
         if not now.away or self.gear.sees_by_night(now.s) or self.foes.hostiles(now.s, 5):
@@ -173,6 +182,16 @@ class NightEyes(State):
         self.gear.eyes_right(now.s)
 
 
+def table():
+    """Every state and what may be done from it, as it stands in README.md."""
+    seen, rows = set(), ["| State | May | Hands over to |", "|---|---|---|"]
+    for state in [*day(), *before_a_step(), *rest(60, True)]:
+        if state.name not in seen:
+            seen.add(state.name)
+            rows.append(f"| {state.name} | {told(state.may)} | {', '.join(state.then)} |")
+    return "\n".join(rows)
+
+
 def before_a_step():
     """What comes before the next leg of any walk out there. The day's own states do not run on a walk: a fight on the way
     was cut short, he walked home, and the pack with the rifle that he had put down for it stayed where it was."""
@@ -181,6 +200,7 @@ def before_a_step():
 
 class Overloaded(State):
     """More on his back than he can carry: every step costs breath, and there is none left for a fight on the way."""
+    may = STEPS
 
     def wanted(self, now):
         load = self.gear.load(now.s)
@@ -192,6 +212,7 @@ class Overloaded(State):
 
 class Homeward(State):
     """Whatever kept him out there is over, or was broken off."""
+    may = STEPS | May.BACK | May.CRAFT
     vital = True
 
     def wanted(self, now):
@@ -204,6 +225,7 @@ class Homeward(State):
 
 class Laden(State):
     """Home with what was found out there, whichever way that trip ended: it is put away before anything is begun."""
+    may = May.YARD | May.HANDS
     MUCH = 75  # percent of what he can carry
 
     def wanted(self, now):
@@ -216,6 +238,8 @@ class Laden(State):
 
 class Hurt(State):
     """Nothing heals him but time, and nobody in that state does well at anything else."""
+    may = HOME
+    then = OUTING
     lasting = vital = True
     BAD_PAIN = "severe|intense|unmanage"
 
@@ -239,6 +263,8 @@ class Hurt(State):
 
 class Hungry(State):
     """Nobody decides or walks well on an empty stomach."""
+    may = WORK
+    then = OUTING
 
     def wanted(self, now):
         if now.hours < self.kitchen.full_until:
@@ -251,6 +277,8 @@ class Hungry(State):
 
 class StayIn(State):
     """Nothing out there was worth it: the same question is not asked again within the minute."""
+    may = HOME
+    then = OUTING
     lasting = True
 
     def wanted(self, now):
@@ -264,6 +292,7 @@ class StayIn(State):
 
 class Errand(State):
     """By day: what was seen is fetched, what grows is picked, or a quiet house near by is searched."""
+    may = ALL
     lasting = True
 
     def wanted(self, now):
@@ -279,6 +308,7 @@ class Errand(State):
 
 class Siege(State):
     """By day, hale and with bandages: thin out what blocks the ways, from inside the door."""
+    may = ALL
 
     def wanted(self, now):
         s, clock = now.s, self.sky.clock(now.s)
@@ -295,6 +325,8 @@ class Siege(State):
 
 class Unready(State):
     """A trip wants a whole and rested survivor, and the right time of the day."""
+    may = HOME
+    then = OUTING
     lasting = True
 
     def wanted(self, now):
@@ -309,6 +341,7 @@ class Unready(State):
 
 class Trip(State):
     """Out to where there is most to win for the danger."""
+    may = ALL
     lasting = True
 
     def wanted(self, now):
@@ -328,6 +361,8 @@ class Trip(State):
 
 class Needs(State):
     """Hunger and thirst, a little sooner than in the day's work: there is nothing else to do."""
+    may = WORK
+    then = OUTING
 
     def wanted(self, now):
         return "a look every half hour" if now.hours >= self.due else None
@@ -342,6 +377,7 @@ class Needs(State):
 
 class Tired(State):
     """Sleep heals more than waiting."""
+    may = INSIDE | May.SLEEP
     lasting = True
 
     def wanted(self, now):
@@ -354,6 +390,7 @@ class Tired(State):
 
 class Train(State):
     """Time at home makes him better at something."""
+    may = WORK
     lasting = True
 
     def wanted(self, now):
@@ -366,6 +403,7 @@ class Train(State):
 
 class InDen(State):
     """Back to the safest room after every meal, its door shut: the hours are not waited out in the kitchen."""
+    may = INSIDE
     vital = True
 
     def start(self):
@@ -383,6 +421,7 @@ class InDen(State):
 
 class Wait(State):
     """Nothing but time will do."""
+    may = INSIDE
     lasting = vital = True
 
     def __init__(self, minutes):

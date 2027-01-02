@@ -290,7 +290,8 @@ class Fire(Part):
         if self.mind.handback("fire at home", f"{len(fires)} tiles burn in or beside the house, outside the hearth: {fires[:8]}",
                          {"put_out": "fetch the extinguisher and spray, the nearest flame first",
                           "leave": "carry on, it is no danger"}, self.foes.describe(self.game.state(), []), "put_out")[0] == "put_out":
-            self.douse(hearths)
+            with self.machine.danger():
+                self.douse(hearths)
 
     def douse(self, hearths):
         """Spray what burns near by, from the next tile; stops when hurt, when it is out, or when the spray is."""

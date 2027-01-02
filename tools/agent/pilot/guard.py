@@ -81,7 +81,7 @@ class Guard(Part):
                 return self.settle(line, self.game.do("state"))
             return r
         self.hits, stood = 0, r["pos"]
-        with self.off_duty(), self.walking.hands_free():
+        with self.off_duty(), self.machine.danger(), self.walking.hands_free():
             before = self.body.unfit(r)
             for _ in range(self.ROUNDS):  # one that flies or runs is back before the wounds are seen to
                 self.drive_off()

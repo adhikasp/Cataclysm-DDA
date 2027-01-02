@@ -34,7 +34,9 @@ class Game(Part):
         self.tally["looks" if self.LOOKS.match(line) else "acts"] += 1
         if line.startswith(("goto", "travel")):
             self.walking.steady()
-        allowed, refused = self.refuge.fenced(line) if line.startswith(("goto", "travel")) else (line, None)
+        allowed, refused = line, self.machine.refused(line)
+        if not refused and line.startswith(("goto", "travel")):
+            allowed, refused = self.refuge.fenced(line)
         if refused:
             self.trace.note(f"{line} ✗ {refused}")
             r = {**self.send("state"), "ok": False, "error": refused}

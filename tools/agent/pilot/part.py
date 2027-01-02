@@ -54,6 +54,14 @@ class Interrupted(BaseException):
     decides from the top, or ends a skill that was started by hand."""
 
 
+class HandOver(Interrupted):
+    """What is wanted now is for another state to do: this one may not. The loop that has such a state takes it up."""
+
+    def __init__(self, why, call):
+        super().__init__(why)
+        self.call = call
+
+
 class Part:
     """One subject of the survivor's life. Its own state is set in `start`, and all other parts are attributes of it."""
 

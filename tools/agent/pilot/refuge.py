@@ -7,6 +7,7 @@ fenced here, all of them, and the day has a state for it that comes before every
 import re
 
 from .machine import State
+from .may import May
 from .part import Part
 from .skills import skill
 
@@ -63,6 +64,14 @@ class Refuge(Part):
             return None, refused
         return (line if s["outside"] or line.endswith(" indoors") else line + " indoors"), None
 
+    def out_for_water(self):
+        """Leave is given for this way alone: whoever comes back hurt stays in again."""
+        self.notes.trips["let_out"] = self.sky.hours(self.game.state())
+        try:
+            self.water.provide(True)
+        finally:
+            self.notes.trips["let_out"] = -99
+
     @skill("recover_health [HOURS]")
     def sit_out(self, hours=12):
         """Badly hurt: stay in the den until that is over, for so many hours at most."""
@@ -72,6 +81,8 @@ class Refuge(Part):
 class Recovering(State):
     """In the den behind shut doors: stop the blood, eat and drink what stands ready, and let time pass in short pieces."""
     lasting = vital = True
+    may = May.HOUSE | May.HANDS | May.CRAFT | May.SLEEP
+    then = ("Outing",)
     PIECE, AGAIN = 30, 3  # minutes at a time; hours until the same question is asked again, and the stores are counted
     NIGHT = 2  # hours of dark the way to the water needs
     WATER, FOOD = 1.5, 2  # litres and portions: with less he has to be let out while he can still walk
@@ -129,14 +140,12 @@ class Recovering(State):
             answer = self.mind.handback("recovering", f"{self.refuge.plight(s) or 'hurt'}, {worse}", options, self.foes.describe(s, []),
                                         "water" if "water" in options and due else "stay")[0]
             if answer != "stay":
-                self.notes.trips["let_out"] = now.hours
-                if answer == "water":
-                    self.counted = -99
-                    try:
-                        self.water.provide(True)
-                    finally:  # leave was given for this way alone: whoever comes back hurt stays in again
-                        self.notes.trips["let_out"] = -99
-                return True
+                if answer == "go":
+                    self.notes.trips["let_out"] = now.hours
+                    return True
+                self.counted = -99
+                if self.machine.hand_over("fetch water, hurt as he is", self.refuge.out_for_water):
+                    return True
         # who waits for the dark to fetch water does not go to bed before it: that night passed in sleep
         self.days.sit_in(self.PIECE, awake=dry and not self.night and (self.sky.clock(s) > 14 or self.sky.dark(s)) and
                          self.water.water_known())
