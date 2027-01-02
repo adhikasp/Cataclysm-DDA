@@ -5,6 +5,8 @@
   cdda-agent stop                                            end the process, unsaved
   cdda-agent clone DIR [SEED]                                another game that goes on from this moment, use it
                                                              with CDDA_AGENT_DIR=DIR; SEED gives it other luck
+  cdda-agent keep DIR                                        save, and keep that save in DIR with what the autopilot knows
+  cdda-agent rewind DIR [-- GAME ARGS]                       go back to it, notes and all (before-trip-1 is a name too)
   cdda-agent squeeze                                         the memory not in use goes to compressed swap
   cdda-agent [--json] COMMAND [ARGS]                         one command
   cdda-agent [--json] -                                      commands from stdin, one per line
@@ -29,6 +31,7 @@ import sys
 import time
 from pathlib import Path
 
+import kept
 from recorder import recorder, why
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -148,6 +151,30 @@ def clone(target, seed="0"):
             return
         time.sleep(.01)
     sys.exit(f"the clone did not open its socket, see {target}/game.log")
+
+
+def keep(target):
+    target = Path(target).absolute()
+    if target.exists():
+        sys.exit(f"{target} is there already")
+    r = next(ask(["save"]))
+    if not r["ok"]:
+        sys.exit(f"not saved: {r.get('error', '')}")
+    kept.keep(STATE, target)
+    print(f"kept in {target}")
+
+
+def rewind(source, args):
+    if pilot_alive():
+        sys.exit("the autopilot is at work, end it first")
+    source = STATE / source if (STATE / source / kept.NOTES).is_dir() else Path(source).absolute()
+    if not (source / kept.NOTES).is_dir():  # before the game is ended
+        sys.exit(f"{source} is no save kept with its notes")
+    stop()
+    print(f"what is undone is in {kept.rewind(STATE, source)}")
+    (STATE / "breaker.json").unlink(missing_ok=True)  # what was asked in the undone run
+    recorder(STATE).note(f"rewound to {source}")
+    start(args)
 
 
 def where(o):
@@ -389,6 +416,10 @@ def main():
         return stop()
     if args[0] == "clone":
         return clone(*args[1:3]) if alive() and args[1:] else sys.exit("not running, or no directory given")
+    if args[0] == "keep":
+        return keep(args[1]) if alive() and len(args) == 2 else sys.exit("not running, or no directory given")
+    if args[0] == "rewind":
+        return rewind(args[1], args[2:]) if args[1:] else sys.exit("rewind to which save?")
     if args[0] == "watch":
         return watch(*map(float, args[1:2]))
     if args[0] == "answer":

@@ -33,6 +33,15 @@ class NearTheWay(unittest.TestCase):
         self.meet(1.1, 30)
         self.assertEqual("go_around", ruled[0][0])
 
+    def test_badly_hurt_he_turns_back_at_the_first_one(self):
+        """Death No. 6: half his blood gone, he walked on in a wide circle around what he could not outrun."""
+        ruled = []
+        self.p.mind.judge = lambda _kind, _text, _ask, options, rule, **_k: ruled.append(rule) or rule
+        self.p.foes.pace, self.p.refuge.plight = lambda _c: 1.5, lambda _s: "has lost much blood"
+        with self.assertRaises(Exception):
+            self.meet(.3, 25)
+        self.assertEqual(["turn_back"], ruled)
+
     def test_few_are_no_question(self):
         self.assertEqual(0, self.meet(.5, 10))
 

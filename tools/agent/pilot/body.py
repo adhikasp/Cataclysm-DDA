@@ -31,6 +31,7 @@ class Body(Part):
         self.better = None  # [hour, portions]: when food, health or weight last got better
         self.in_need = False  # the last long activity stopped for food, drink or sleep
         self.lacking = set()  # needs already reported as unmet
+        self.no_bandages = -99  # when the cloth for them was last found wanting
         self.soapless = -99  # the hour when soap could last not be made
         self.treating = False
         self.visited = set()
@@ -563,6 +564,9 @@ class Body(Part):
     @skill("bandages")
     def bandages(self, enough=9):
         """Some to take along: a wound that bleeds does not wait until home."""
+        now = self.sky.hours(self.game.state())
+        if 0 <= now - self.no_bandages < 6:
+            return
         for _ in range(10):
             have = self.carried_bandages()
             if have >= enough:
@@ -592,6 +596,7 @@ class Body(Part):
                 raise
             except Stop as why:
                 self.game.say(f"only {have} bandages: {why}")
+                self.no_bandages = now  # the cloth does not come back by asking every half hour
                 return
 
     @skill("rest [MINUTES]")

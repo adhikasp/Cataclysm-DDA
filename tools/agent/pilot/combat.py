@@ -169,8 +169,8 @@ class Combat(Part):
         """Not on against such odds, and remember where that was."""
         if self.sky.dark(s) and not s.get("lit_at_night"):  # those in far lamplight cannot see into the dark
             foes = [c for c in foes if c["dist"] <= 12]
-        odds = self.foes.odds(s, foes)
-        if odds <= .6:
+        odds, hurt = self.foes.odds(s, foes), self.refuge.plight(s)
+        if odds <= (.2 if hurt else .6):  # weak and slow he gets away from nobody: back at the first one, while the door is near
             self.weighed = 0
             return
         near = min(foes, key=lambda c: c["dist"])
@@ -188,11 +188,12 @@ class Combat(Part):
         fast = [c["name"] for c in foes if self.foes.pace(c) >= 1.25]
         choice = self.mind.judge("way", f"{self.foes.describe(s, foes)} Together they are {odds:.1f} times as strong as the survivor "
                             f"in the open (1 is an even fight). Faster than the survivor: {', '.join(fast) or 'none of them'}. "
+                            f"{f'In what state he is: {hurt}; slow and weak, one fight may be the last. ' if hurt else ''}"
                             f"{'It is dark, few see farther than 3 tiles.' if self.sky.dark(s) else 'It is light, they see far.'} "
                             f"{'The quick ones cannot be left behind once they have seen him, and shots at them call every one of the dead around. ' if fast else ''}"
                             f"Food at home: {self.kitchen.food_left()} portions.",
                             "Enemies near the way. What should the survivor do to come home alive and not with empty hands?",
-                            options, "turn_back" if odds > self.body.TOO_MANY or fast and odds > 1 and "go_around" not in options else
+                            options, "turn_back" if hurt or odds > self.body.TOO_MANY or fast and odds > 1 and "go_around" not in options else
                             "go_around" if fast and odds > 1 else "walk_on", grave=odds > 2 * self.body.TOO_MANY)
         self.weighed, self.weighed_at = odds, near["dist"]
         if choice in ("walk_on", "go_around"):  # decided: not asked again as an encounter at the next step

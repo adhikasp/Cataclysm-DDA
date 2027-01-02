@@ -106,6 +106,15 @@ Good to know when playing:
 - To fight, walk into the enemy. Never in the open against several: they hold
   and crush, breath runs out, and without breath the weapon drops.
 
+## Going back: `cdda-agent keep DIR` and `cdda-agent rewind DIR`
+
+A save alone is half of it: the autopilot also remembers places, dangers and what it tried.
+`keep` saves the game and copies both into DIR, and `rewind` puts both back and starts the
+game again, so nothing seen or marked in the undone run is left. What is undone is kept as
+`undone-DATE` in the state directory. The autopilot keeps one before each trip:
+`cdda-agent rewind before-trip-1`. The logs and the flight recorder are not rewound, as
+`cdda-agent why` reads there what went wrong.
+
 ## Many games at once: `cdda-agent clone DIR [SEED]`
 
 To try the same situation many times, load it once and clone it. A clone is a game of

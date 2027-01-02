@@ -102,10 +102,13 @@ class Recovering(State):
         self.was = hp
         if worse and now.hours - self.asked >= self.AGAIN:
             self.asked = now.hours
-            answer = self.mind.handback("recovering", f"{self.refuge.plight(s) or 'hurt'}, {worse}",
-                                  {"stay": "stay in the den and rest on", "go": f"he may leave the house for {self.refuge.LET_OUT} hours"} |
-                                  ({"water": "fetch water now, straight there and back"} if "of water" in worse and self.water.water_known() else {}),
-                                  self.foes.describe(s, []), "water" if "of water" in worse and self.water.water_known() else "stay")[0]
+            options = {"stay": "stay in the den and rest on: until he is dehydrated the lost blood comes back, about an eighth of a grave loss in three hours",
+                       "go": f"he may leave the house for {self.refuge.LET_OUT} hours"}
+            dry = bool(re.search("dehydr|parched", s["thirst"], re.I))  # from here on no blood comes back
+            if self.water.water_known() and (dry or "of water" in worse):
+                options["water"] = "fetch water now, straight there and back; weak as he is he outruns nobody, so better rested and by daylight"
+            answer = self.mind.handback("recovering", f"{self.refuge.plight(s) or 'hurt'}, {worse}", options, self.foes.describe(s, []),
+                                        "water" if "water" in options and dry and not self.sky.dark(s) else "stay")[0]
             if answer != "stay":
                 self.notes.trips["let_out"] = now.hours
                 if answer == "water":

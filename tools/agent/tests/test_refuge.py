@@ -109,8 +109,8 @@ class Waiting(unittest.TestCase):
         p = pilot(g)
         p.notes.den_file.write_text("[99, 94, 0]")
         p.water.water_left, p.kitchen.food_left, p.water.water_known = lambda: litres, lambda: meals, lambda: True
-        self.asked, self.trips = [], []
-        p.mind.handback = lambda kind, why, options, *_a: self.asked.append((why, list(options))) or ["water" if "water" in options else "stay", 1]
+        self.asked, self.trips, self.ruled = [], [], []
+        p.mind.handback = lambda kind, why, options, _text="", rule=None: self.ruled.append(rule) or self.asked.append((why, list(options))) or ["water" if "water" in options else "stay", 1]
         p.water.provide = lambda settled=False: self.trips.append(settled)
         p.refuge.sit_out(2)
         return g, p
@@ -120,6 +120,12 @@ class Waiting(unittest.TestCase):
         self.assertEqual([("has lost much blood, only 0.8 L of water left", ["stay", "go", "water"])], self.asked)
         self.assertEqual([True], self.trips)
         self.assertIsNone(p.refuge.kept_in(p.game.state()))  # the fence is open for the walk
+
+    def test_unwatched_he_goes_for_water_only_when_no_blood_comes_back_any_more(self):
+        self.recovering(0, thirst="Very thirsty")
+        self.assertEqual("stay", self.ruled[0])
+        self.recovering(0, thirst="Dehydrated")
+        self.assertEqual("water", self.ruled[0])
 
     def test_short_of_food_is_said_and_plenty_is_not(self):
         self.recovering(5, 0)

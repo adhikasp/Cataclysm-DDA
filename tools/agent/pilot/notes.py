@@ -3,6 +3,7 @@ import json
 import re
 import shutil
 
+from kept import keep
 from .part import Part, Stop
 from .skills import skill
 from .tables import danger_of
@@ -208,7 +209,8 @@ class Notes(Part):
         for a, b in ((old[1], old[2]), (old[0], old[1])):
             if a.exists():
                 a.rename(b)
-        shutil.copytree(self.state_dir / "user" / "save", old[0])
+        self.keep_notes()
+        keep(self.state_dir, old[0])
 
     @skill("seen TEXT...")
     def find_seen(self, text):
