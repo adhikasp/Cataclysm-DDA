@@ -161,10 +161,22 @@ class Leftovers(State):
         self.loose.settle(e)
 
 
+class NightEyes(State):
+    """Out in the dark with the goggles in a pouch, or with their battery running by day."""
+
+    def wanted(self, now):
+        if not now.away or self.gear.sees_by_night(now.s) or self.foes.hostiles(now.s, 5):
+            return None
+        return "the goggles are to be " + ("on" if now.dark else "off")
+
+    def act(self, now):
+        self.gear.eyes_right(now.s)
+
+
 def before_a_step():
     """What comes before the next leg of any walk out there. The day's own states do not run on a walk: a fight on the way
     was cut short, he walked home, and the pack with the rifle that he had put down for it stayed where it was."""
-    return [Undressed(), Leftovers()]
+    return [Undressed(), Leftovers(), NightEyes()]
 
 
 class Overloaded(State):

@@ -29,6 +29,7 @@ class Gear(Part):
         self.changed = -99  # when it was last changed for another
         self.dropped = {}  # weapon: where it was let go for a better one
         self.frisked = set()  # where the dead were searched
+        self.eyes = None  # by night or not, and in which hour the goggles were last seen to
         self.heavy = False  # whether a blow with the weapon in hand costs much breath
         self.torch = None  # not known yet: it may have been left on
         self.held = 0  # how many tasks at home work by it right now
@@ -306,13 +307,67 @@ class Gear(Part):
         """How much he carries, in percent of what he can."""
         return int(re.sub(r"\D", "", str((s or self.game.state()).get("carry", ""))) or 0)
 
+    def sees_by_night(self, s):
+        """Whether the goggles are as the hour asks for; asked once an hour, or when day turns to night."""
+        return self.eyes == (self.sky.dark(s, -0.5), int(self.sky.hours(s)))
+
+    def eyes_right(self, s):
+        """Out there the goggles are on by night and off by day."""
+        on = self.goggles(self.sky.dark(s, -0.5))
+        self.eyes = (self.sky.dark(s, -0.5), int(self.sky.hours(s)))
+        return on
+
+    def mounted(self):
+        """Whether the goggles sit where they can be looked through: on a helmet, they are not worn by themselves."""
+        return any(self.GOGGLES in text.split(" > ", 1)[-1] and " > " in text and "helmet" in text.split(" > ")[0]
+                   for text in self.game.ask("gear").get("worn", []))
+
+    def mount(self):
+        """Fit the goggles that he carries to the helmet on his head. Not every helmet takes them."""
+        helmet = next((self.foes.short(text.split(" > ")[0].split(": enc")[0]) for text in self.game.ask("gear").get("worn", [])
+                       if "helmet" in text.split(" > ")[0]), None)
+        refused = self.notes.trips.get("no_goggles_on", [])
+        if not helmet or helmet in refused or not self.carried(self.GOGGLES):
+            return False
+        if self.put_into(self.GOGGLES, helmet) and self.mounted():
+            self.game.say(f"the goggles are on the {helmet} now")
+            return True
+        self.notes.trips["no_goggles_on"] = [*refused, helmet]
+        self.game.say(f"the {helmet} does not take the goggles")
+        return False
+
+    def put_into(self, thing, holder):
+        """Put a thing into or onto another. @return whether the game let him mark it there."""
+        if self.game.ask("act insert").get("category") != "INVENTORY":
+            return False
+        marked = False
+        for name, last in (holder, False), (thing, True):
+            for command in "act INVENTORY_FILTER", "type " + name, "act TEXT.CONFIRM":
+                r = self.game.ask(command)
+            if name not in str(r.get("highlighted")):
+                break
+            if last:
+                r = self.game.ask("act TOGGLE_ENTRY")
+                marked = not re.search(r"Selected\s+0\.00\s", " ".join(r.get("text") or []))
+            if last and not marked:
+                break
+            self.game.ask("act CONFIRM")
+        for _ in range(3):  # whatever list or notice is still open
+            if self.game.ask("state").get("category") not in ("INVENTORY", "POPUP_WAIT", "STRING_INPUT"):
+                break
+            self.game.ask("key ESC")
+        return marked
+
     def goggles(self, on):
         """Night vision shows a dark house and nobody sees it, unlike a lamp. Answers whether they are on."""
         def lit():
             return f"{self.GOGGLES} (on" in str(self.game.ask("gear"))
+        self.eyes = None  # somebody else's choice, such as off at home
         now = lit()
-        if now == on or not now and self.GOGGLES not in str(self.game.ask("gear")):  # it has to be worn
+        if now == on:
             return now
+        if on and not self.mounted() and not self.mount():
+            return False
         r = self.game.ask(f"use {self.GOGGLES}" + ("" if on else " (on"))
         if on and re.search("dead|0 charges|batter", str(r.get("messages"))) and not lit():
             if not self.guns.reload(self.GOGGLES):

@@ -50,7 +50,7 @@ class Walking(Part):
 
     def unfinished(self, s):
         """Before each leg of a walk: nothing of his is left behind here. @return whether that took him anywhere."""
-        if self.settling or not self.away(s) or not self.loose.near(s):
+        if self.settling or not self.away(s) or not self.loose.near(s) and self.gear.sees_by_night(s):
             return False
         self.settling = True
         try:
