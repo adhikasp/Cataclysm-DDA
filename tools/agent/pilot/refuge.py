@@ -124,19 +124,20 @@ class Refuge(Part):
         now = self.sky.hours(s)
         if 0 <= now - self.notes.trips.get("let_out", -99) < self.LET_OUT or 0 <= now - self.errand < self.ERRAND:
             return None
-        return self.body.why_shut_in(s) if self.foes.stalked(s) else self.open_night(s)
+        return self.body.why_shut_in(s) if self.foes.stalked(s) else self.open_house(s)
 
-    def open_night(self, s):
-        """Why the other rooms are no place for him before it is light, or None: hardly able to walk, and the house stands open.
-        Parched in the night of Aug 14 he went to the store every five minutes to look for water that had not been there for a day,
-        a shambler came in on the third walk, and each time he had just got back behind his door."""
-        ill = self.plight(s)
-        if not ill or self.body.bleeding(s) or not self.sky.dark(s) or not self.lodging.gone():  # cloth for a wound cannot wait
+    def open_house(self, s):
+        """Why the other rooms are no place for him in the dark or with somebody about, or None: hardly able to walk, and the house
+        stands open. Parched in the night of Aug 14 he went to the store every five minutes to look for water that had not been there
+        for a day, a shambler came in on the third walk, and each time he had just got back behind his door. At first light it all
+        began again, with five of them in sight of the hole."""
+        ill, dark = self.plight(s), self.sky.dark(s)
+        if not ill or self.body.bleeding(s) or not (dark or self.foes.company(s)) or not self.lodging.gone():  # cloth for a wound cannot wait
             return None
         if re.search("very thirsty|dehydr|parched", s["thirst"], re.I) and self.notes.trips.get("stock", 0) >= .25 or \
                 re.search("famish|starv", s["hunger"], re.I) and self.notes.trips.get("portions", 0) > 0:
             return None  # what he needs does stand there
-        return f"{ill}, and the house stands open in the dark"
+        return f"{ill}, and the house stands open " + ("in the dark" if dark else "with enemies about")
 
     def fenced(self, line):
         """A walk as it may be done now. @return (the command, None) or (None, why not)"""

@@ -480,7 +480,7 @@ class Body(Part):
         self.visited = set()
         boiled = drew = False
         s = self.game.state()
-        if (self.foes.stalked(s) or self.refuge.open_night(s)) and not self.house.in_den(s) and not self.walking.away(s):
+        if (self.foes.stalked(s) or self.refuge.open_house(s)) and not self.house.in_den(s) and not self.walking.away(s):
             # food and bandages can wait for a shut door
             self.house.to_den()
         self.treat()
