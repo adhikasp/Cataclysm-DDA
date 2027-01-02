@@ -220,14 +220,6 @@ class Combat(Part):
         best one there is, and only a door that he shut in these minutes is no way out."""
         return 0 <= self.sky.hours(s) - self.sheltered < (.05 if badly else .5)
 
-    def blow_seconds(self, s):
-        """How long one blow takes with what is in hand: with hurt arms and in pain four times as long as in health."""
-        held = self.guns.plain(s["wielding"])
-        if held == "nothing":
-            return 0
-        m = re.search(r"Adjusted moves per attack: (\d+)", str(self.game.ask(f"info {held}")))
-        return int(m[1]) / max(30, s["speed"]) if m else 0
-
     def blow(self, foe, how=None):
         """@return False when it was not struck, because a friend stands in the way of the spear."""
         r = self.game.ask(how or "act " + self.STEPS[foe["dx"], foe["dy"]])

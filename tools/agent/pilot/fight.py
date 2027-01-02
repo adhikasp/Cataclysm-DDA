@@ -50,6 +50,7 @@ class Fight(Part):
         self.told = None  # (health, worst limb, how many beside him) when whoever watches said to strike: holds until one is worse
         self.asked, self.asked_hp = -9, None  # the move of the last such question, and the health then
         self.asked_limb = self.body.worst_limb(self.game.state())
+        self.asked_blow = 2 * self.foes.BRISK  # seconds a blow takes: told when it gets this slow, and again at twice that
         self.asked_odds = 0  # ask about the odds again only when they got worse than this
         self.hidden = 0  # times he has kept still in a dark house in this fight
         self.mine, self.torn = None, 0  # what he carried when they took hold of him, and how often a pocket was torn open since
@@ -408,6 +409,9 @@ class Fight(Part):
         if t.near and since > 1 and limb <= 1.5 and limb < self.asked_limb:
             self.asked_limb = limb
             return f"an arm or leg is about to break: {limb} of 5 bars, the enemies are {odds:.1f} times as strong as you"
+        if t.near and not t.in_hand and "shut_door" not in t.options and (blow := self.foes.blow_seconds(t.s)) >= self.asked_blow:
+            self.asked_blow = 2 * blow
+            return f"his arms hardly obey: one blow takes {blow:.0f} seconds now, and they strike all the while; the enemies are {odds:.1f} times as strong as you"
         if since < 6:
             return None
         if t.breaking:
