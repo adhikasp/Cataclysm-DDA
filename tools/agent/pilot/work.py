@@ -138,8 +138,8 @@ class Work(Part):
             self.game.do("act pause 30")
         return self.game.state()["since_start"] > since
 
-    def undisturbed(self, line, times=8, again=None):
-        """An activity that is taken up again after each fight, with another command if given."""
+    def undisturbed(self, line, times=8, again=None, back=None):
+        """An activity that is taken up again after each fight, with another command if given, and where it was begun."""
         for _ in range(times):
             if self.activity(line):
                 return True
@@ -148,4 +148,6 @@ class Work(Part):
             line = again or line
             if self.body.in_need:
                 self.body.needs()
+            if back:
+                back()
         return False

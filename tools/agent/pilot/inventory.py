@@ -72,6 +72,8 @@ class Inventory(Part):
         value = self.looting.worth(name) or 7 * self.looting.precious(name)
         if self.looting.precious(name):
             return value + self.FINE
+        if re.search(self.kitchen.COOKS, name, re.I) and not self.at_home(self.kitchen.COOKS):
+            return self.FINE  # weeks of elderberries and roots are poison or nothing without one
         for pattern, enough in ENOUGH:
             if re.search(pattern, name, re.I):
                 have = self.at_home(pattern)

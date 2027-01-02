@@ -9,7 +9,7 @@ from collections import Counter
 
 from .part import Part, Stop
 
-BAGS, TAKEN_OFF, LOAD, TORN = "bags", "clothes", "load", "torn"
+BAGS, TAKEN_OFF, LOAD, TORN, ARMS = "bags", "clothes", "load", "torn", "arms"
 
 
 class Loose(Part):
@@ -82,18 +82,22 @@ class Loose(Part):
         for e in [e for e in self.open if e["kind"] in (BAGS, TAKEN_OFF)]:
             for name in [n for n in e["what"] if n in worn]:
                 self.done(e["kind"], name, e["at"])
+        for e in [e for e in self.open if e["kind"] == ARMS]:
+            for name in [n for n in e["what"] if self.gear.carried(n) or n in self.game.state()["wielding"]]:
+                self.done(ARMS, name, e["at"])
 
     def away_from(self, e, s):
         return max(abs(e["at"][i] - s["pos"][i]) for i in (0, 1)) + 50 * abs(e["at"][2] - s["pos"][2])
 
-    def near(self, s, kinds=(BAGS, TAKEN_OFF, LOAD, TORN)):
+    def near(self, s, kinds=(BAGS, TAKEN_OFF, LOAD, TORN, ARMS)):
         """The nearest that can be settled right here, or None."""
         lot = [e for e in self.open if e["kind"] in kinds and e["tries"] < self.TRIES and self.away_from(e, s) <= self.NEAR]
         return min(lot, key=lambda e: self.away_from(e, s), default=None)
 
     @staticmethod
     def told(e):
-        return {BAGS: "put down", TAKEN_OFF: "taken off", LOAD: "left on the way", TORN: "torn off in a fight"}[e["kind"]] + ": " + ", ".join(e["what"])
+        return {BAGS: "put down", TAKEN_OFF: "taken off", LOAD: "left on the way", TORN: "torn off in a fight",
+                ARMS: "laid down for another weapon"}[e["kind"]] + ": " + ", ".join(e["what"])
 
     def settle(self, e):
         """Go there and see to it. @return whether that is over."""
@@ -120,7 +124,7 @@ class Loose(Part):
         self.notes.note_items(self.game.do("look 1"))
         lying = " | ".join(self.notes.seen.get(f"{x},{y},{z}", []))
         for name in list(e["what"]):
-            if self.gear.put_on(name):
+            if (self.gear.wield if e["kind"] == ARMS else self.gear.put_on)(name):
                 self.done(e["kind"], name, e["at"])
                 continue
             self.game.close()

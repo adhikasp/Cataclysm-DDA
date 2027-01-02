@@ -1,7 +1,7 @@
 """What was put down or taken off is not forgotten, however the work ended."""
 import unittest
 
-from pilot.loose import BAGS, LOAD, TAKEN_OFF
+from pilot.loose import ARMS, BAGS, LOAD, TAKEN_OFF
 
 from .fake import Game, pilot
 
@@ -53,6 +53,21 @@ class LooseEnds(unittest.TestCase):
                 self.assertTrue(gone)
                 self.assertEqual(near and not enemy, bool(worn), (near, enemy))
                 self.assertTrue(not worn or worn[0] < gone[0])
+
+    def test_a_weapon_laid_down_for_another_is_taken_up_again(self):
+        """Jul 31: the cudgel went to the ground for a knife, the frog was left alone, and she walked on without the cudgel."""
+        gear, s = self.p.gear, self.g.s
+        for bagged in (True, False):
+            self.loose.open.clear()
+            s["wielding"], gear.against, gear.changed = "|\\ cudgel", None, -99
+            gear.arm = lambda *_a: s.update(wielding="pocket knife")
+            gear.carried = lambda name: bagged and "cudgel" in name
+            gear.suit([{"name": "mimic treefrog", "dist": 3, "dx": 3, "dy": 0, "harm": .5}])
+            self.assertEqual([] if bagged else ["laid down for another weapon: cudgel"], [self.loose.told(e) for e in self.loose.open])
+        gear.wield = lambda name: s.update(wielding="|\\ " + name) or True
+        self.assertTrue(self.loose.settle(self.loose.near(s)))
+        self.assertEqual("|\\ cudgel", s["wielding"])
+        self.assertEqual([], self.loose.open)
 
     def test_said_at_the_end_of_a_skill(self):
         self.loose.note(BAGS, ["backpack"])

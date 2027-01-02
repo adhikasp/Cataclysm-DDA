@@ -314,6 +314,19 @@ class Household(unittest.TestCase):
         self.pilot.crafts.make("1 clean water")
         self.assertIn([x, y, z], climbed)
 
+    def test_a_thing_out_of_sight_from_the_store_is_not_taken_for_made(self):
+        """A spear at 13 % lay beside the fire outside; seen from the cellar, where the water is, nothing was half done any more."""
+        x, y, z = self.game.s["pos"]
+        half = "in progress spear"
+
+        def ask(line):
+            seen = [{"dx": 0, "dy": 0, "names": [half]}] if self.game.s["pos"][2] == z and line.startswith("look") else []
+            return self.game.reply(center=[x, y, z], items=seen)
+        self.pilot.game.ask = self.pilot.game.do = ask
+        self.pilot.walking.to_floor = lambda at: self.game.s.update(pos=list(at))
+        self.pilot.work.undisturbed = lambda line, **_more: self.game.s.update(pos=[x, y, z - 1])
+        self.assertFalse(self.pilot.crafts.make("spear"))
+
     def ground(self, *things):
         """What lies about: [(x, y), [names]]; taking, dropping and finishing a batch change it."""
         self.things, self.held, lines = {at: list(names) for at, names in things}, [], []

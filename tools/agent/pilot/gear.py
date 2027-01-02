@@ -4,7 +4,7 @@ import json
 import re
 from contextlib import contextmanager
 
-from .loose import BAGS, TAKEN_OFF
+from .loose import ARMS, BAGS, TAKEN_OFF
 from .part import Died, Interrupted, Part, Stop
 from .skills import skill
 from .tables import BAG, CLOTHES, GUN
@@ -16,6 +16,7 @@ class Gear(Part):
     BLADES = r"knife|cleaver|machete|sword|dagger|hatchet"  # as good as nothing against armour
     TRIED = 12  # weapons, one after the other: with one good arm the game refuses the heavy ones, which takes no time
     BROKEN = r"no handle|broken"
+    LAST_LIGHT = 21  # hour by which work in the open is to be done
     BULKY = r"bag|pack|purse|makeshift sling|respirator|gauntlet|\bheels\b"
     ARMOUR = {"head": (r"helmet", r"helmet|hard hat"), "chest": (r"ballistic vest|plate carrier", r"ballistic vest|plate carrier")}
     GOGGLES = "night vision goggles"
@@ -58,6 +59,8 @@ class Gear(Part):
         after = self.game.do("state")["wielding"]
         if after != before:
             self.dropped[self.guns.plain(before)] = s["pos"]
+            if before != "nothing" and not broken and not self.carried(self.guns.plain(before)):
+                self.loose.note(ARMS, [self.guns.plain(before)], at=s["pos"])  # too long for the bags: he walked on without it
             self.changed = self.sky.hours(s)
             self.game.say(f"{before} -> {after} for the {first['name']}")
 
@@ -529,6 +532,13 @@ class Gear(Part):
         if "fits in no bag" in r.get("error", "") or any("not picked up" in m for m in r.get("messages", [])):
             self.full_bags = True
 
+    @skill("equip")
+    def equip_skill(self):
+        """Make a better weapon or clothes now, whenever it was last thought of."""
+        self.notes.trips.pop("equipped", None)
+        if not self.equip(self.game.state()):
+            raise Stop("nothing was made")
+
     def equip(self, s):
         """Once a day by daylight: make a clearly better weapon than all at hand, or clothes for what is bare. What is
         missing for it is remembered for the next trip."""
@@ -538,6 +548,7 @@ class Gear(Part):
         self.notes.trips["equipped"] = now
         self.notes.at_base()
         known = self.game.ask("recipes gear").get("gear", {})
+        fired = self.by_fire(s, known)
 
         def worth(e):
             m = re.search(r"per second ([\d.]+)", e["what"])
@@ -547,23 +558,26 @@ class Gear(Part):
             m = re.search(r"(\d+) (hour|day)", e["time"])
             return int(m[1]) * (24 if m[2] == "day" else 1) if m else 0
 
+        known.update(fired)
         ranked = sorted(known, key=lambda n: -worth(known[n]))
         near = sorted((n for n in ranked if "missing" in known[n]), key=lambda n: len(known[n]["missing"]))  # the least is missing
         kinds = [[n for n in near if kind in known[n]["what"]][:2] for kind in ("weapon", "shoes", "bare skin")]
         self.notes.trips["wanted"] = [f"{n} ({known[n]['what']}): {known[n]['missing'][:160]}" for two in itertools.zip_longest(*kinds) for n in two if n][:5]
-        can = [n for n in ranked if "time" in known[n] and self.sky.clock(s) + hours(known[n]) < 20.5][:6]
+        can = [n for n in ranked if "time" in known[n] and self.sky.clock(s) + hours(known[n]) < self.LAST_LIGHT][:6]
         if not can:
             return False
         options = {f"make_{i + 1}": f"make {n}: {known[n]['what']}; takes {known[n]['time']}, uses up {known[n]['uses'] or 'nothing'}"
                    for i, n in enumerate(can)}
         options["nothing"] = "make none of it today; think of it again tomorrow"
         choice = self.mind.judge("equip", f"{self.foes.describe(s, [])} The survivor is {s['hunger'] or 'fed'}, {s['thirst'] or 'not thirsty'}, "
-                            f"{s['tiredness'] or 'awake'}. At home behind locked doors, {20.5 - self.sky.clock(s):.0f} hours of daylight left.",
+                            f"{s['tiredness'] or 'awake'}. At home behind locked doors, {self.LAST_LIGHT - self.sky.clock(s):.0f} hours of daylight left.",
                             "Should the survivor make something better to fight with or to wear now? It serves for weeks; "
                             "what is used up should not be needed for something better.", options, next(iter(options)))
         if choice == "nothing":
             return False
         name = can[int(choice.split("_")[1]) - 1]
+        if name in fired:
+            return self.make_by_fire(name, known[name]["what"])
         pieces = known[name]["pieces"]
         if not self.learning.carry_up(pieces):
             self.game.say(f"no place with light to make {name}")
@@ -582,4 +596,44 @@ class Gear(Part):
                 self.game.close()
             self.game.say(f"made for the survivor: {name}, {known[name]['what']}")
         self.learning.carry_down(pieces)
+        return True
+
+    def by_fire(self, s, known):
+        """What could be made at the fire place outside, where its wood lies and the store is out of reach, if only the fire burned."""
+        at = self.notes.trips.get("hearth")
+        if not at or re.search("rain|drizzle|storm|snow", s.get("weather") or "", re.I) or self.fire.fuel_count(self.fire.fuel(25, floors=True)) < 8 or \
+                not any("nearby fire" in e.get("missing", "") for e in known.values()) or not self.to_fire(at):
+            return {}
+        there = self.game.ask("recipes gear").get("gear", {})
+        self.notes.at_base()
+        lacks = {n: e.get("missing", "") for n, e in there.items()}
+        return {n: {"what": there[n]["what"], "time": "about 2 hours beside the fire place, which is seen from far", "uses": "wood that lies there", "pieces": []}
+                for n, lack in lacks.items() if "nearby fire" in lack and lack.count("missing") == 1 and " and " not in lack}
+
+    def to_fire(self, at):
+        """Walk beside the fire place on that tile. @return whether he stands there."""
+        self.walking.to_floor(at)
+        self.work.undisturbed(f"goto @{at[0]},{at[1]} 1")
+        x, y, z = self.game.state()["pos"]
+        return z == at[2] and max(abs(at[0] - x), abs(at[1] - y)) == 1
+
+    def make_by_fire(self, name, what):
+        """Light the fire outside and make that beside it, as a wooden spear with a hardened point."""
+        at, made = self.notes.trips["hearth"], False
+        self.body.needs()  # the water is down in the store, and the fire burns on while somebody drinks there
+        try:
+            if self.to_fire(at):
+                self.fire.fire_side = self.game.state()["pos"]
+                made = self.kitchen.roast(f"@{at[0]},{at[1]}", name)
+        except Died:
+            raise
+        except Stop as why:
+            self.game.say(str(why))
+        finally:
+            self.fire.fire_side = None
+        if made:  # it fits in no bag: into the hand here, where it lies, or it stays outside
+            self.arm()
+            mine = any(name in w and "(wielded)" in w and not re.search(self.BROKEN, w) for w in self.game.ask("gear").get("weapons", []))
+            self.game.say(f"made for the survivor: {name}, {what}" if mine or "weapon" not in what else f"{name} is made, but not in hand")
+        self.notes.at_base()
         return True

@@ -68,7 +68,7 @@ class Wilds(Part):
                 self.gear.full_bags = self.gear.full_bags and not had
                 continue
             load = int(re.sub(r"\D", "", str(s.get("carry", ""))) or 0)
-            if where and (self.gear.full_bags or load >= 115):  # with more he is out of breath at every step, and nobody is outrun
+            if where and (self.bags_full() or load >= 115):  # with more he is out of breath at every step, and nobody is outrun
                 self.game.say("the bags are full: home with it" if self.gear.full_bags else f"a load of {load}% of what can be carried well: home with it")
                 break
             if where and hunts < 2 and any(re.search(self.hunting.FOWL, c["name"]) and c["dist"] <= 25 and not c.get("dz") for c in s.get("creatures", [])):
@@ -87,11 +87,11 @@ class Wilds(Part):
                            (cx + f["dx"], cy + f["dy"]) not in tried),
                           key=lambda a: a[0])
             lying = [(x, y, good) for i in look["items"] if max(abs(i["dx"]), abs(i["dy"])) <= 24 and
-                     (x := cx + i["dx"], y := cy + i["dy"]) not in tried and (good := self.looting.food_among(i["names"]))]
+                     (x := cx + i["dx"], y := cy + i["dy"]) not in tried and (good := self.worth_taking(self.looting.food_among(i["names"])))]
             for x, y, name in self.passed_by([cx, cy, _z], tried) if where else []:
                 if re.search(self.PLANTS, name, re.I) and not re.search(self.BARREN, name, re.I) and not spoils(name):
                     near.append((max(abs(x - cx), abs(y - cy)) - self.plant_worth(name), {"dx": x - cx, "dy": y - cy, "name": name}))
-                elif (x, y) not in [lot[:2] for lot in lying] and (good := self.looting.food_among([name])):
+                elif (x, y) not in [lot[:2] for lot in lying] and (good := self.worth_taking(self.looting.food_among([name]))):
                     lying.append((x, y, good))
             # one nut after another led ten map tiles off, into a pack from the shops
             strays = lambda x, y: bool(where) and max(abs(x // 24 - walked[0][0]), abs(y // 24 - walked[0][1])) > self.LEASH
@@ -132,6 +132,13 @@ class Wilds(Part):
             picked += self.pick_plant(at)
         self.game.say(f"picked {picked} plants" if tried else "nothing to pick in sight")
         return picked
+
+    def bags_full(self):
+        """Whether the bags hold no more. One long thing that fitted in none does not say so."""
+        if self.gear.full_bags and (free := self.inventory.things()[2]) >= 2:
+            self.game.say(f"that was too long or too wide, there are {free:.0f} L free in the bags")
+            self.gear.full_bags = False
+        return self.gear.full_bags
 
     def sighted(self, since):
         """Enemies noted since then, as (name, map tile)."""
@@ -212,7 +219,7 @@ class Wilds(Part):
         self.notes.mark()
         here = [p // 24 for p in self.game.state()["pos"][:2]]
         now = self.sky.hours(self.game.state())
-        r = self.game.do("overmap 15")
+        r = self.game.do("overmap 20")
         self.places.built = self.places.built or [(here[0] + dx, here[1] + dy) for name, dx, dy in r["places"] if first_match(PLACES, name, 3)]
         found = [(name, dx, dy) for name, dx, dy in r["places"]
                  if re.search(r"\bpond|spring|swamp|lake shore|river bank|farm|garden", name)]
@@ -238,7 +245,8 @@ class Wilds(Part):
                 way = {(dx, dy), *map(tuple, route)}  # what hunts there comes out of it too
                 wet[x, y] = sum(any((a + i, b + j) in swamps for i in (-1, 0, 1) for j in (-1, 0, 1)) for a, b in way)
                 risk += wet[x, y] / 3
-                open_to.append(((3 + len(route)) * (1 + risk) * (1 + self.bare_beside(x, y, now) / 4), name, x, y))
+                rich = .6 if re.search("river bank|lake shore", name) else 1  # cattails: seven of their roots feed for a day, and they grow by the dozen
+                open_to.append((rich * (3 + len(route)) * (1 + risk) * (1 + self.bare_beside(x, y, now) / 4), name, x, y))
         for _, name, x, y in sorted(open_to):
             if len(out) >= 4:
                 break
@@ -300,9 +308,22 @@ class Wilds(Part):
                 if re.search(r"cattail|lotus|berr|egg|mushroom|dandelion|burdock|acorn|nut\b|nuts\b|apple|pear|cherr|"
                              r"peach|plum|apricot|grape|wild veg|wild root|wild herb|garlic|onion|corn|potato|tomato|"
                              r"carrot|squash|pumpkin|chicory|sunflower|artichoke", n, re.I)]
-        for name in dict.fromkeys(food):
+        for name in dict.fromkeys(self.worth_taking(food)):
             self.gear.heed_room(self.game.do(f"take {name}"))
+        if litter := {m[1] for g in got if (m := re.search(r"You harvest: (?:piece of )?(twig|birchbark|tanbark|withered plant|lotus flower)", g))}:
+            self.game.ask("drop " + ", ".join(f"20 {n}" for n in litter))  # a few of them filled the bag and sent him home
         return bool(got or food)
+
+    def worth_taking(self, names):
+        """All of those but what he cannot make food of yet, what is poison raw without a pot, and ever more acorns, and but the
+        stalks of cattails: too long for any bag, and a dozen of them feed no more than one of the roots."""
+        names = [n for n in names if "cattail stalk" not in n]
+        if not self.inventory.at_home(self.kitchen.COOKS):
+            names = [n for n in names if not re.search(self.kitchen.TOXIC_RAW, n, re.I)]
+        if any("acorn" in n for n in names) and self.game.state().get("skills", {}).get("food handling", 0) < 3 and \
+                self.inventory.at_home("acorn") >= 30:
+            return [n for n in names if "acorn" not in n]
+        return names
 
     @skill("forage [DX] [DY] [HOURS]")
     def forage_skill(self, dx=None, dy=None, hours=None):

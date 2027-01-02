@@ -151,9 +151,18 @@ class Crafts(Part):
         def begun():
             return halves() > old
 
-        def go_on():
-            if self.game.state()["pos"][2] != z:  # a meal in between was down in the store, where it is dark
+        def back():
+            """A drink in between was down in the store: a spear half hardened in the fire, out of sight from there, passed for made."""
+            if self.house.sheltering:
+                return False
+            if self.game.state()["pos"] != [x, y, z]:
                 self.walking.to_floor([x, y, z])
+                self.game.do(f"goto @{x},{y}")
+            px, py, pz = self.game.state()["pos"]
+            return pz == z and max(abs(px - x), abs(py - y)) <= 1
+
+        def go_on():
+            back()
             lies = self.game.ask(f"look 20 {half}")
             at = [(px + i["dx"], py + i["dy"]) for px, py, *_ in [lies.get("center") or (x, y)] for i in lies["items"] if half in str(i["names"])]
             if at and all(max(abs(a - x), abs(b - y)) > 1 for a, b in at):  # begun in another room, out of reach from here
@@ -161,7 +170,7 @@ class Crafts(Part):
                 self.game.do(f"goto @{a},{b} 1")
                 self.game.ask(f"take @{a},{b} {half}")
             self.game.do(f"goto @{x},{y}")  # a fight may have led away from it, and from the fire
-            self.work.undisturbed(f"use {half}")
+            self.work.undisturbed(f"use {half}", back=back)
 
         with self.gear.lamp_at_home():  # nobody sews in the dark
             if begun():
@@ -174,12 +183,12 @@ class Crafts(Part):
                     raise Stop(f"only rotten things left for {what}")
                 if not r["ok"]:
                     raise Stop(f"cannot make {what}: {r.get('error', '')}")
-                self.work.undisturbed("state", again=f"use {half}")
+                self.work.undisturbed("state", again=f"use {half}", back=back)
             for _ in range(4):  # an interruption looks like the end of it
-                if not begun() or "continue crafting" in self.work.missing:
+                if not back() or not begun() or "continue crafting" in self.work.missing:
                     break
                 go_on()
-        done = not begun()
+        done = back() and not begun()
         self.game.say(f"{'made' if done else 'not finished:'} {what}")
         return done
 
