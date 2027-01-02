@@ -12,7 +12,7 @@ from contextlib import contextmanager
 from typing import NamedTuple
 
 from .may import ALL, DANGER, NOTHING, Level, May, refused
-from .part import HandOver, Interrupted, Part, Stop
+from .part import Fenced, HandOver, Interrupted, Part, Stop
 
 
 class Now(NamedTuple):
@@ -84,12 +84,14 @@ class Machine(Part):
     """Runs a list of states."""
 
     TRIES, WITHIN, REST = 3, 1., .5  # as often within so many hours to no avail, and it is left alone for so long
+    FENCED = 1 / 6  # hours until that is tried again which the rules of the house did not let him walk to
     IDLE = 20  # rounds without time passing
 
     def start(self):
         self.peril = 0  # how many fights and fires he is in the middle of
         self.depth = 0  # how many of these loops run inside each other: the work of a state may have to wait an hour
         self.levels = []  # the states being acted on, the outermost first
+        self.held = {}  # states that wait for the house rules to let him out of the room, and until when
         self.handed = {}  # what was handed over, and when
         self.parts = {k: v for k, v in vars(self).items() if isinstance(v, Part)}
 
@@ -144,8 +146,17 @@ class Machine(Part):
             if not (why := state.wanted(now)):
                 continue
             self.game.caption(state=state.name, why=why)
-            with self.within([*self.levels, Level(state.name, state.may, state.then, now.s["pos"])]):
-                again = state.act(now)
+            try:
+                with self.within([*self.levels, Level(state.name, state.may, state.then, now.s["pos"])]):
+                    again = state.act(now)
+            except Fenced as why_not:
+                if state.vital:
+                    raise
+                self.game.say(f"{state.name.lower()} has to wait ({why}): {why_not}")
+                now = self.now()
+                rest[state.name] = self.held[state.name] = now.hours + self.FENCED
+                stuck.append(state.name)
+                continue
             then = self.now()
             moved = then.hours - now.hours >= 1 / 60
             if not isinstance(state, Chore) and not (moved and state.lasting):
@@ -160,6 +171,9 @@ class Machine(Part):
             if again is True or moved or then.s["pos"] != now.s["pos"]:
                 return True
             now = then
+        if stuck and all(self.held.get(name, -1e9) > now.hours for name in stuck):  # only the house rules are in the way
+            self.work.wait(10)
+            return True
         if stuck:
             raise Stop("nothing more to be done while these get nowhere: " + ", ".join(stuck))
         return False
