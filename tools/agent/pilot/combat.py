@@ -55,11 +55,12 @@ class Combat(Part):
             if dark and self.gear.torch:
                 self.gear.flashlight(False)
 
-    def encounter(self, s, foes, options, odds, rifle=None):
+    def encounter(self, s, foes, options, odds, rifle=None, hidden=()):
         """What to do about those that came into view is for the decider, and when it is unsure for whoever watches, never for
         a rule; the moves after that only carry it out. Asked again when others turn up, or when it gets worse.
         As one question of three, for among six moves its voice for leaving was split over three of them.
         With a loaded @p rifle, as (rounds, name, odds with it), he is another man than with a cleaver.
+        The @p hidden ones are out of sight, but near and too strong for him; the @p odds count them.
         Gives back (the stance, whether it was decided just now)."""
         ways = [w for w, yes in (
             ("fight", any(re.match("hit|stab|zap|shoot|hold|draw|wait|approach|narrow", k) for k in options)),
@@ -104,7 +105,8 @@ class Combat(Part):
             if rule == "leave" and quick and rifle[2] <= 1:
                 rule = "fight"  # nobody outruns them, and this is what the rounds are kept for
         stance = self.mind.judge(
-            "encounter", self.foes.describe(s, foes) + f"\nBy strength, health and breath together the enemies are {odds:.1f} times "
+            "encounter", self.foes.describe(s, foes) + ("\nJust out of sight, and no less dangerous for it: " + ", ".join(
+                f"{c['name']}, some {c['dist']} m away" for c in hidden) + "." if hidden else "") + f"\nBy strength, health and breath together the enemies are {odds:.1f} times "
             "as strong as the survivor." + self.foes.shied_from(foes) + (f" The errand: {self.aim}." if "pass_by" in ways else "") +
             (f" An arm or leg is down to {self.body.worst_limb(s)} of 5; broken, it cannot hold or stand." if self.body.worst_limb(s) <= 2 else "") +
             "\nJust happened: " + (" ".join(self.game.messages[-3:]) or "nothing"),
@@ -197,7 +199,8 @@ class Combat(Part):
 
     def strike(self, foe, how=None):
         before = len(self.game.messages)
-        self.blow(foe, how)
+        if self.blow(foe, how) is False:
+            return False
         for m in self.game.messages[before:]:  # what this weapon does to them is learnt by using it
             if m.startswith("You ") and foe["name"] in m and \
                     not re.match(r"You (punch|kick|elbow|knee|headbutt|bite|slap|jab|claw)", m):  # fists prove nothing
@@ -222,7 +225,11 @@ class Combat(Part):
         return int(m[1]) / max(30, s["speed"]) if m else 0
 
     def blow(self, foe, how=None):
+        """@return False when it was not struck, because a friend stands in the way of the spear."""
         r = self.game.ask(how or "act " + self.STEPS[foe["dx"], foe["dy"]])
+        if r.get("category") == "YESNO" and "accidental injury" in str(r.get("menu", "")) + self.game.question(r):
+            self.game.ask("act NO")
+            return False
         if r.get("category") == "CANCEL_ACTIVITY_OR_IGNORE_QUERY":
             self.game.do("act YES")  # "will take a long time": out of breath, but it is next to us
         else:

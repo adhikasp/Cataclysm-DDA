@@ -111,6 +111,8 @@ def hold_fire(f, t):
 def draw_gun(f, t):
     ready = [g for g in t.guns if f.guns.plain(g[1]) not in f.guns.plain(t.s["wielding"])] if t.in_hand or t.jammed else t.guns
     # once put away it stays away: else gun and bar change places for as long as the enemy keeps off
+    if t.rifle and t.rifle[2] > 8:  # a hulking horror shrugs the bullets off, and the seconds are all he has
+        return
     if ready and "take_weapon" not in f.moves and (not t.in_hand or t.jammed) and not t.held and not t.crawls and \
             (t.dazed or not t.near and t.foes[0]["dist"] >= 2 and seconds_off(f, t) >= 2):
         rounds, gun = ready[0]
@@ -254,6 +256,16 @@ def walk_away(f, t):
             lambda: f.house.leave(t.s, places)
 
 
+def after_him(f, t):
+    """Those a run has to get away from, or None if it does not. A dog 29 m off and a horror that a companion had by the
+    throat left him no way but to stand there and wait; from what is far too strong a run that only holds the distance is good enough."""
+    mates = f.people.mates(t.s)
+    busy = [c for c in t.foes if c["dist"] > 1 and any(max(abs(c["dx"] - m["dx"]), abs(c["dy"] - m["dy"])) <= 1 for m in mates)]
+    near = [c for c in t.foes if c["dist"] <= 15 and c not in busy]
+    fast = 2.05 if t.odds > 3 and all(c["dist"] >= 4 for c in near) else 1.9
+    return (near or busy or t.foes) if all(f.foes.pace(c) < fast for c in near) else None
+
+
 @move
 def run_away(f, t):
     if has_door(f, t):
@@ -263,8 +275,10 @@ def run_away(f, t):
             ("" if t.s["outside"] else "; six steps rarely lead out of a building, and they know where you went in"), \
             lambda: f.house.leave(t.s, places, True)
     elif not t.can_leave and not t.crawls and not t.held and t.breath >= 3 and t.s.get("can_run", True) and \
-            all(f.foes.pace(c) < 1.9 for c in t.foes) and (places := f.house.way_out(t.s, t.foes + f.lost(t), True, f.lost(t))):
-        yield "run_away", f"six steps away at a run, ending {places[0][0]:.0f} m ahead: at a run even these are slower, for as " \
+            (after := after_him(f, t)) is not None and \
+            (places := f.house.way_out(t.s, after + f.lost(t), True, [c for c in t.foes if c not in after] + f.lost(t))):
+        yield "run_away", f"six steps away at a run, ending {places[0][0]:.0f} m ahead: at a run even these are " \
+            f"{'slower' if all(f.foes.pace(c) < 1.9 for c in after) else 'hardly faster or are held up by a companion'}, for as " \
             f"long as the breath lasts, some {t.breath * 15:.0f} steps, and out of sight they soon give up", \
             lambda: f.house.leave(t.s, places, True)
 

@@ -93,7 +93,7 @@ class Fight(Part):
             for key, text, call in possible(self, t):
                 if key not in self.useless:
                     t.options[key], t.calls[key] = text, call
-        t.stance, fresh = ("leave", False) if t.saved else self.combat.encounter(t.s, t.foes, t.options, t.odds, t.rifle) if t.options else (None, False)
+        t.stance, fresh = ("leave", False) if t.saved else self.combat.encounter(t.s, t.foes, t.options, t.odds, t.rifle, t.strong) if t.options else (None, False)
         if fresh:  # the answer may have taken a while, and moves by hand
             return AGAIN
         t.every = dict(t.options)
@@ -201,18 +201,21 @@ class Fight(Part):
         # with the empty rifle; then he struck with it, five seconds a blow, until they had hold of him
         t.empty = foes[0]["dist"] <= 15 and not t.in_hand and bool(self.guns.LONG.search(s["wielding"]) or self.guns.SHORT.search(s["wielding"]))
         t.spent = bool(self.guns.LONG.search(s["wielding"]) or self.guns.SHORT.search(s["wielding"])) and self.guns.spent()
-        t.odds = self.foes.odds(s, foes, t.sides <= 1, loaded=t.in_hand and not t.jammed) + t.hidden
-        # and with his own weapon in place of the gun, also for those that only just went out of sight; the harm that the game
-        # names is that of the gun as a club
         dead = [m for m in self.news() if self.DEAD.search(m)]
         behind = [{**c, "health": "|||||"} for c in self.lost(t) if not any(c["name"] in m for m in dead)]
+        # one that is too strong for him all alone counts on when the fog hides it: a hulking horror dropped out of sight, he
+        # stayed to fight the dog that was left, and half a minute later it had him
+        t.strong = [c for c in behind + self.noted(t, dead) if c["dist"] <= 40 and self.foes.pace(c) >= 1 and self.foes.odds(s, [c]) > 1]
+        t.odds = self.foes.odds(s, foes + t.strong, t.sides <= 1, loaded=t.in_hand and not t.jammed) + t.hidden
+        # and with his own weapon in place of the gun, also for those that only just went out of sight; the harm that the game
+        # names is that of the gun as a club
         t.bare = self.foes.odds({**s, "wielding": self.weapon or "nothing"}, [{k: v for k, v in c.items() if k != "harm"} for c in foes] + behind,
                                 t.sides <= 1, loaded=False) + t.hidden if t.in_hand or t.empty else t.odds
         t.keeps = t.in_hand and not t.jammed and self.keeps_gun(t)
         # the loaded gun, in hand or in the pack, and what they are worth against it; and whether it has to be used: nobody
         # leaves a quick one behind, and he ran two laps around his own house with thirty rounds on his back
         ready = [g for g in t.guns if not (t.jammed and self.guns.plain(g[1]) in self.guns.plain(s["wielding"]))]
-        t.rifle = (*ready[0], self.foes.odds(s, foes, t.sides <= 1, loaded=True) + t.hidden) if ready else None
+        t.rifle = (*ready[0], self.foes.odds(s, foes + t.strong, t.sides <= 1, loaded=True) + t.hidden) if ready else None
         if t.in_hand and not self.moves:
             self.gun = self.guns.plain(t.guns[0][1])
         t.chased = bool(t.rifle) and t.rifle[2] <= 1.2 and any(
@@ -256,6 +259,16 @@ class Fight(Part):
         px, py, here = *t.s["pos"][:2], {c["name"] for c in t.foes}
         return [{"name": name, "dx": x - px, "dy": y - py, "dist": max(abs(x - px), abs(y - py)), "pace": pace}
                 for name, (move, x, y, pace) in self.met.items() if name not in here and len(self.moves) - move <= 8]
+
+    def noted(self, t, dead=()):
+        """Those noted as a danger around here within the last half hour that this fight has not seen: it may have begun anew
+        since, or the autopilot was started again. Only the map tile is known, and how quick they are is not."""
+        if not self.notes.trips["hazards"] or not self.walking.away(t.s):
+            return []
+        (px, py), now, known = t.s["pos"][:2], self.sky.hours(t.s), {c["name"] for c in t.foes} | set(self.met)
+        return [{"name": h[4], "dx": dx, "dy": dy, "dist": max(abs(dx), abs(dy), 12), "pace": 1.5, "health": "|||||"}
+                for h in self.notes.trips["hazards"] if 0 <= now - h[3] < .5 and h[4] not in known and not any(h[4] in m for m in dead)
+                for dx, dy in [(h[0] * 24 + 12 - px, h[1] * 24 + 12 - py)]]
 
     def keep_to(self, t):
         """Only the moves that carry out what was decided for this encounter. Whoever is held gets away by a blow or a shot too."""

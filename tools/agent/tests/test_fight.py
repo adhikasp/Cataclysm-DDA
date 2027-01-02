@@ -340,5 +340,93 @@ class AFight(unittest.TestCase):
         self.assertEqual(["wait", "wait"], fight.orders)
 
 
+HORROR = {"name": "hulking horror", "dist": 24, "dx": 20, "dy": -24, "pace": 1.96}
+DOG = {"name": "howling dog", "dist": 2, "dx": 2, "dy": 0, "pace": 1.6}
+
+
+class AHorrorInTheFog(unittest.TestCase):
+    """Aug 18: 12 times as strong as the survivor, "leave"; one step later the fog hid the worst of them, and it was a fight with a dog."""
+    def setUp(self):
+        self.g = Game(outside=True)
+        self.p = pilot(self.g)
+        self.p.guard.off = 1
+        self.p.mind.decider = Model(None, 0)
+        self.p.sky.hours = lambda _s: 500.0
+        self.p.walking.away = lambda _s: True
+        self.fight = Fight(self.p.combat, 20)
+
+    def look(self, *foes):
+        self.g.s["creatures"] = [{**ZOMBIE, **f} for f in foes]
+        t = self.fight.look()
+        self.fight.weigh(t)
+        return t
+
+    def test_it_counts_on(self):
+        self.assertGreater(self.look(HORROR, DOG).odds, 3)
+        self.fight.moves.append("run_away")
+        t = self.look(DOG)
+        self.assertEqual(["hulking horror"], [c["name"] for c in t.strong])
+        self.assertGreater(t.odds, 3)
+
+    def test_it_counts_for_an_autopilot_started_since(self):
+        self.p.notes.trips["hazards"] = [[5, 3, 56.0, 499.8, "hulking horror"], [5, 3, 1.5, 499.8, "skeletal dog"]]
+        t = self.look(DOG)
+        self.assertEqual(["hulking horror"], [c["name"] for c in t.strong])
+        self.p.notes.trips["hazards"][0][3] = 499.0
+        self.assertEqual([], self.look(DOG).strong)
+
+    def test_a_dead_or_a_weak_one_does_not(self):
+        self.look(HORROR, {**DOG, "name": "zombie child", "dx": 5, "dist": 5, "pace": 1}, DOG)
+        self.g.s["messages"] = ["The hulking horror dies!"]
+        self.fight.news = lambda: self.g.s["messages"]
+        self.assertEqual([], self.look(DOG).strong)
+
+    def test_the_question_names_it(self):
+        asked = []
+        self.p.mind.judge = lambda kind, text, _q, options, rule, **_k: asked.append((text, rule)) or rule
+        self.p.combat.encounter(self.g.reply(), [{**ZOMBIE, **DOG}], {"hit": "", "run_away": ""}, 12., None, [HORROR])
+        self.assertIn("out of sight, and no less dangerous for it: hulking horror, some 24 m away", asked[0][0])
+        self.assertEqual("leave", asked[0][1])
+
+    def moves(self, *foes):
+        t = self.look(*foes)
+        self.assertFalse(t.can_leave)
+        return {k for possible in MOVES for k, *_ in possible(self.fight, t)}
+
+    def test_he_runs_while_the_companion_holds_it(self):
+        near = {**HORROR, "dist": 3, "dx": 3, "dy": 0}
+        friend = {"name": "Francisco", "person": True, "follows": True, "attitude": "friendly", "dx": 4, "dy": 1, "dist": 4}
+        self.assertNotIn("run_away", self.moves(near))
+        self.assertIn("run_away", self.moves(near, friend))
+
+    def test_a_far_dog_does_not_keep_him_there(self):
+        self.assertIn("run_away", self.moves({**HORROR, "dist": 6, "dx": 6, "dy": 0}, {**DOG, "dist": 29, "dx": -29, "pace": 2.4}))
+
+    def test_no_gun_is_drawn_that_changes_nothing(self):
+        self.p.guns.at_hand = lambda: [(8, "H&K USC .45 carbine")]
+        far = {"dist": 14, "dx": 14, "dy": 0, "pace": 1.3}
+        for name, offered in (("zombie", True), ("hulking horror", False)):
+            t = self.look({**far, "name": name})
+            self.assertEqual(offered, any(True for _ in draw_gun(self.fight, t)))
+
+
+class AFriendInTheWay(unittest.TestCase):
+    """The companion stood between him and the dog, and the spear went for both: the game asked, and the autopilot stood still."""
+    def test_the_spear_is_held_back(self):
+        g = Game()
+        p = pilot(g)
+        said, real = [], p.game.ask
+
+        def ask(line):
+            said.append(line)
+            if line == "act autoattack":
+                return {"category": "YESNO", "windows": [{"lines": ["Your attack may cause accidental injury, continue?"]}]}
+            return real(line)
+        p.game.ask = ask
+        self.assertFalse(p.combat.stab({"name": "howling dog", "dx": 2, "dy": -2, "dist": 2}))
+        self.assertIn("act NO", said)
+        self.assertNotIn("act YES", said)
+
+
 if __name__ == "__main__":
     unittest.main()
