@@ -136,6 +136,16 @@ class LooseEnds(unittest.TestCase):
         (text, _do), = self.loose.trips()
         self.assertIn("assault pack, with M4A1 in it", text)
 
+    def test_the_stairs_come_first(self):
+        """Aug 26: the spear lay above the cellar she sat in, and the walk ended with "no way there that you know of"."""
+        went = []
+        self.p.walking.to_floor = lambda tile: went.append(tile) or True
+        self.p.walking.go = went.append
+        self.p.house.home = lambda: went.append("home")
+        self.loose.settle = lambda _e: None
+        self.loose.bring({"kind": ARMS, "what": ["spear"], "at": [3978, 2390, 0], "to": None, "holds": []})
+        self.assertEqual([[3978, 2390, 0], "@3978,2390", "home"], went)
+
     def test_given_up_after_a_few_tries(self):
         self.loose.note(BAGS, ["backpack"])
         self.loose.open[0]["tries"] = self.loose.TRIES

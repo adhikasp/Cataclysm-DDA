@@ -80,7 +80,9 @@ def shoot(f, t):
                 f"seconds with the aiming, {chance}% to hit ({words}); {t.guns[0][0]} rounds left; " \
                 + ("quiet, and the arrow can often be used again" if f.guns.QUIET.search(t.guns[0][1]) else "the bang is heard far around") \
                 + (f"; {len(t.near)} of them in reach have that long to take hold of the arms: with both held the gun falls to the ground"
-                   if t.near and cost > 150 else ""), \
+                   if t.near and cost > 150 else "") \
+                + (f"; the {t.near[0]['name']} is all but dead, and this is quicker than any way out of its reach"
+                   if t.near and cost <= 150 and chance >= 70 and f.body.bars(t.near[0]["health"]) <= 2 else ""), \
                 lambda mode=mode: f.guns.shoot(mode)
 
 

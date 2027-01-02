@@ -85,7 +85,7 @@ class Game(Part):
             self.fire.fire_watch(r)
         if r.get("category") == "POPUP_WAIT":  # only news, such as an achievement
             r = {"stopped": "a popup came up", **self.dismiss()}
-        for _ in range(5):  # an enemy came in sight meanwhile, and maybe one more
+        for n in range(40):  # an enemy came in sight meanwhile, and maybe one more; a sheep behind trees came in sight ten times on one way home
             if r.get("category") == "CANCEL_ACTIVITY_OR_IGNORE_QUERY":
                 # beside the fire he let go of all his water at the second step, and it was called brought home;
                 # nor does he drop it because he is thirsty: what he drags is the water
@@ -94,7 +94,7 @@ class Game(Part):
                     r = self.ask("act IGNORE")
                     continue
                 # a slow sheep 35 tiles away ended the haul of the only clean water, three steps short of the stairs, each time
-                afar = self.walking.dragged and "spotted" in self.question(r) and not self.guard.threats(self.ask("state"))
+                afar = n < 39 and self.walking.dragged and "spotted" in self.question(r) and not self.guard.threats(self.ask("state"))
                 r = self.ask("act NO") if afar else {"stopped": "interrupted", **self.ask("act YES")}
         for n in range(60):  # out of breath, and at a run or with a heavy load again a little further on, all the long way
             if r.get("category") == "UILIST" and not r.get("menu"):  # the answer came before the menu was up

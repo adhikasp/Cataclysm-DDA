@@ -83,6 +83,46 @@ class Household(unittest.TestCase):
         self.assertEqual(set(), fire.combat.holds)  # it may break once he is stronger
         self.assertEqual(36, fire.sky.hours(self.game("state")) - fire.notes.trips["treeless"])
 
+    def test_loose_wood_on_the_floor_above_is_dragged_to_the_fire_place(self):
+        """Aug 26: twenty heaps lay around the trees broken before, the store was a floor below, and nothing was boiled for want of wood."""
+        fire, (x, y, z) = self.pilot.fire, self.game.s["pos"]
+        self.trees()
+        fire.notes.trips["hearth"] = [x + 1, y, z]
+        fire.notes.trips["treeless"] = fire.sky.hours(self.game("state"))
+        fire.notes.base_tile = lambda: [x, y, z - 1]
+        fire.notes.seen.update({f"{x + 20},{y},{z}": ["3 x long stick", "2 x splintered wood"], f"{x},{y + 25},{z}": ["stick"],
+                                f"{x + 80},{y},{z}": ["5 x long stick"]})
+        fire.house.home = lambda: None
+        (text, do), = fire.wood_rounds()
+        self.assertIn("about 11 pieces lie loose", text)
+        places, grabbed = [], []
+        here = self.game.s
+
+        def go(line, **_more):
+            if line.startswith("goto"):
+                here["pos"] = [*map(int, re.findall(r"-?[0-9]+", line)[:2]), z]
+                places.append(here["pos"][:2])
+        fire.work.undisturbed = go
+        fire.cut_around = lambda _side: False
+        fire.walking.grab = lambda names, _to=None: grabbed.append((here["pos"][:2], names)) or {"ok": True}
+        do()
+        self.assertEqual([([x + 20, y], "long stick, splintered wood")], grabbed)
+        self.assertEqual([x + 1, y], places[-1])
+        self.assertEqual([], fire.wood_rounds())
+
+    def test_nothing_is_carried_to_a_fire_place_without_wood(self):
+        kitchen, (x, y, z) = self.pilot.kitchen, self.game.s["pos"]
+        kitchen.notes.seen.clear()
+        kitchen.notes.wooden = lambda _z: []
+        kitchen.sky.dark = lambda *_a: False
+        asked = []
+        kitchen.fire.stock_wood = asked.append
+        self.assertFalse(kitchen.wood_first([x + 1, y, z + 1]))
+        self.assertEqual([2], asked)
+        self.assertIn("woodless", kitchen.notes.trips)
+        kitchen.fire.stock_wood = lambda _n: kitchen.notes.seen.update({f"{x + 2},{y},{z + 1}": ["2 x long stick"]})
+        self.assertTrue(kitchen.wood_first([x + 1, y, z + 1]))
+
     def test_an_enemy_near_is_no_lack_of_trees(self):
         """Aug 22: a tough zombie stood by the house, and for two days there were "no young trees"."""
         fire, (x, y, z) = self.pilot.fire, self.game.s["pos"]
@@ -332,6 +372,19 @@ class Household(unittest.TestCase):
         kitchen.stray_water()
         self.assertEqual(n, len(said))
 
+    def test_raw_water_at_the_stairs_comes_to_the_store_when_there_is_none(self):
+        """Aug 26: six litres of it at the top of the stairs, and "too little raw water to make clean" below."""
+        kitchen, (x, y, z), said, raw = self.pilot.kitchen, self.game.s["pos"], [], [8]
+        kitchen.notes.store_tile = lambda: [x, y, z - 1]
+        kitchen.water.glasses = lambda clean: 0 if clean else raw[0]
+        kitchen.from_fire = lambda: said.append(kitchen.notes.trips.pop("at_fire"))
+        kitchen.notes.seen = {f"{x + 7},{y},{z}": ["water (dirty) [6.50 L]", "bottle > 1L water (dirty)"], f"{x + 9},{y},{z}": ["gallon jug > 3.25L water"]}
+        kitchen.stray_water()
+        self.assertEqual([], said)
+        raw[0] = 0
+        kitchen.stray_water()
+        self.assertEqual([x + 9, y, z], said[-1])
+
     def test_what_fell_two_steps_from_the_fire_is_found_there(self):
         kitchen = self.pilot.kitchen
         fell = {"items": [{"dx": 0, "dy": 0, "names": ["4 x long stick"]}, {"dx": -3, "dy": 0, "names": ["half gallon jug > 1L clean water", "13 x acorns (fresh)"]},
@@ -400,7 +453,7 @@ class Household(unittest.TestCase):
 
             def ask(line, asked=asked):
                 asked.append(line)
-                return {"ok": True, "category": "DEFAULTMODE"} if line.startswith("act") or line == "state" else {
+                return {"ok": True, "category": "DEFAULTMODE"} if line in ("act YES", "state") or asked.count("act NO") > 25 else {
                     "ok": True, "category": "CANCEL_ACTIVITY_OR_IGNORE_QUERY", "menu": "asks"}
             self.pilot.game.ask, self.pilot.walking.dragged = ask, ("jerrycan", None)
             self.pilot.walking.gait = lambda: None
@@ -409,6 +462,8 @@ class Household(unittest.TestCase):
             self.pilot.guard.settle = lambda _line, r: r
             self.pilot.game.do("goto @1,1")
             self.assertIn(answer, asked)
+            if not threats:  # it comes in sight again and again on one way home
+                self.assertGreater(asked.count("act NO"), 20)
 
     def test_no_trip_for_water_while_it_stands_at_the_fire(self):
         water = self.pilot.water

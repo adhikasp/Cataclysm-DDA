@@ -265,6 +265,9 @@ class Fight(Part):
         # Aug 22: strength 4, one leg nearly gone, a tough zombie with two bullets in it beside her: the carbine fell, for a pocket knife
         if t.s.get("lowered_stats", {}).get("str", 8) <= 5 or self.body.worst_limb(t.s) <= 1.5:
             return "there is no strength left for blows"
+        # Aug 26: a zombie cow with one bar left at arm's length, six rounds, a sure hit: the carbine fell, for the same knife
+        if t.near and self.foes.pace(t.near[0]) > 1:
+            return f"the {t.near[0]['name']} is upon him, no slower than he is, and the change takes longer than a shot"
         return "more of them are at the walls or close by, out of sight" if self.foes.heard(t.s) else ""
 
     def lost(self, t):

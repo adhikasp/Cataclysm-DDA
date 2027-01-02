@@ -191,6 +191,9 @@ class Kitchen(Part):
             self.notes.trips["cook_later"] = now
             self.notes.trips.pop("eggs_later", None)
             return False
+        if not self.wood_first(at):
+            self.notes.trips["cook_later"] = now
+            return False
         names, wet = [], self.water.glasses(False) >= 1
         look = self.game.do("look 1")
         self.notes.note_items(look)  # the club for breaking up a bench may lie here, and is asked for at the fire
@@ -199,7 +202,7 @@ class Kitchen(Part):
         for i in look["items"]:
             for n in i["names"] if (i["dx"], i["dy"]) == (0, 0) else []:
                 plain = re.sub(r"^\d+ x |^[\d.]+ ?(?:m?L|lbs) ", "", n)
-                if re.match(self.POTS, n) or self.water.HALF in n or "rotten" not in n and (
+                if re.match(self.POTS, n) or self.water.HALF in n or at[2] != self.game.state()["pos"][2] and self.fire.FUEL.match(n) or "rotten" not in n and (
                         any(re.search(r"(?<!cooked )\b" + raw, n) for _n, raw, _dish, _own in food)):
                     names.append(plain.split(" > ")[0])
                 elif re.search(water % ("" if wet else "clean "), n):
@@ -249,6 +252,20 @@ class Kitchen(Part):
             raise broke
         if not fled and self.water.glasses(True) >= 4:  # asked again at once he went back out at nine, and came home at midnight
             self.notes.trips["cook_later"] = self.sky.hours(self.game.state())
+        return True
+
+    def wood_first(self, at):
+        """Wood lies at the fire place before food and water are carried there: on Aug 26 all stood out there, and there was nothing to burn.
+        @return whether there is some."""
+        ready = lambda: self.notes.wooden(at[2]) or self.fire.fuel_count(self.fire.fuel(25, floor=at[2])) + self.fire.fuel_count(self.fire.fuel(0)) >= 5
+        if ready() or self.game.state()["pos"][2] == at[2]:  # on the same floor what lies in the house is found from the fire
+            return True
+        if not self.sky.dark(self.game.state()):
+            self.fire.stock_wood(2)
+        if not ready():
+            self.game.say("nothing is carried to the fire place: there is too little wood")
+            self.notes.trips["woodless"] = [self.sky.hours(self.game.state()), self.fire.at_home()]
+            return False
         return True
 
     def water_told(self):
@@ -316,17 +333,19 @@ class Kitchen(Part):
 
     def stray_water(self):
         """Clean water that stands elsewhere at home, on another floor too, comes to the store before raw water is drunk or boiled: a fight
-        made him drop the jerrycan in the doorway, and for fifteen hours he walked past four litres of it and drank from the pond."""
+        made him drop the jerrycan in the doorway, and for fifteen hours he walked past four litres of it and drank from the pond.
+        With none of it left, the raw water too: six litres stood at the top of the stairs while there was "too little to make clean"."""
         store = self.notes.store_tile()
         if not store or self.notes.trips.get("at_fire") or self.water.glasses(True) >= 4:
             return
-        for at, names in self.notes.seen.items():
-            x, y, z = (int(n) for n in at.split(","))
-            if abs(z - store[2]) <= 1 and 1 < max(abs(x - store[0]), abs(y - store[1]), 2 * abs(z - store[2])) <= 15 and \
-                    not self.refuge.of_den(x, y, z) and any(re.search(r"> (?:[\d.]+ ?m?L )?clean water\b", n) for n in names):
-                self.game.say(f"clean water stands at @{x},{y},{z}: it is brought to the store")
-                self.notes.trips["at_fire"] = [x, y, z]
-                return self.from_fire()
+        for kind in ("clean ", "") if self.water.glasses(False) < 4 else ("clean ",):
+            for at, names in self.notes.seen.items():
+                x, y, z = (int(n) for n in at.split(","))
+                if abs(z - store[2]) <= 1 and 1 < max(abs(x - store[0]), abs(y - store[1]), 2 * abs(z - store[2])) <= 15 and \
+                        not self.refuge.of_den(x, y, z) and any(re.search(rf"> (?:[\d.]+ ?m?L )?{kind}water(?: \((?!dirty)[a-z]+\))*$", n) for n in names):
+                    self.game.say(f"{kind or 'raw '}water stands at @{x},{y},{z}: it is brought to the store")
+                    self.notes.trips["at_fire"] = [x, y, z]
+                    return self.from_fire()
 
     def underfoot(self):
         """What lies on his own tile, by name without numbers and contents."""
