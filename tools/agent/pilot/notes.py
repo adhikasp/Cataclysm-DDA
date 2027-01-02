@@ -209,13 +209,14 @@ class Notes(Part):
     def mark(self):
         """Note the bad places on the game's own map, so that every walk goes around them."""
         s = self.game.state()
-        here, home = ([p // 24 for p in pos[:2]] for pos in (s["pos"], self.base_tile() or s["pos"]))
+        here = [p // 24 for p in s["pos"][:2]]
+        home = [p // 24 for p in self.base_tile()[:2]] if self.base_tile() else None
         bad = self.power(self.sky.hours(s))
         for x, y in [m for m in self.trips.get("marks", []) if bad.get(tuple(m), 0) < 5]:
             self.game.do(f"unmark {x - here[0]} {y - here[1]}")
         marks = {at: power for at, power in bad.items() if power >= 5}
         for (x, y), power in marks.items():
-            radius = min(2 if power >= 12 else 1, max(abs(x - home[0]), abs(y - home[1])) - 2,
+            radius = min(2 if power >= 12 else 1, max(abs(x - home[0]), abs(y - home[1])) - 2 if home else 2,
                          max(abs(x - here[0]), abs(y - here[1])) - 1)  # else no way leads out of it
             if radius >= 0:
                 self.game.do(f"mark {x - here[0]} {y - here[1]} {radius} enemies, strength {power:.0f}")

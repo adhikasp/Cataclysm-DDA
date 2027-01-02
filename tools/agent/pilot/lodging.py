@@ -26,6 +26,7 @@ class Lodging(Part):
     OPEN = 250  # tiles without a door between them: no room, but the open air or a hall that nobody can hold
     LOOKS = 40  # walks to see all of a house
     KEPT = 60  # how far around him what was seen is kept in mind: a house is higher than the map that is shown at once
+    LOOKED_INTO = 12  # houses, the best by distance and quiet, of which the way is looked at too
     BARRED = 3  # hours until a house is thought of again that something on the way kept him from
 
     def start(self):
@@ -204,10 +205,10 @@ class Lodging(Part):
         for name, x, y in around:
             if self.HOMES.search(name) and not self.NO_HOME.search(name):
                 found.append(((3 + max(abs(x - here[0]), abs(y - here[1]))) * (1 + self.unquiet(x, y)), name, x, y))
+        found = [f for f in sorted(found) for at in [f"{f[2]},{f[3]}"] if at not in unfit and self.sky.hours(s) >= barred.get(at, -99)
+                 and at not in self.notes.trips.get("owned", {}) and not self.places.avoided(*f[2:])][:self.LOOKED_INTO]
         out = {}
-        for _score, name, x, y in sorted(found):
-            if f"{x},{y}" in unfit or self.sky.hours(s) < barred.get(f"{x},{y}", -99) or f"{x},{y}" in self.notes.trips.get("owned", {}) or self.places.avoided(x, y):
-                continue
+        for _score, name, x, y in sorted((score * (1 + self.in_the_way(here, a, b)), known, a, b) for score, known, a, b in found):
             if facts := self.places.way_facts(x, y):
                 wet = min((max(abs(a // 24 - x), abs(b // 24 - y)) for a, b, *_z in self.notes.trips.get("water", [])), default=None)
                 out[f"house{len(out) + 1}"] = f"{name}, {facts.replace(' from home', '', 1)}" + (
@@ -215,6 +216,11 @@ class Lodging(Part):
             if len(out) == 6:
                 break
         return out
+
+    def in_the_way(self, here, x, y):
+        """How bad the way there is: a quiet house behind the crowd he has just turned back from is no quiet house for him."""
+        route = self.game.do(f"route {x - here[0]} {y - here[1]}").get("route", [])
+        return self.foes.met(here, route, self.sky.hours(self.game.state())) / 9 + (9 if not route and [x, y] != here else 0)
 
     def unquiet(self, x, y):
         """How bad it is to live there: who was met around it, how often he died there, and how many buildings stand close by."""
