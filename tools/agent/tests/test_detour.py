@@ -105,6 +105,16 @@ class Detour(unittest.TestCase):
         gap = 999
         self.assertFalse(p.walking.by_gap("-1 0", []))
 
+    def test_a_fence_beside_a_marked_place_is_noted(self):
+        """Every way to the pond led past a mark: no way was given, so the wire before him was not noted and no other side looked for."""
+        p = pilot(Game(pos=[12, 36, 0]))
+        usual, p.notes.trips["fences"] = p.game.do, {"edges": [], "areas": {}}
+        p.game.do = lambda line, *a, **k: {"ok": True, "route": []} if line.startswith("route") else \
+            {"ok": True, "places": []} if line.startswith("overmap") else usual(line, *a, **k)
+        self.assertTrue(p.walking.fenced("0 -1"))
+        self.assertEqual([[[0, 0], [0, 1]]], [e[:2] for e in p.notes.trips["fences"]["edges"]])
+        self.assertFalse(p.walking.fenced("0 -1"))  # known by now
+
     def test_out_over_the_fence_that_barred_the_way(self):
         """Home lay north-east and the wire south of the field: looked for toward home only, it was never stepped over."""
         p = pilot(Game(pos=[12, 12, 0]))
