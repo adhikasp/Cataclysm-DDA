@@ -73,15 +73,15 @@ class Lodging(Part):
                             len(tiles) > self.OPEN or bool(tiles & self.air), frozenset(windows)))
         return out
 
-    @staticmethod
-    def indoors(rooms, start):
-        """The rooms that can be reached from @p start, a tile or a door, without going outside."""
+    def indoors(self, rooms, start):
+        """The rooms that can be reached from @p start, a tile or a door, without going outside or through a locked door."""
+        gives = lambda doors: any(self.drawn.get(d) != "#" for d in doors)
         house, todo = [], [r for r in rooms if not r.open_air and (start in r.tiles or start in r.doors)]
         while todo:
             room = todo.pop()
             if room not in house:
                 house.append(room)
-                todo += [r for r in rooms if not r.open_air and r.doors & room.doors]
+                todo += [r for r in rooms if not r.open_air and gives(r.doors & room.doors)]
         return house
 
     def by_name(self, here):
@@ -177,6 +177,19 @@ class Lodging(Part):
             self.game.say(f"a window without glass @{x},{y}{why}")
         self.house.to_den()
         return None
+
+    def other_store(self):
+        """A store that nobody gets to, in a room that turned out to be locked: another one in the same house. @return whether there is."""
+        s, store, den = self.game.state(), self.notes.store_tile(), self.notes.den_tile()
+        if s["outside"] or not den or self.walking.away(s) or self.foes.hostiles(s, 25):
+            return False
+        house, _rooms = self.walk_through(tuple(s["pos"][:2]))
+        if not house or any(tuple(store[:2]) in r.tiles for r in house):
+            return False
+        new, hearth = self.storeroom(self.game.state(), house, tuple(den[:2]))
+        self.notes.settle_at([*new, store[2]], den, self.notes.trips.get("doors", []))
+        self.game.say(f"no way to the store @{store[0]},{store[1]}: it is @{new[0]},{new[1]} from now on" + (f", beside the {hearth}" if hearth else ""))
+        return True
 
     # --- which house
 

@@ -53,6 +53,8 @@ class World(Game):
         self.s["outside"] = not (LEFT + 3 < me[0] < LEFT + 11 and me[1] in self.inner)
 
     def __call__(self, line):
+        if line.startswith("goto @") and self.real(tuple(int(n) for n in line.split()[1][1:].split(",")[:2])) == "#":
+            return {"ok": False, "error": "no way there that you know of"}
         r = super().__call__(line)
         self.see()
         if line.startswith("overmap"):
@@ -138,6 +140,31 @@ class Settles(unittest.TestCase):
             g.named = [(name, LEFT + 7, TOP + 3)]
             with self.subTest(name):
                 self.assertEqual(lives, p.lodging.move_in((LEFT + 5, TOP + 3)) is None)
+
+    def test_a_store_behind_a_locked_door(self):
+        """The night he moved in, the room next to the den counted as his. Its door was locked, and he could not go home for it."""
+        rows = [r.replace("#...+...#", "#...#...#") if i == 3 else r for i, r in enumerate(HOUSE)]
+        rows = [r.replace("#####.###", "###+#+###") if i == 5 else r for i, r in enumerate(rows)]
+        east = {(LEFT + x, TOP + y) for x in (8, 9, 10) for y in (2, 3, 4)}
+        g, p = newcomer(rows)
+        g.drawn[LEFT + 8, TOP + 5] = "#"
+        g.named = [("closed wood door", LEFT + 8, TOP + 5)]
+        g.known.update({t: "`" for t in east})  # seen through its window
+        self.assertIsNone(p.lodging.move_in((LEFT + 6, TOP + 7)))
+        self.assertNotIn(tuple(p.notes.store_tile()[:2]), east)
+        # one who was given such a store before this was known chooses anew
+        p.notes.settle_at([LEFT + 8, TOP + 3, 0], p.notes.den_tile(), p.notes.trips["doors"])
+        went = []
+
+        def walk_to(t):
+            went.append(tuple(t[:2]))
+            if tuple(t[:2]) in east:
+                raise Stop("no way there: no way there that you know of")
+        p.walking.walk_to = walk_to
+        g(f"goto @{LEFT + 6},{TOP + 7}")
+        p.house.home()
+        self.assertEqual(2, len(went))
+        self.assertEqual(tuple(p.notes.store_tile()[:2]), went[-1])
 
     def test_inside_already(self):
         g, p = newcomer()

@@ -774,7 +774,12 @@ class House(Part):
             raise Stop("no base yet, set it with `auto base`")
         with self.guard.on_the_way():
             self.come_in()
-        self.walking.walk_to(json.loads(self.notes.base_file.read_text()))
+        try:
+            self.walking.walk_to(self.notes.store_tile())
+        except Stop as e:
+            if "no way there that you know of" not in str(e) or not self.lodging.other_store():
+                raise
+            self.walking.walk_to(self.notes.store_tile())
         self.come_in()
 
     @skill("secure")
