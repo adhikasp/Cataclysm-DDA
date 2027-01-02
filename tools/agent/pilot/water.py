@@ -457,13 +457,14 @@ class Water(Part):
 
     def bottles_seen(self):
         """[(what it is, how to fetch it)]: full bottles of clean water seen and left somewhere. They need neither empties nor a
-        fire, and yet the question where to get water never named the three that stood next door."""
+        fire, and yet the question where to get water never named the three that stood next door. Half a day's way for one glass is none."""
         out, home = [], [p // 24 for p in self.notes.base_tile()[:2]]
         spots = self.looting.food_seen().items()
         for (x, y), lots in sorted(spots, key=lambda a: max(abs(a[0][0] - home[0]), abs(a[0][1] - home[1]))):
             full = [n for _x, _y, names in lots for n in names if re.search(self.PURE, n)]
-            if full and len(out) < 2 and not self.places.avoided(x, y) and (facts := self.places.way_facts(x, y)):
-                out.append((f"fetch the full bottles seen there, clean already and {self.counted([{'names': full}]):.1f} L in all: "
+            litres, far = self.counted([{"names": full}]), max(abs(x - home[0]), abs(y - home[1]))
+            if full and litres * 4 >= far and len(out) < 2 and not self.places.avoided(x, y) and (facts := self.places.way_facts(x, y)):
+                out.append((f"fetch the full bottles seen there, clean already and {litres:.1f} L in all: "
                             f"{', '.join(full)[:120]}; {facts}", lambda x=x, y=y, lots=lots: self.looting.fetch_from(x, y, lots)))
         return out
 
