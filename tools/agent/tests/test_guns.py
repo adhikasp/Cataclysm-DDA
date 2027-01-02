@@ -30,6 +30,19 @@ class Loading(unittest.TestCase):
         self.p.guns.arm()
         self.assertEqual(["take STANAG 30-round magazine", "take .223 Remington"], [a for a in self.asked if a.startswith("take")])
 
+    def test_a_loaded_rifle_keeps_its_magazine_when_the_spare_one_is_empty(self):
+        """Aug 7: seven rounds came out of the M4 for an empty magazine, and nothing said so until the next fight."""
+        self.p.guns.feeds = lambda gun: ["5.56x45mm NATO M855", "STANAG 30-round magazine"]
+        self.p.guns.fill = lambda: None
+        self.p.game.state = lambda: {"wielding": "nothing"}
+        for spare, loads in (("[0 rounds]", []), ("[7/30 rounds]", []), ("[22/30 rounds]", ["M4 carbine+1"])):
+            tried = []
+            self.p.guns.reload = lambda name: tried.append(name) or True
+            self.p.game.ask = lambda line, n=spare: {"ok": True, "items": [], "inventory": [
+                "wielding M4 carbine+1 [7/30 rounds]: STANAG 30-round magazine [7/30 rounds]", f"vest > 2 items: STANAG 30-round magazine {n}, whistle"]}
+            self.p.guns.arm()
+            self.assertEqual(loads, tried, spare)
+
     def test_loose_rounds_come_from_the_biggest_pile(self):
         shown = iter([[".223 Remington (15)"], ["5.56x45mm NATO M855 (87)"]])
         self.p.game.ask = lambda line: self.asked.append(line) or {"ok": True, "highlighted": next(shown)}

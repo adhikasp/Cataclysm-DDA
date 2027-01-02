@@ -36,7 +36,7 @@ class Guns(Part):
         for m in re.finditer(r"^ *(wielding)? *([^>,:\[\]\n]*\b(cross)?bow)\b[^\[\n]*\[\d+ rounds\]", text, re.M):  # strung for each shot, from the quiver
             arrows = re.findall(rf"(\d+) x [^,>\n]*{'bolt' if m[3] else 'arrow'}", text)
             found.append((bool(m[1]), sum(int(n) for n in arrows), self.plain(m[2].strip())))
-        return [(n, name) for _, n, name in sorted(found, reverse=True) if n and not re.search("magazine|speedloader|belt", name) and not among(self.gear.NEVER, name)]
+        return [(n, name) for _, n, name in sorted(found, reverse=True) if n and not re.search("magazine|speedloader|belt|clip", name) and not among(self.gear.NEVER, name)]
 
     def arm(self):
         """Before a trip: the best gun from the store that has rounds, one for the shoulder and one for the pocket, loaded,
@@ -53,7 +53,9 @@ class Guns(Part):
                 for n in fits:
                     self.game.ask(f"take {n}")
                 self.fill()
-                loaded = self.reload(gun) or any(self.plain(name) == gun for _n, name in self.at_hand())
+                # With no fuller magazine at hand it keeps its own: the game took seven rounds out for the empty one (Aug 7)
+                has = next((n for n, name in self.at_hand() if name == gun), 0)
+                loaded = has and "magazine" in str(self.feeds(gun)) and self.fuller(gun) <= has or self.reload(gun) or any(self.plain(name) == gun for _n, name in self.at_hand())
                 if fits or not loaded:
                     self.game.say(f"{'armed with' if loaded else 'could not load'} the {gun}: {', '.join(fits)}")
                 if loaded:
@@ -363,16 +365,18 @@ class Guns(Part):
             return False
         return r.get("category") == "DEFAULTMODE"
 
+    def fuller(self, gun):
+        """The rounds in the fullest magazine for that gun at hand, its own too."""
+        text = "\n".join(self.game.ask("inv").get("inventory", []))
+        return max((int(n) for fit in self.feeds(gun) if "magazine" in fit for n in re.findall(re.escape(fit) + r" \[(\d+)/", text)), default=0)
+
     def spare(self, wielding):
         """The long or short gun in hand and a fuller magazine for it: (its name, rounds in it, rounds in that magazine), or None."""
-        lines = self.game.ask("inv").get("inventory", [])
-        held = next((m for line in lines if (m := re.match(r"\W*wielding (.+?) \[(\d+)/\d+ rounds\]", line))), None)
+        held = next((m for line in self.game.ask("inv").get("inventory", []) if (m := re.match(r"\W*wielding (.+?) \[(\d+)/\d+ rounds\]", line))), None)
         if not held or not (self.LONG.search(wielding) or self.SHORT.search(wielding)):
             return None
         name = self.plain(held[1].strip())
-        fits = [n for n in self.feeds(name) if "magazine" in n]
-        most = max((sum(int(n) for n in re.findall(r"(\d+) x ", m[1])) for line in lines if line is not held.string for n in fits
-                    for m in re.finditer(re.escape(n) + r" \(([^()]*)\)", line)), default=0)
+        most = self.fuller(name)
         return (name, int(held[2]), most) if most > int(held[2]) else None
 
     def spent(self):
