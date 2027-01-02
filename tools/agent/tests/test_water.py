@@ -18,6 +18,24 @@ class Water(unittest.TestCase):
         self.p.notes.trips["stock"] = 3.5
         self.assertEqual(self.p.water.litres(), 3.5)
 
+    def test_what_he_drank_at_the_store_is_gone(self):
+        """He emptied the last two bags, was shut in the den, and 1.0 L were counted on for hours."""
+        for pos, lying, left in (([1473, 1048, 0], [], 0), ([1473, 1048, 0], ["plastic bag > 500 mL clean water"], .5),
+                                 ([1480, 1047, 0], [], 1)):
+            p = pilot(Game(pos=pos, thirst="Thirsty", hunger=""))
+            p.notes.base_tile = lambda: [1473, 1047, 0]
+            p.notes.trips["stock"] = p.water.stock = 1
+            p.kitchen.pantry = lambda: ([("clean water (500mL)", 0, 50, 0, False)], 0, {"category": "INVENTORY"})
+            p.game.choose = lambda *_a, p=p, **_k: p.game.messages.append("You drink your clean water.") or True
+            p.work.activity = lambda *_a, **_k: True
+            usual = p.game.ask
+            p.game.ask = lambda line, *a, usual=usual, pos=pos, lying=lying, **k: {
+                "ok": True, "center": pos, "features": [], "items": [{"dx": -1, "dy": 0, "names": lying}] if lying else []
+            } if line.startswith("look") else usual(line, *a, **k)
+            self.assertTrue(p.kitchen.consume(True))
+            p.walking.away = lambda _s: True  # in the den, or out: what is remembered counts
+            self.assertEqual(p.water.litres(), left, (pos, lying))
+
     def test_he_goes_to_the_near_one(self):
         p, went = self.p, []
         p.house.home = p.house.to_den = lambda *_a: went.append("home")

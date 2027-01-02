@@ -227,12 +227,27 @@ class Water(Part):
             if self.walking.away(s) or self.house.shut_in(s):
                 return self.stock if self.stock is not None else self.notes.trips.get("stock", 0)
             self.house.home()
-        names = [n for i in self.game.ask(f"look {radius or 1} water").get("items", []) for n in i["names"]]
-        found = [re.search(r"^(?:(\d+) x )?.*> (?:([\d.]+) ?(m?)L )?(?:clean )?water\b(?! purif| faucet| heater)", n) for n in names]
-        much = sum(int(m[1] or 1) * float(m[2] or .25) / (1000 if m[3] else 1) for m in found if m)
+        much = self.counted(self.game.ask(f"look {radius or 1} water").get("items", []))
         if not radius:
             self.stock = self.notes.trips["stock"] = much
         return much
+
+    def counted(self, items):
+        found = [re.search(r"^(?:(\d+) x )?.*> (?:([\d.]+) ?(m?)L )?(?:clean )?water\b(?! purif| faucet| heater)", n)
+                 for i in items for n in i["names"]]
+        return sum(int(m[1] or 1) * float(m[2] or .25) / (1000 if m[3] else 1) for m in found if m)
+
+    def drunk(self):
+        """What he drank beside the store stands there no longer: he emptied the last two bags, was shut in the den,
+        and "1.0 L of water" was counted on for hours."""
+        base, pos = self.notes.base_tile(), self.game.state()["pos"]
+        if not base or pos[2] != base[2] or max(abs(pos[i] - base[i]) for i in (0, 1)) > 1:
+            return
+        if (look := self.game.ask("look 2")).get("items") is None:
+            return
+        self.notes.note_items(look)
+        self.stock = self.notes.trips["stock"] = self.counted(
+            i for i in look["items"] if max(abs(pos[0] + i["dx"] - base[0]), abs(pos[1] + i["dy"] - base[1])) <= 1)
 
     def water_left(self):
         """What stands at the store and what is in his own pockets, in litres."""

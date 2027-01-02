@@ -493,6 +493,8 @@ class Kitchen(Part):
                 if re.search(self.STIMULANT, name, re.I):
                     self.notes.trips["awake"] = now
                     self.notes.trips_file.write_text(json.dumps(self.notes.trips))
+                if drink:
+                    self.water.drunk()
                 return name
             if self.too_full:
                 self.game.close()
