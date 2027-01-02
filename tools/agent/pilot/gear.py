@@ -336,9 +336,10 @@ class Gear(Part):
 
     @contextmanager
     def lamp_at_home(self):
-        """Behind the boarded windows the light may stay on while he looks for his things."""
+        """Behind the boarded windows the light may stay on while he looks for his things; in a cellar it is dark by day too."""
         s, home = self.game.state(), self.notes.base_tile()
-        on = not self.torch and not s["outside"] and home and self.sky.dark(s, -0.5) and \
+        on = not self.torch and not s["outside"] and home and \
+            (self.sky.dark(s, -0.5) or s["pos"][2] < 0 and s.get("light") not in ("bright", "lit")) and \
             max(abs(home[0] - s["pos"][0]), abs(home[1] - s["pos"][1])) <= 25 and not self.foes.hostiles(s, 15)
         if on:
             self.flashlight(True)

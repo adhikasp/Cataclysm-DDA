@@ -292,14 +292,15 @@ class Kitchen(Part):
     def crack_nuts(self):
         """Nuts in the shell feed nobody: twenty at a time are cracked on a large rock or a bench vise."""
         self.notes.trips["anvil"] = anvil = any(self.at_hand(a) for a in self.ANVIL)
-        while anvil and (n := self.at_hand(self.NUTS)) >= 20:
-            try:
-                self.crafts.make("Handful of shelled hickory nuts")
-            except Stop as e:
-                self.game.say(str(e))
-                break
-            if self.at_hand(self.NUTS) >= n:
-                break
+        with self.gear.lamp_at_home():
+            while anvil and (n := self.at_hand(self.NUTS)) >= 20:
+                try:
+                    self.crafts.make("Handful of shelled hickory nuts")
+                except Stop as e:
+                    self.game.say(str(e))
+                    break
+                if self.at_hand(self.NUTS) >= n:
+                    break
 
     def rock_wanted(self):
         """An anvil for the nuts: one large rock, if none lies at home or is carried."""
