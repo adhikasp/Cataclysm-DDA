@@ -56,6 +56,10 @@ class Household(unittest.TestCase):
         offered[0]()
         self.assertEqual(set(), self.standing)
         self.assertNotIn("cook_later", fire.notes.trips)
+        self.standing.add((x - 60, y))  # not seen from the fire place, only from the west side of the house
+        fire.stock_wood()
+        self.assertEqual(set(), self.standing)
+        self.assertNotIn("treeless", fire.notes.trips)
         fire.stock_wood()  # no tree is left
         self.assertEqual([], [1 for text, _do in fire.wood_rounds() if "young trees" in text])
 
@@ -262,6 +266,34 @@ class Household(unittest.TestCase):
         self.assertFalse(self.pilot.crafts.make("1 clean water"))
         self.assertIn(f"use {MAKING}", lines)
         self.assertNotIn("make 1 clean water", lines)
+
+    def test_what_was_begun_in_another_room_is_fetched_first(self):
+        x, y = self.game.s["pos"][:2]
+        half, lines, lies = "in progress bandage", [], [(x - 4, y - 4)]
+
+        def ask(line):
+            lines.append(line)
+            if line.startswith("take"):
+                lies[:] = [(x, y)]
+            return self.game.reply(center=[x, y, 0], items=[{"dx": a - x, "dy": b - y, "names": [half]} for a, b in lies] if line.startswith("look") else [])
+        self.pilot.game.ask = self.pilot.game.do = self.pilot.game.state = lambda line="state": ask(line)
+
+        def work(line, **_more):
+            lines.append(line)
+            if lies == [(x, y)]:
+                lies.clear()
+        self.pilot.work.undisturbed = work
+        self.assertTrue(self.pilot.crafts.make("bandage"))
+        self.assertLess(lines.index(f"take @{x - 4},{y - 4} {half}"), lines.index(f"use {half}"))
+
+    def test_after_a_meal_in_the_store_the_work_goes_on_upstairs(self):
+        x, y, z = self.game.s["pos"]
+        self.crafting(1, 1)
+        climbed = []
+        self.pilot.walking.to_floor = lambda at: climbed.append(at) or self.game.s.update(pos=list(at))
+        self.pilot.work.undisturbed = lambda line, **_more: self.game.s.update(pos=[x, y, z - 1])
+        self.pilot.crafts.make("1 clean water")
+        self.assertIn([x, y, z], climbed)
 
     def ground(self, *things):
         """What lies about: [(x, y), [names]]; taking, dropping and finishing a batch change it."""

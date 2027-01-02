@@ -137,7 +137,7 @@ class Crafts(Part):
         """Craft "[N] NAME" where you stand, or go on with one lying half done: with fresh those are left alone,
         as water half boiled, which only a fire finishes."""
         half = f"in progress {re.sub(r'^[0-9]+ +', '', what)}"
-        x, y, _z = self.game.state()["pos"]
+        x, y, z = self.game.state()["pos"]
 
         def halves():
             return str(self.game.ask(f"look 20 {half}")["items"]).count(half) + str(self.game.ask("inv")).count(half)
@@ -148,6 +148,14 @@ class Crafts(Part):
             return halves() > old
 
         def go_on():
+            if self.game.state()["pos"][2] != z:  # a meal in between was down in the store, where it is dark
+                self.walking.to_floor([x, y, z])
+            lies = self.game.ask(f"look 20 {half}")
+            at = [(px + i["dx"], py + i["dy"]) for px, py, *_ in [lies.get("center") or (x, y)] for i in lies["items"] if half in str(i["names"])]
+            if at and all(max(abs(a - x), abs(b - y)) > 1 for a, b in at):  # begun in another room, out of reach from here
+                a, b = min(at, key=lambda t: max(abs(t[0] - x), abs(t[1] - y)))
+                self.game.do(f"goto @{a},{b} 1")
+                self.game.ask(f"take @{a},{b} {half}")
             self.game.do(f"goto @{x},{y}")  # a fight may have led away from it, and from the fire
             self.work.undisturbed(f"use {half}")
 
