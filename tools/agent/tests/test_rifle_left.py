@@ -6,8 +6,8 @@ from pilot.fight import Fight
 from .fake import Game, pilot
 from .test_fight import AFight as Turns
 
-HELD = "wielding M4 carbine+1 [{0}/30 rounds]: STANAG magazine ({0} x 5.56 M855)"
-VEST = "++ US ballistic vest+8 > STANAG magazine (18 x 5.56 M855), STANAG magazine (4 x .223 Remington)"
+HELD = "wielding M4 carbine+1 [{0}/30 rounds]: STANAG magazine [{0}/30 rounds]"
+VEST = "++ US ballistic vest+8 > STANAG magazine [18/30 rounds], STANAG magazine [4/30 rounds]"
 
 
 class RifleLeft(Turns):
@@ -38,7 +38,7 @@ class RifleLeft(Turns):
     def test_nothing_to_gain_by_reloading(self):
         self.assertNotIn("reload_gun", self.near(12, VEST)[1].options)
         self.assertNotIn("reload_gun", self.near(2)[1].options)
-        self.assertNotIn("reload_gun", self.near(3, VEST.replace("(18 x", "(3 x").replace("(4 x", "(1 x"))[1].options)
+        self.assertNotIn("reload_gun", self.near(3, VEST.replace("[18/", "[3/").replace("[4/", "[1/"))[1].options)
 
     def test_a_rifle_shot_empty_is_no_weapon(self):
         self.p.guns.at_hand, self.odds = lambda: [], .9

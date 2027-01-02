@@ -22,7 +22,7 @@ class Den(Noisy):
         r = super().__call__(line)
         if line.startswith("inv"):
             return {**r, "inventory": [f"wielding M4 carbine [{self.rounds}/30 rounds]: STANAG 30-round magazine",
-                                       f"vest > 2 items: STANAG 30-round magazine ({self.more} x 5.56x45mm NATO M855)" if self.more else "vest > 1 item: whistle"]}
+                                       f"vest > 2 items: STANAG 30-round magazine [{self.more}/30 rounds]" if self.more else "vest > 1 item: whistle"]}
         if line == "act DOWN":
             self.s["map"] = [row.replace("+", "'") for row in ROOM]
         return r

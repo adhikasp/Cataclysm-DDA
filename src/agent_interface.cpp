@@ -106,6 +106,8 @@
 #include "worldfactory.h"
 #include "wound.h"
 
+static const ammotype ammo_battery( "battery" );
+
 static const flag_id json_flag_CANNOT_MOVE( "CANNOT_MOVE" );
 static const flag_id json_flag_SKINTIGHT( "SKINTIGHT" );
 static const character_modifier_id
@@ -1585,7 +1587,9 @@ std::string list_items( const std::list<const item *> &items )
 {
     std::vector<std::pair<std::string, int>> names;
     for( const item *it : items ) {
-        std::string name = it->is_gun() ? plain_name( *it ) : name_with_volume( *it );
+        // How full a magazine is decides which of two to load. Of a battery the device tells it.
+        std::string name = it->is_gun() || ( it->is_magazine() && !it->ammo_types().count( ammo_battery ) ) ?
+                           plain_name( *it ) : name_with_volume( *it );
         const int count = it->made_of( phase_id::LIQUID ) ? 1 : it->count();
         const std::list<const item *> inside = it->all_items_container_top();
         if( inside.size() > 1 ) {
