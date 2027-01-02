@@ -4,10 +4,11 @@
 attacked: it gets its answer when the danger is over and he stands where he stood before. Is he not fit to go on by then,
 or too far from there, `Interrupted` ends the work, and the machine decides from the top what comes first now.
 """
+import re
 from contextlib import contextmanager
 from functools import wraps
 
-from .part import Interrupted, Part
+from .part import Interrupted, Part, Stop
 
 
 def unguarded(method):
@@ -24,12 +25,14 @@ class Guard(Part):
 
     NEAR = 8  # tiles: nearer than this, whatever he does has to wait
     ROUNDS = 5  # fights in a row, before the work is given up
+    AGAIN = .25  # hours: what beats on the house is let be no longer than this at a time
     BACK = 12  # tiles: driven off farther than this, the work is not taken up again by itself
 
     def start(self):
         self.off = 0  # how many of those at work look after the enemies themselves
         self.passing = False  # whether he is on a walk, see on_the_way()
         self.passed = ()  # (name, metres) of those it was decided to take no notice of
+        self.passed_at = 0  # the hour of that
         self.hits = 0  # blows in a row out of nowhere
 
     @contextmanager
@@ -52,6 +55,7 @@ class Guard(Part):
     def leave_alone(self, foes):
         """Take no notice of these until they come much nearer."""
         self.passed = tuple((c["name"], c["dist"]) for c in foes)
+        self.passed_at = self.sky.hours(self.game.ask("state")) if foes else 0
 
     def known(self, foes):
         """Are these only the ones it was just decided to take no notice of, none of them much nearer since?"""
@@ -66,7 +70,9 @@ class Guard(Part):
     def threats(self, s):
         """Those near enough to drop everything for."""
         near = self.foes.hostiles(s, self.NEAR)
-        return [] if self.known(near) else near
+        if near and self.known(near) and not (self.house.battered(s, near) and self.sky.hours(s) - self.passed_at >= self.AGAIN):
+            return []
+        return near
 
     def settle(self, line, r):
         """Deal with the enemies in this reply to @p line, if any. @return the reply as it is after that."""
@@ -80,6 +86,11 @@ class Guard(Part):
                 self.gear.flashlight(True)
                 return self.settle(line, self.game.do("state"))
             return r
+        if not self.mind.started:
+            # a helper that only wanted the rifle in hand fought five of them for twenty minutes, with nobody asked, and he died
+            if re.match(r"(state|look|inv|gear|weigh|screen)\b", line):
+                return r
+            raise Stop(f"enemies near: {self.foes.describe(r, self.threats(r))} No skill was started, so no fight begins by itself: `fight` does")
         self.hits, stood = 0, r["pos"]
         with self.off_duty(), self.machine.danger(), self.walking.hands_free():
             before = self.body.unfit(r)

@@ -98,4 +98,5 @@ def pilot(game):
     """A whole pilot, with a folder of its own for what it notes."""
     p = Pilot(game, None, Path(tempfile.mkdtemp(prefix="pilot-test-")))
     p.notes.base_file.write_text("[100, 100, 0]") if not p.notes.base_file.exists() else None
+    p.mind.started = True  # as if a skill ran
     return p

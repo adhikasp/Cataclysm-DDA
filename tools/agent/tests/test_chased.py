@@ -34,6 +34,10 @@ class Chased(test_fight.AFight):
         _fight, t = self.armed({**COP, "dist": 7, "dx": 7}, gun=None)
         self.assertNotIn("draw_gun", t.options)
 
+    def test_out_of_breath_he_draws_on_the_slow_ones_too(self):
+        self.assertNotIn("draw_gun", self.armed({**COP, "dist": 7, "dx": 7, "pace": .9})[1].options)
+        self.assertIn("draw_gun", self.armed({**COP, "dist": 7, "dx": 7, "pace": .9}, stamina="|")[1].options)
+
     def test_while_the_gas_blinds_it_the_rifle_comes_out(self):
         fight, t = self.armed({**COP, "dist": 1, "dx": 1, "dy": 0})
         self.assertNotIn("draw_gun", t.options)  # not with its baton in his face

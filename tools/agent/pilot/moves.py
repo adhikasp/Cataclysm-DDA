@@ -173,6 +173,8 @@ def go_home(f, t):
     if not t.can_leave or not home or home[2] != pos[2]:
         return
     far = max(abs(home[0] - pos[0]), abs(home[1] - pos[1]))
+    if far <= 12 and not t.s["outside"]:
+        return  # he is in it: twelve times he went "home" from one room to the next, with five of them behind him
     if 3 < far <= 200:
         run = t.breath >= 2.5 and (t.foes[0]["dist"] <= 8 or any(
             f.foes.pace(c) >= 1.25 or "feral" in c["name"] for c in t.foes if c["dist"] <= 30))
@@ -211,5 +213,7 @@ def run_away(f, t):
 @move
 def carry_on(f, t):
     """Ends the fight, see `Fight.turn`."""
-    if f.combat.aim and t.foes[0]["dist"] > 6 and not t.held and not t.crawls and not f.body.sore_abroad(t.s):
+    if t.breaking:
+        yield "carry_on", "let it hammer on the house and go back to work; it is asked again in a quarter of an hour", lambda: True
+    elif f.combat.aim and t.foes[0]["dist"] > 6 and not t.held and not t.crawls and not f.body.sore_abroad(t.s):
         yield "carry_on", f"take no further notice of them and go on {f.combat.aim}", lambda: True
