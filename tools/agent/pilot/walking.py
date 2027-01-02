@@ -240,7 +240,7 @@ class Walking(Part):
             if r["ok"] and stuck < 3 and (now["pos"] == before or "in the way" in " ".join(r.get("messages", []))) and \
                     not self.foes.hostiles(now, 6):
                 self.combat.clear_way(now)
-            stuck = stuck + 1 if self.game.state()["pos"] == before else 0
+            stuck = stuck + 1 if now["pos"] == before else 0  # to change places with a companion is not yet a step nearer
             if goal and stuck > 1 and "cannot reach" in " ".join(r.get("messages", [])) and self.fenced(leg or target):
                 stuck = 0
                 self.over_wire(now, goal, target)

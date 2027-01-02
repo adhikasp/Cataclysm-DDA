@@ -58,6 +58,41 @@ class Fenced(unittest.TestCase):
         self.assertEqual([102, 100, 0], g.s["pos"])
 
 
+class CompanionInTheDoor(unittest.TestCase):
+    """Aug 11: a new companion stood in the open door, the game only said that the place cannot be reached, and it was noted as a fence."""
+
+    def setUp(self):
+        self.game = Game(creatures=[{"name": "Francisco", "attitude": "friendly", "dist": 1, "dx": 1, "dy": -1, "person": True, "follows": True}])
+        self.p = pilot(self.game)
+        self.fenced, self.swaps = [], []
+        self.p.walking.fenced = lambda target: self.fenced.append(target)
+        self.p.walking.past_fences = lambda _goal: None
+        self.p.walking.travel = self.travel
+        self.p.people.meet = lambda _s: False
+        self.p.people.regroup = lambda _names: None
+        self.p.people.swap_places = self.swap
+
+    def swap(self):
+        self.swaps.append(1)
+        self.game.s["pos"][0] += 1
+        return True
+
+    def travel(self, _target, _s):
+        if self.swaps:
+            self.game.s["pos"][:2] = [240, 100]
+            return self.game.reply()
+        return self.game.reply(messages=["You cannot reach that destination."], stopped="no way")
+
+    def test_she_changes_places(self):
+        self.p.walking.go("6 0")
+        self.assertEqual(([1], []), (self.swaps, self.fenced))
+
+    def test_somebody_who_does_not_follow_is_waited_for(self):
+        self.game.s["creatures"][0]["follows"] = False
+        self.p.combat.clear_way(self.game.reply())
+        self.assertEqual(([], "act pause"), (self.swaps, [line for line in self.game.asked if line.startswith("act")][-1]))
+
+
 class PortalStorm(unittest.TestCase):
     """From the cellar nobody sees the sky: he went to the barn through a storm."""
 
