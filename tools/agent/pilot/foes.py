@@ -168,14 +168,27 @@ class Foes(Part):
         """Whether something groaned or struck at the house just now, by the game's own list of messages: a pilot that was
         only just started has read none. He left a shut room for his supper right after "you hear groaning", and four
         of them stood at the door when he came back."""
-        if self.walking.away(s) or not (clock := self.seconds(s.get("time", ""))):
-            return False
+        return not self.walking.away(s) and any(
+            (self.HEARD.search(text) or self.house.BLOWS.search(text)) and "rom your position" not in text for text in self.recent(s, minutes))
+
+    def hammered(self, s, minutes=30):
+        """Blows heard in that time: (at a place in his sight, such as the door of the room he sits in, and elsewhere). The game
+        names the direction only of what he does not see."""
+        here = there = 0
+        for text in self.recent(s, minutes):
+            if m := self.house.BLOWS.search(text):
+                n = int(m[1] or 1)
+                here, there = (here + n, there) if re.match("you hear", text, re.I) else (here, there + n)
+        return here, there
+
+    def recent(self, s, minutes):
+        """What the game told in the last minutes, without the time."""
+        if not (clock := self.seconds(s.get("time", ""))):
+            return
         for line in self.game.ask("messages 30").get("messages", []):
             at, _, text = line.partition("M ")
-            if (self.HEARD.search(text) or self.house.BLOWS.search(text)) and "rom your position" not in text and \
-                    (when := self.seconds(at + "M")) and (clock - when) % 86400 <= 60 * minutes:
-                return True
-        return False
+            if (when := self.seconds(at + "M")) is not None and (clock - when) % 86400 <= 60 * minutes:
+                yield text
 
     @staticmethod
     def seconds(clock):

@@ -13,6 +13,7 @@ again from the top. So whatever grows urgent meanwhile comes first by itself, an
 
     out of breath, thirsty            Breath, Parched
     out for what another one wanted   Outing
+    blows at the den by day           Hammered
     undressed, things lying about     Undressed, Leftovers
     on a walk in the dark             NightEyes: goggles on the helmet and lit (before each leg, like the two above)
     too heavy to walk or fight well   Overloaded
@@ -34,6 +35,11 @@ allow it. Given by hand, with no state at work, nothing is refused.
 a hunter about, no walk leads out of the den (`refuge.behind_door`, asked by the same channel), whichever errand wants it.
 A fight, a fire, an enemy within reach, or leave given for food or water opens it.
 
+**Blows at that door by day** are a matter of their own (`Hammered`): left alone they go on for hours and draw others, and at
+dusk a crowd stands there. Once an hour it is asked whether he answers the door (`combat.answer_door`): from the tile behind it,
+one at a time, and shut again when he is hurt or when the last rounds are in the gun (`guns.spent`). With those he does not open it
+at all, and in any fight near the den "indoors" is then one of the moves.
+
 **Nobody leaves home from a state that may not.** It hands over (`machine.hand_over`) to `Outing`, the state that goes out
 for what another one wanted, and when that is done the list is looked at from the top. Only the states that name it in
 `then` can. The table is made from the code (`days.table()`), a test keeps it so:
@@ -43,6 +49,7 @@ for what another one wanted, and when that is done the list is looked at from th
 | Breath | handle things, the house |  |
 | Outing | anything |  |
 | Recovering | handle things, make or read, sleep, the house | Outing |
+| Hammered | anything |  |
 | Parched | only look | Outing |
 | Undressed | handle things, the house, a few steps |  |
 | Leftovers | handle things, the house, a few steps |  |

@@ -11,7 +11,8 @@ class Guns(Part):
     AFAR = re.compile("boomer|bloated|gas|acid|spitter|corrosive|shocker|necro|hulk|brute|grabber|grappler|smoker|feral|soldier|turret", re.I)
     QUIET = re.compile(r"bow\b", re.I)
     LONG = re.compile(r"\b(carbine|rifle|shotgun|submachine gun|SMG)\b(?! (magazine|scope|bipod|stock))", re.I)
-    SHORT = re.compile(r"\b(pistol|revolver|glock|desert eagle)\b", re.I)
+    SHORT = re.compile(r"\b(pistol|handgun|revolver|glock|desert eagle)\b", re.I)
+    LAST = 10  # rounds: about what one more of them at the door costs
     TOY = re.compile("toy|airsoft|BB gun|nail gun|paint|broken|holster$", re.I)
     JAM = re.compile(r"Your .*?(?:malfunctions|misfires)", re.I)
     AIMED = {"Current": "FIRE", "Regular": "AIMED_SHOT", "Careful": "CAREFUL_SHOT", "Precise": "PRECISE_SHOT"}
@@ -294,6 +295,12 @@ class Guns(Part):
         most = max((sum(int(n) for n in re.findall(r"(\d+) x ", m[1])) for line in lines if line is not held.string for n in fits
                     for m in re.finditer(re.escape(n) + r" \(([^()]*)\)", line)), default=0)
         return (name, int(held[2]), most) if most > int(held[2]) else None
+
+    def spent(self):
+        """Whether the last rounds are in the gun in hand, with no fuller magazine for it. Five more came while he smashed
+        bodies outside with four rounds left, and every gun he had was empty before the third of them fell."""
+        held = next((m for line in self.game.ask("inv").get("inventory", []) if (m := re.match(r"\W*wielding (.+?) \[(\d+)/\d+ rounds\]", line))), None)
+        return bool(held) and bool(self.LONG.search(held[1]) or self.SHORT.search(held[1])) and int(held[2]) <= self.LAST and not self.spare(held[1])
 
     def change(self, name):
         """The fullest magazine into the gun while they are there. Blows interrupt it, and half a change is time lost for nothing:

@@ -6,7 +6,7 @@ from .loose import TAKEN_OFF
 from .machine import Chore, Outing, State
 from .may import ALL, HOME, INSIDE, NOTHING, STEPS, WORK, May, told
 from .part import Died, Part, Stop
-from .refuge import Recovering
+from .refuge import Hammered, Recovering
 from .skills import skill
 
 OUTING = (Outing.__name__,)  # who may hand over to it
@@ -83,7 +83,7 @@ class Days(Part):
 
 def day():
     """What a day is made of, the most urgent first."""
-    return [Breath(), Outing(), Recovering(), Parched(), Undressed(), Leftovers(), Overloaded(), Homeward(), Laden(), Hurt(), Hungry(),
+    return [Breath(), Outing(), Recovering(), Hammered(), Parched(), Undressed(), Leftovers(), Overloaded(), Homeward(), Laden(), Hurt(), Hungry(),
             Chore("progress", NOTHING, lambda me, now: me.body.no_progress(now.s, now.clock)),
             Chore("health", HOME, lambda me, now: me.body.health_watch(now.s, now.clock), then=OUTING),
             Chore("dead weight", INSIDE, lambda me, now: me.gear.dead_weight(now.s)),

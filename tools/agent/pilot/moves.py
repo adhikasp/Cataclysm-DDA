@@ -164,9 +164,10 @@ def behind_a_door(f, t):
     elif not t.crawls and t.pressed and any(re.search(shut_out, c["name"]) for c in t.foes) and \
             not 0 <= f.sky.hours(t.s) - f.combat.sheltered < .5 and (door := f.house.shelter(t.s)):
         yield "indoors", f"{door[0]} steps through a door, and shut it: it cannot open doors", lambda: f.house.go_in(*door[1:])
-    elif not t.crawls and not t.held and not t.near and t.foes[0]["dist"] <= 15 and (t.odds > .8 or f.body.worst_hp(t.s) < 3) and \
-            not 0 <= f.sky.hours(t.s) - f.combat.sheltered < .5 and (door := f.house.hideout(t.s, t.foes, t.runs)):
-        yield "indoors", f"{door[0]} steps through a door, and shut it before they are there: they have to beat it in, which gives time to aim, " \
+    elif not t.crawls and not t.held and not t.near and t.foes[0]["dist"] <= 15 and (t.odds > .8 or f.body.worst_hp(t.s) < 3 or t.spent) and \
+            (t.spent or not 0 <= f.sky.hours(t.s) - f.combat.sheltered < .5) and (door := f.house.hideout(t.s, t.foes, t.runs)):
+        yield "indoors", "the last rounds are in the gun and no fuller magazine is left: " * t.spent + \
+            f"{door[0]} steps through a door, and shut it before they are there: they have to beat it in, which gives time to aim, " \
             "to load and to see to wounds; often they lose sight and stay away", lambda: f.house.go_in(door[1], door[2], door[0] + 3, t.runs)
 
 

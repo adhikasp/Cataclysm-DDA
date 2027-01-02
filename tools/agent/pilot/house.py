@@ -228,21 +228,39 @@ class House(Part):
         self.secure(6)
         self.game.say("shut the door on them")
 
+    def den_door(self, s, doors=None):
+        """The one door of the den, as (x, y, name), or None."""
+        den, (px, py, z), (rx, ry) = self.notes.den_tile(), s["pos"], s["map_radius"]
+        if not den or den[2] != z:
+            return None
+        at = den[0] - px, den[1] - py
+        doors = self.game.ask("look 9 door").get("features", []) if doors is None else doors
+        frame = [f for f in doors if re.search(r"\bdoor", f["name"]) and max(abs(f["dx"] - at[0]), abs(f["dy"] - at[1])) <= 2]
+        if not frame:  # round a corner or in the dark the door is not seen, but the map remembers it
+            frame = [{"dx": at[0] + x, "dy": at[1] + y, "name": "open"} for x in range(-2, 3) for y in range(-2, 3)
+                     if abs(at[0] + x) <= rx and abs(at[1] + y) <= ry and s["map"][at[1] + y + ry][at[0] + x + rx] in "+'"]
+        return (px + frame[0]["dx"], py + frame[0]["dy"], frame[0]["name"]) if len(frame) == 1 else None
+
+    @staticmethod
+    def ajar(s, door):
+        """Whether that door stands open, by the map."""
+        (px, py, _z), (rx, ry) = s["pos"], s["map_radius"]
+        x, y = door[0] - px + rx, door[1] - py + ry
+        return 0 <= y < len(s["map"]) and 0 <= x < len(s["map"][y]) and s["map"][y][x] == "'"
+
     def shelter(self, s):
         """The nearest door with room behind it, as (steps, door, the tile behind), or None."""
         rx, ry = s["map_radius"]
         steps, best = self.spread(s, [(0, 0)]), None
         px, py = s["pos"][:2]
         doors = self.game.ask("look 9 door").get("features", [])
-        if (den := self.notes.den_tile()) and den[2] == s["pos"][2]:  # a room of its own, without windows
+        if door := self.den_door(s, doors):  # a room of its own, without windows
+            den = self.notes.den_tile()
             at = den[0] - px, den[1] - py
-            frame = [f for f in doors if re.search(r"\bdoor", f["name"]) and max(abs(f["dx"] - at[0]), abs(f["dy"] - at[1])) <= 2]
-            if not frame:  # round a corner or in the dark the door is not seen, but the map remembers it
-                frame = [{"dx": at[0] + x, "dy": at[1] + y, "name": "open"} for x in range(-2, 3) for y in range(-2, 3)
-                         if abs(at[0] + x) <= rx and abs(at[1] + y) <= ry and s["map"][at[1] + y + ry][at[0] + x + rx] in "+'"]
-            if 0 < steps.get(at, 99) <= 12 and len(frame) == 1 and \
+            # on the very tile it is a shelter only while its door stands open
+            if (0 if self.ajar(s, door) else 1) <= steps.get(at, 99) <= 12 and \
                     all(max(abs(c["dx"] - at[0]), abs(c["dy"] - at[1])) > 1 for c in s["creatures"]):
-                return steps[at], (px + frame[0]["dx"], py + frame[0]["dy"], frame[0]["name"]), tuple(den[:2])
+                return steps[at], door, tuple(den[:2])
         for f in doors:
             x, y = f["dx"], f["dy"]
             if not re.search(r"\bdoor", f["name"], re.I) or re.search("lock|garage|glass|broken|frame", f["name"], re.I):

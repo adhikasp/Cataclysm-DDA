@@ -191,6 +191,7 @@ class Fight(Part):
         self.armed = bool(t.guns) or foes[0]["dist"] > 15
         t.in_hand = bool(t.guns) and self.guns.plain(t.guns[0][1]) in self.guns.plain(s["wielding"])
         t.jammed = t.in_hand and self.jammed(s["wielding"])
+        t.spent = bool(self.guns.LONG.search(s["wielding"]) or self.guns.SHORT.search(s["wielding"])) and self.guns.spent()
         t.odds = self.foes.odds(s, foes, t.sides <= 1, loaded=t.in_hand and not t.jammed) + t.hidden
         # and with his own weapon in place of the gun, also for those that only just went out of sight; the harm that the game
         # names is that of the gun as a club
