@@ -376,6 +376,26 @@ class Looting(Part):
             self.wilds.gather(lots)
             return
 
+    def pill_trips(self):
+        """[(what it is, how to do it)]: painkillers that were seen and left, while few are at home. Pain slows, and the slow are caught."""
+        home, now = self.notes.base_tile(), self.sky.hours(self.game.state())
+        been, owned, here, spots = self.notes.trips.setdefault("fetched", {}), self.notes.trips.get("owned", {}), 0, {}
+        for at, names in self.notes.seen.items():
+            x, y, z = map(int, at.split(","))
+            good = [n for n in names if any(p in n for p in self.body.PILLS)]
+            far, tile = max(abs(x - home[0]), abs(y - home[1])), f"{x // 24},{y // 24}"
+            if good and far <= 8:
+                here += sum(int(m[1]) for n in good if (m := re.search(r"(\d+) (?:%s)" % "|".join(self.body.PILLS), n)))
+            elif good and z == 0 and far < 200 and now - been.get(tile, -999) > 72 and tile not in owned:
+                spots.setdefault((x // 24, y // 24), []).append((x, y, good))
+        out = []
+        for (x, y), lots in sorted(spots.items(), key=lambda a: max(abs(a[0][0] - home[0] // 24), abs(a[0][1] - home[1] // 24))) if here < 20 else ():
+            if not out and not self.places.avoided(x, y) and (facts := self.places.way_facts(x, y)):
+                what = ", ".join(n.split(" > ")[-1] for _x, _y, names in lots for n in names)
+                out.append((f"fetch the painkillers seen there ({what[:100]}): {here or 'none'} at home; {facts}",
+                            lambda x=x, y=y, lots=lots: self.fetch_from(x, y, lots)))
+        return out
+
     def food_spots(self):
         """Where food was seen and left, as (facts, what to call), nearest first."""
         spots, out, home = self.food_seen(), [], [p // 24 for p in self.notes.base_tile()[:2]]

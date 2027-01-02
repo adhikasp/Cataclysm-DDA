@@ -21,6 +21,7 @@ class Foes(Part):
 
     def start(self):
         self.enemies = set()  # kinds that were hostile; one that bites and backs off is "neutral" meanwhile
+        self.stood = {}  # (name, tile): since which hour it is seen there
         self.shrugged = self.notes.trips.setdefault("shrugged", {})  # name: how often the usual weapon did it no harm
 
     def bound(self, s, c):
@@ -119,6 +120,14 @@ class Foes(Part):
         """Those in sight that are upon him before he has finished anything."""
         return [c for c in self.hostiles(s, within) if self.pace(c) >= 1.25]
 
+    def idle(self, s, foes, seconds=20):
+        """Those of them that stand where they stood that long ago, and not near: they have not noticed him, or cannot get out.
+        One behind a fence 22 m off put off the boards for as long as it stood there."""
+        now, (x, y, z) = self.sky.hours(s), s["pos"]
+        tile = {id(c): (c["name"], x + c["dx"], y + c["dy"], z) for c in foes}
+        self.stood = {t: min(self.stood.get(t, now), now) for t in tile.values()}
+        return [c for c in foes if c["dist"] > 8 and now - self.stood[tile[id(c)]] >= seconds / 3600 - 1e-6]
+
     @staticmethod
     def pace(foe):
         """How fast it is next to us at a walk: the game's own figure, or what it says about it in words."""
@@ -201,11 +210,25 @@ class Foes(Part):
         self.notes.trips.setdefault("cleared", []).append([x, y, round(self.sky.hours(self.game.state()))])
         self.notes.trips_file.write_text(json.dumps(self.notes.trips))
 
+    def hunters(self, s):
+        """Those in sight that nobody outruns and he cannot beat, or that shoot."""
+        return [c for c in self.hostiles(s, 40) if c["dist"] <= 30 and re.search(self.GUNMEN, c["name"], re.I) or
+                c["dist"] <= 20 and re.search(self.house.SHUT_OUT, c["name"], re.I) or
+                self.pace(c) >= 1.25 and self.odds(s, [{**c, "dist": 13}]) > self.BEATEN]
+
+    BEATEN = 1.4  # times his strength: with one that much stronger there is no fight
+
+    def sighted(self, s):
+        """Such a one seen from home is remembered, whatever he is at: a headless horror stood 34 m from the window, and two
+        minutes later he left the den for a snack."""
+        if s.get("creatures") and not self.walking.away(s) and (near := self.hunters(s)) and not self.at_large(s, .02):
+            self.about(self.sky.hours(s), [c["name"] for c in near])
+            self.game.say(f"seen from the house: {self.who_is_about()}")
+
     def stalked(self, s):
         """Whether one of those that nobody outruns, or that shoot, was about in the last two hours."""
         now = self.sky.hours(s)
-        if near := [c["name"] for c in self.hostiles(s, 30) if re.search(self.GUNMEN, c["name"], re.I) or
-                    c["dist"] <= 20 and re.search(self.house.SHUT_OUT, c["name"], re.I)]:
+        if near := [c["name"] for c in self.hunters(s)]:
             self.about(now, near)
         if "portal storm" in s.get("weather", "").lower() or self.heard(s):
             return True

@@ -48,6 +48,14 @@ class House(Part):
         places.sort(reverse=True)
         return [p[1:] for p in places[::max(1, len(places) // 40)][:5]]
 
+    def not_past(self, s, foe, places):
+        """Those of @p places (see `way_out`) that are walked to without passing within reach of that one, by the walls as they
+        stand: out of a room whose only door is behind it there is none."""
+        px, py, _z = s["pos"]
+        beside = [(foe["dx"] + a, foe["dy"] + b) for a in (-1, 0, 1) for b in (-1, 0, 1)]
+        steps = self.spread(s, [(0, 0)], *beside)
+        return [p for p in places if steps.get((p[1] - px, p[2] - py), 99) <= max(abs(p[1] - px), abs(p[2] - py)) + 4]
+
     def leads_by(self, foes, x, y, speed):
         """Whether the first steps straight to that offset bring him to one of them, nearer than it is now."""
         n = max(abs(x), abs(y))
@@ -257,11 +265,14 @@ class House(Part):
     def coming(self, s):
         """Why no long work on the house is begun or gone on with now, or "". Furniture was dragged for minutes after a shot had
         called the whole street, and they came in by the hole he was about to fill."""
-        if near := next((c for c in self.foes.hostiles(s, 25) if self.foes.pace(c) >= .3), None):
+        about = self.foes.hostiles(s, 25)
+        idle = self.foes.idle(s, about)
+        if near := next((c for c in about if self.foes.pace(c) >= .3 and c not in idle), None):
             return f"the {near['name']} is {near['dist']} m off"
         if 0 <= self.sky.hours(s) - self.combat.swarmed < .25:
             return "they came one after another just now"
-        if self.foes.heard(s, 5):
+        # one groan comes from somewhere in a town every ten minutes: for days it put off the boards, and the window stood open
+        if self.foes.at_the_house(s, 5):
             return "something groaned or struck at the house just now"
         return "a shot was heard all around" if any("You shoot your" in m for m in self.foes.recent(s, 10)) else ""
 

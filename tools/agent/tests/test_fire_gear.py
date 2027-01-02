@@ -81,6 +81,26 @@ class AtTheFire(unittest.TestCase):
             b.meet_needs()
             self.assertEqual(["raw"] if raw else [], drunk, (thirst, steps))
 
+    def test_a_pill_comes_before_an_hour_of_work_on_the_water(self):
+        """Aug 11: he sat over the tablets in unmanageable pain, next to eighteen aspirins."""
+        b, did = self.p.body, []
+        b.treat = self.p.people.nurse = self.p.guns.fill = self.p.notes.at_base = lambda *_a: None
+        b.lean = lambda _s: False
+        self.p.refuge.kept_in = lambda _s: None
+        self.p.house.in_den = self.p.house.shut_in = lambda _s: True
+        self.p.water.from_den = lambda _s: did.append("water") or self.game.s.update(thirst="") or True
+
+        def activity(line, **_k):
+            if line == "eat aspirin":
+                did.append("pill")
+                self.p.game.messages.append("You take some aspirin.")
+                return True
+            return False
+        self.p.work.activity = activity
+        self.game.s.update(thirst="Very thirsty", pain="Unmanageable pain")
+        b.meet_needs()
+        self.assertEqual(["pill", "water"], did)
+
     def test_back_to_the_fire_when_a_meal_led_away_from_it(self):
         """Counting the water left took her down to the store; she drank there, and the spear waited at the fire."""
         side = [500, 500, 0]

@@ -78,6 +78,7 @@ class Guard(Part):
         """Deal with the enemies in this reply to @p line, if any. @return the reply as it is after that."""
         if self.off or self.game.talking or "creatures" not in r or r.get("category", "DEFAULTMODE") != "DEFAULTMODE":
             return r
+        self.foes.sighted(r)
         hurt = "you were hurt" in str(r.get("stopped"))
         if not self.threats(r):
             self.hits = self.hits + 1 if hurt else 0

@@ -82,6 +82,29 @@ class Mending(unittest.TestCase):
         self.p.house.mend()
         self.assertEqual([], self.built)
 
+    def told(self, *lines):
+        self.p.foes.recent = lambda s, minutes: list(lines)
+        return self.p.house.coming(self.p.game.ask("state"))
+
+    def test_one_groan_from_somewhere_in_town_does_not_put_it_off(self):
+        self.g.minutes = 10 * 60
+        self.assertEqual("", self.told("You hear groaning."))
+        self.assertIn("at the house", self.told(*["You hear groaning."] * 3))
+        self.assertIn("at the house", self.told("From the west you hear smash! x 3"))
+
+    def test_one_that_stands_still_far_off_does_not_put_it_off_for_ever(self):
+        self.g.minutes = 10 * 60
+        def why(dx, later=0):
+            self.g.minutes += later
+            self.g.s["creatures"] = [{**ZOMBIE, "dx": dx, "dist": dx}]
+            return self.p.house.coming(self.p.game.ask("state"))
+        self.assertIn("22 m off", why(22))
+        self.assertIn("22 m off", why(22))  # no time has passed
+        self.assertEqual("", why(22, 1))
+        self.assertIn("21 m off", why(21, 1))  # it walks after all
+        self.assertIn("6 m off", why(6, 1))
+        self.assertIn("6 m off", why(6, 1))  # so near it is not left out of sight
+
     def test_it_is_part_of_the_day(self):
         from pilot.days import day
         self.assertIn("the hole in the wall", [state.name for state in day()])
