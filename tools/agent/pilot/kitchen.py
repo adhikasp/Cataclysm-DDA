@@ -85,6 +85,8 @@ class Kitchen(Part):
                         much = float(m[4]) * 453.6 / self.FLOUR
                     elif m[4] and "nuts" in pattern:
                         much = round(float(m[4]) * 453.6 / self.NUT)
+                    if (boxes := re.match(r"(\d+) x .*? > ", text)) and m.start() >= boxes.end():  # eleven bottles, and the half litre in each
+                        much *= int(boxes[1])
                     n += int(much) * ("rotten" not in m[5] and not re.search(r"\[[\d.]+ L\]", m[5]))  # a puddle is no water
         return n
 

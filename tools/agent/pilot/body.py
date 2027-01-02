@@ -247,7 +247,9 @@ class Body(Part):
 
     @skill("sleep")
     def sleep(self):
-        """Until rested, behind shut doors; gets up for whatever attacks."""
+        """Until rested, behind shut doors; gets up for whatever attacks. By day, for who goes out by day, it is a nap: with no
+        alarm set he lay down at ten in the morning, "tired", and the whole day was gone."""
+        nap, began = 0, self.sky.hours(self.game.state())
         for _ in range(12):
             s = self.game.state()
             if not re.search("tired|exhaust|sleep", s["tiredness"], re.I):
@@ -255,12 +257,19 @@ class Body(Part):
                 return
             if self.sky.dusk() and self.sky.between(s, self.sky.BEFORE_TRIP, 20) and not re.search("dead|exhaust", s["tiredness"], re.I):
                 return  # the trip first
+            if nap and self.sky.hours(s) - began >= nap - .5:
+                self.notes.trips["napped"] = self.sky.hours(s)
+                self.game.say(f"up again after a nap, {s['time']}")
+                return
+            if not nap and self.sky.when() == "day" and not self.sky.dark(s):
+                nap = 8 if re.search("dead|exhaust", s["tiredness"], re.I) or self.worst_hp(s) < 3 else 3
             self.needs()
             self.house.to_den()
             left = self.sky.at(s, 17.5) - self.sky.clock(s)  # a trip at dusk is slept away by whoever went to bed in the forenoon
             alarm = min(9, int(left)) if self.sky.dusk() and 3 <= left <= 13 else 0
             if not alarm and self.worst_hp(s) >= 4 and self.kitchen.food_left() < 12:
                 alarm = 8  # with nothing to heal and little to eat he slept twelve hours, and the day for gathering with them
+            alarm = nap or alarm
             r, asked, told = self.game.ask("act sleep"), 0, None
             while asked < 40:  # for nothing: a question that comes back at another minute is a new one
                 asked += 1
@@ -286,6 +295,10 @@ class Body(Part):
             else:
                 raise Stop("the game asks something, see `state`")
             self.game.say(f"slept until {self.game.state()['time']}")
+
+    def napped(self, s):
+        """Whether he has slept some hours this very day: still tired after that, he goes to bed in the evening."""
+        return not self.sky.dark(s) and 0 <= self.sky.hours(s) - self.notes.trips.get("napped", -99) < 8
 
     def no_progress(self, s, clock):
         """Asks when a day went by in want of food, or when he only gets worse."""

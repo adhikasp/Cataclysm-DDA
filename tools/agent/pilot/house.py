@@ -15,6 +15,8 @@ class House(Part):
 
     BLOCKED = "#\"+ TFV$"  # walls, windows, shut doors, never seen, trees, furniture and vehicles nobody walks over
     HEAVY = r"speaker cabinet|glass front cabinet|refrigerator|dresser|wardrobe|bookcase|locker|washing machine|clothes dryer|\bdryer|display rack|utility shelf"
+    WOODEN = r"^((coffee|pool|dining) )?table$|^desk|^counter|cupboard"  # taken apart by hand for three planks or more
+    PLANKS = 4  # for one window
     SHUT_OUT = r"amalgamation|wasp|dermatik|\bbee\b"
 
     def start(self):
@@ -428,6 +430,73 @@ class House(Part):
                     return ", left open: they are coming"
                 tried[f"{fx},{fy}"] = now
         return " and nothing to block it with"
+
+    def mend(self):
+        """Close the holes in the walls for good, while it is day and quiet. Whoever locks up at night only blocks them with what is
+        at hand; with nothing heavy enough in the house two windows without glass stood open for two days, and the planks lay
+        in the counter below them."""
+        s, home = self.game.state(), self.notes.base_tile()
+        if self.sky.dark(s) or self.body.worst_hp(s) < 3 or self.walking.away(s) or not home or self.later():
+            return
+        if max(abs(home[i] - s["pos"][i]) for i in (0, 1)) > 2:  # from behind the shut door of the den no hole is seen
+            if self.notes.trips.get("whole", -99) >= self.sky.hours(s) - 6:
+                return
+            self.walking.steps_to(s, home, 60)
+        tried = self.notes.trips.setdefault("unmended", {})
+        for x, y in self.breaches():
+            now = self.sky.hours(self.game.state())
+            if 0 <= now - tried.get(f"{x},{y}", -99) < 12 or [x, y] in self.notes.trips.get("doors", []):
+                continue
+            how = self.board_over(x, y)
+            if self.later():
+                return
+            if "boarded" not in how:
+                tried[f"{x},{y}"] = now
+            self.game.say(f"hole in the wall @{x},{y}{how}")
+            return  # an hour's work: what else is due comes first
+        self.notes.trips["whole"] = self.sky.hours(self.game.state())
+
+    def board_over(self, x, y):
+        """Planks over a window without glass; answers how it went. They come from the furniture of the house if none lie near."""
+        def feature():
+            look = self.game.do("look 14 window")
+            cx, cy = look["center"][:2]
+            return next((f["name"] for f in look["features"] if (cx + f["dx"], cy + f["dy"]) == (x, y)), "")
+        if not re.search("empty window|window frame", feature()):
+            return self.block(x, y)
+        for _ in range(3):
+            if self.planks_by(x, y) >= self.PLANKS:
+                break
+            if self.later():
+                return f", left open for now, they are coming: {self.put_off}"
+            if not (some := self.wooden(x, y)):
+                break
+            fx, fy, name = some[0]
+            had = self.planks_by(x, y)
+            self.game.say(f"takes the {name} @{fx},{fy} apart for its planks")
+            self.crafts.build(f"@{fx},{fy}", "deconstruct terrain/furniture")
+            if self.planks_by(x, y) <= had:
+                break
+        if self.later():
+            return f", left open for now, they are coming: {self.put_off}"
+        self.crafts.build(f"@{x},{y}", "board up window")
+        return ", boarded up" if "boarded" in feature() else self.block(x, y)
+
+    def planks_by(self, x, y):
+        """How many planks lie near enough to work with at that window."""
+        look = self.game.do("look 12 plank")
+        cx, cy = look["center"][:2]
+        return sum(int((re.match(r"(\d+) x ", name) or [0, 1])[1]) for i in look["items"] if max(abs(cx + i["dx"] - x), abs(cy + i["dy"] - y)) <= 5
+                   for name in i["names"] if re.fullmatch(r"(\d+ x )?planks?", name))
+
+    def wooden(self, x, y):
+        """Furniture of this house near that window which comes apart into planks, as (x, y, name), the nearest first."""
+        s, look = self.game.state(), self.game.do("look 12")
+        px, py = s["pos"][:2]
+        inside = self.spread({**s, "map": [row.replace("+", "'") for row in s["map"]]}, [(0, 0)], *((a - px, b - py) for a, b in self.breaches()))
+        near = [(px + f["dx"], py + f["dy"], f["name"]) for f in look["features"] if re.search(self.WOODEN, f["name"], re.I)
+                and any((f["dx"] + a, f["dy"] + b) in inside for a in (-1, 0, 1) for b in (-1, 0, 1))]
+        return sorted((f for f in near if max(abs(f[0] - x), abs(f[1] - y)) <= 5), key=lambda f: abs(f[0] - x) + abs(f[1] - y))
 
     @unguarded
     def shut_out(self, post):
