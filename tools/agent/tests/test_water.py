@@ -36,6 +36,28 @@ class Water(unittest.TestCase):
             p.walking.away = lambda _s: True  # in the den, or out: what is remembered counts
             self.assertEqual(p.water.litres(), left, (pos, lying))
 
+    def test_no_trip_into_those_at_the_house(self):
+        """Very thirsty at nine in the morning, blows at the wall a while before: the trip opened the fences by itself."""
+        four = [{"name": "tough zombie", "attitude": "hostile", "health": "|||||", "dist": 9, "dx": 9, "dy": 0}]
+        for case, goes in (({}, True), ({"heard": True}, False), ({"creatures": four}, False), ({"stalked": 1}, False), ({"stalked": 3}, True),
+                           ({"heard": True, "thirst": "Dehydrated"}, True), ({"heard": True, "let_out": True}, True),
+                           ({"heard": True, "pos": [1496, 921, 0]}, True)):
+            with self.subTest(case):
+                p, went = pilot(Game(**{"pos": [1473, 1047, 0], "thirst": "Very thirsty", "creatures": case.get("creatures", []),
+                                        **{k: v for k, v in case.items() if k in ("thirst", "pos")}})), []
+                p.notes.base_tile = lambda: [1473, 1047, 0]
+                p.foes.heard = lambda _s, case=case: case.get("heard", False)
+                now = p.sky.hours(p.game.state())
+                p.notes.trips["stalked"] = now - case.get("stalked", 99)
+                p.notes.trips["let_out"] = now if case.get("let_out") else -99
+                p.water.water_left = lambda: 0
+                p.water.fetch_water = lambda went=went: went.append(1)
+                try:
+                    p.water.provide(True)
+                except Stop as why:
+                    self.assertIn("no trip for water yet", str(why))
+                self.assertEqual(goes, bool(went))
+
     def test_he_goes_to_the_near_one(self):
         p, went = self.p, []
         p.house.home = p.house.to_den = lambda *_a: went.append("home")

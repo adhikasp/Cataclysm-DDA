@@ -308,6 +308,7 @@ class Water(Part):
         self.machine.hand_over("fetch water", lambda: self.fetch(settled))
 
     def fetch(self, settled):
+        self.not_among_them(self.game.state())
         self.settled = settled
         self.desperate = bool(re.search("dehydr|parched", self.game.state()["thirst"], re.I)) and self.water_left() < .25
         with self.errands.meant():
@@ -315,6 +316,21 @@ class Water(Part):
                 self.fetch_water()
             finally:
                 self.desperate = self.settled = False
+
+    def not_among_them(self, s):
+        """Thirst that does no harm yet waits while something is at the house. A trip counts as thought over, which opens the
+        fences of den and house: very thirsty he went out by day, met four of them at the door, and was besieged for hours."""
+        now = self.sky.hours(s)
+        if re.search("dehydr|parched", s["thirst"], re.I) or self.walking.away(s) or \
+                0 <= now - self.notes.trips.get("let_out", -99) < self.refuge.LET_OUT:  # `Recovering` asked, and was told of it
+            return
+        why = ("groans or blows were heard at the house in the last ten minutes" if self.foes.heard(s) else
+               "about the house: " + ", ".join(sorted({c["name"] for c in near})) if (near := self.foes.hostiles(s, 20)) else
+               "something quick, or armed, was seen near it in the last two hours"
+               if 0 <= now - self.notes.trips.get("stalked", -99) < 2 else None)
+        if why:
+            self.notes.trips["water_waits"] = now
+            raise Stop(f"no trip for water yet, {s['thirst'].lower() or 'not thirsty'}: {why}")
 
     def fetch_water(self):
         if not self.walking.away(self.game.state()):  # else he is on the way already, with the jugs
