@@ -234,16 +234,22 @@ class Game(Part):
 
     def choose(self, text, r, take=True):
         """Put the cursor of an item menu on that line and take it; r is the answer that opened the menu."""
-        first, last, rounds = None, None, 0
-        for _ in range(200):
+        first, last, rounds, still, columns = None, None, 0, 0, 0
+        for _ in range(300):
             line = " ".join(r.get("highlighted") or [])
             if re.search(text, line):
                 if take:
                     self.ask("act CONFIRM")
                 return True
             rounds += bool(line) and line == first != last  # things of one name stand below each other
-            if r.get("category") != "INVENTORY" or rounds >= 3:
+            still = still + 1 if line == last else 0
+            done = rounds >= 3 or still >= 20  # the one thing of its column
+            if r.get("category") != "INVENTORY" or done and columns >= 2:
                 break
+            if done:  # a short list stands in two or three columns: down never leaves the one it is in
+                first, last, rounds, still, columns = None, None, 0, 0, columns + 1
+                r = self.ask("act RIGHT")
+                continue
             first, last = first or line, line
             r = self.ask("act DOWN")
         self.close()
