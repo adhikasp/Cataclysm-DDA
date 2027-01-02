@@ -418,6 +418,7 @@ class Water(Part):
             self.house.home()
             with self.gear.lamp_at_home():
                 self.big_bag()
+                self.large_first()
                 self.work.undisturbed("take " + self.EMPTIES)
             if not self.empties(False) and not self.desperate:  # three walks to the pond brought nothing home
                 self.notes.trips["water_waits"] = self.sky.hours(self.game.state())
@@ -515,6 +516,23 @@ class Water(Part):
             self.bagged = bool(self.work.undisturbed("wear duffel bag"))
         if not self.bagged:  # bottles do not fit into a jumpsuit either
             self.gear.wear_bag()
+
+    def large_first(self):
+        """The small bottles on him make room for the jugs that lie here. Aug 22: 7.5 L of jugs stayed at home, for the only bag was
+        full of bottles, and a walk of two hours brought 2.7 L."""
+        lying = [n for i in self.game.ask("look 1").get("items", []) for n in i["names"]]
+        if not any(re.match(r"(?:\d+ x )?(?:half )?gallon jug$", n) for n in lying):
+            return
+        names = [n.strip() for line in self.game.ask("inv").get("inventory", []) for n in re.split(r", |: ", line)]
+        drinks = {self.foes.short(n.split(" > ")[0]) for n in names if re.search(r" > .*clean water", n)}  # what he drinks on the way
+        small = {}
+        for n in names:
+            if m := re.match(r"(?:(\d+) x )?([^>]*?)[⁺ ]*(?:> (?:[\d.]+ ?m?L )?water)?$", n):
+                if self.EMPTY.search(m[2]) and not re.search("gallon|jerrycan", m[2]) and m[2] not in drinks:
+                    small[m[2]] = small.get(m[2], 0) + int(m[1] or 1)
+        if small:
+            self.work.undisturbed("drop " + ", ".join(f"{n} {name}" for name, n in small.items()))
+            self.game.say("the small bottles make room for the jugs: " + ", ".join(small))
 
     def water_trip(self):
         self.provide(True)
