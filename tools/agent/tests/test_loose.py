@@ -42,6 +42,7 @@ class LooseEnds(unittest.TestCase):
             for near, enemy in ((True, False), (False, False), (True, True)):
                 self.g.s["pos"] = [200, 200, 0]
                 self.loose.open.clear()
+                self.g.worn.clear()
                 self.g.asked.clear()
                 self.p.combat.lurks_at = lambda *_a: enemy
                 self.p.walking.away = lambda _s: True
