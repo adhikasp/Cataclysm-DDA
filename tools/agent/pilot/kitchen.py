@@ -129,6 +129,9 @@ class Kitchen(Part):
         if not at or not food and self.water.glasses(False) < 4 and not self.water.half_boiled() or not told and (
                 0 <= now - self.notes.trips.get("cook_later", -99) < 3 or self.fire.woodless()):
             return False
+        if self.sky.dark(s) and not self.notes.wooden(at[2]) and not self.fire.fuel_count(self.fire.fuel(25, floors=True)):
+            self.game.say("no cooking now: no wood at home, and trees are broken by day")
+            return False
         what = ", ".join(f"{n} {re.sub(r'[(].*?[)]', '', dish)}" for n, _raw, dish, _own in food) or "raw water to boil"
         if self.foes.hostiles(s, 20) or not told and self.mind.judge(
                 "cook", f"{s['time']}, {s.get('weather')}. {self.foes.describe(s, [])} The fire place is {max(abs(at[0] - s['pos'][0]), abs(at[1] - s['pos'][1]))} steps from the "

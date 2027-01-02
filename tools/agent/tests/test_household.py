@@ -34,6 +34,34 @@ class Household(unittest.TestCase):
         self.assertTrue(self.pilot.fire.firewood())
         self.assertEqual({(110, 100)}, self.standing)
 
+    def test_wood_is_stocked_by_day_beside_the_fire_place(self):
+        fire, (x, y, z) = self.pilot.fire, self.game.s["pos"]
+        self.trees((x + 5, y), (x + 20, y))
+        fire.notes.trips["hearth"] = [x + 1, y, z]
+        fire.walking.to_floor = lambda _at: True
+        fire.house.home = lambda: None
+        offered = [do for text, do in fire.wood_rounds() if "young trees" in text]
+        self.assertEqual([fire.stock_wood], offered)
+
+        def smash(tile, _name):
+            at = tuple(map(int, tile[1:].split(",")))
+            self.standing.discard(at)
+            fire.notes.seen["{},{},{}".format(*at, z)] = ["2 x long stick", "3 x splintered wood"]
+        self.pilot.crafts.smash_on = smash
+        fire.game.do("state")
+        offered[0]()
+        self.assertEqual(set(), self.standing)
+        fire.stock_wood()  # no tree is left
+        self.assertEqual([], [1 for text, _do in fire.wood_rounds() if "young trees" in text])
+
+    def test_nothing_is_carried_to_the_fire_in_the_dark_without_wood(self):
+        kitchen = self.pilot.kitchen
+        kitchen.notes.trips["hearth"] = self.game.s["pos"]
+        kitchen.to_cook = lambda: [(9, "raw", "dish", True)]
+        kitchen.sky.dark = lambda *_a: True
+        kitchen.walking.grab = lambda *_a: self.fail("carried")
+        self.assertFalse(kitchen.cook_apart(True))
+
     def test_one_that_holds_is_left_for_the_next(self):
         self.trees((105, 100), (110, 100))
         self.pilot.crafts.smash_on = lambda tile, name: tile == "@110,100" and self.standing.discard((110, 100))
