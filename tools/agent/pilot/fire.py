@@ -13,6 +13,8 @@ class Fire(Part):
     WOOD = BILLETS + ("long stick", "plank", "wooden panel")
     DRILL = "bow fire drill"  # a stick and a splinter; five minutes of rubbing
     STARTERS = "lighter", "matchbook", "matchbox", "survival match", "flint and steel", "fire piston", "pump fire drill", DRILL
+    DRY = DRILL, "pump fire drill", "flint and steel", "fire piston"  # a spark or a glow, which catches only in tinder
+    TINDER = "handful of leaves", "twig", "withered plant", "pile of straw", "napkin"
     PLANKS = 12  # as many are dragged at once
     seen_from = 0, 0  # from which side of the fire place the last young tree was seen
     TREES = 45  # steps from the fire place to a young tree by day, when wood is stocked: the near ones are soon used up
@@ -310,22 +312,40 @@ class Fire(Part):
         return None
 
     def take_starter(self):
-        """Before he goes to the fire: whatever lights one, from the store, or else a fire drill is carved."""
-        if self.starter():
-            return True
+        """Before he goes to the fire: whatever lights one, from the store, or else a fire drill is carved; and tinder with it."""
+        name = self.starter() or self.stored_starter()
+        if not name:
+            try:
+                self.crafts.make(self.DRILL)
+            except Died:
+                raise
+            except Stop as why:
+                self.game.say(f"no {self.DRILL}: {why}")
+            name = self.starter()
+        if name in self.DRY:
+            self.take_tinder()
+        return bool(name)
+
+    def stored_starter(self):
         for name in self.STARTERS:
             if name in str(self.game.ask(f"look 1 {name}").get("items")):
                 self.game.ask(f"take {name}")
-                if self.starter():
-                    self.game.say(f"a fire is lit with the {name} from now on")
-                    return True
-        try:
-            self.crafts.make(self.DRILL)
-        except Died:
-            raise
-        except Stop as why:
-            self.game.say(f"no {self.DRILL}: {why}")
-        return bool(self.starter())
+                if able := self.starter():
+                    self.game.say(f"a fire is lit with the {able} from now on")
+                    return able
+        return None
+
+    def take_tinder(self, count=4):
+        """Every try burns one. With 52 handfuls of leaves in the store she struck the flint four times over bare wood, and went home
+        with the raw water."""
+        if any(self.gear.carried(dry) for dry in self.TINDER):
+            return True
+        for dry in self.TINDER:
+            if dry in str(self.game.ask(f"look 1 {dry}").get("items")) and (
+                    self.game.ask(f"take {count} {dry}").get("ok") or self.game.ask(f"take {dry}").get("ok")):
+                return True
+        self.game.say("no tinder in the store for a spark to catch in")
+        return False
 
     def light(self, tile, wood=4):
         """A fire on the hearth with that much wood."""
