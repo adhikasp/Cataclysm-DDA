@@ -87,7 +87,7 @@ def shoot(f, t):
             yield f"shoot_{mode.lower()}", f"fire the {t.guns[0][1]} at the {t.aimed_at or t.foes[0]['name']}, {cost / max(30, t.s['speed']):.1f} " \
                 f"seconds with the aiming, {chance}% to hit ({words}); {t.guns[0][0]} rounds left; " \
                 + ("quiet, and the arrow can often be used again" if f.guns.QUIET.search(t.guns[0][1]) else "the bang is heard far around") \
-                + (f"; {len(t.near)} of them in reach have that long to take hold of the arms: with both held the gun falls to the ground"
+                + (f"; {len(t.near)} of them in reach have that long to take hold of the arms: with both held the gun falls to the ground; the first blow spoils the aim, and then he fires as he is"
                    if t.near and cost > 150 else "") \
                 + (f"; the {t.near[0]['name']} is all but dead, and this is quicker than any way out of its reach"
                    if t.near and cost <= 150 and chance >= 70 and f.body.bars(t.near[0]["health"]) <= 2 else ""), \

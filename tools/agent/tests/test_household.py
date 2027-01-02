@@ -512,6 +512,22 @@ class Household(unittest.TestCase):
                 water.water_low()
                 self.assertEqual(goes, bool(went))
 
+    def test_with_nothing_left_to_drink_the_dark_will_do(self):
+        water = self.pilot.water
+        water.notes.trips["no_lamp"] = 1  # his hours are then the last and the first light
+        water.notes.seen = {"300,300,0": ["water [5 L]"]}
+        water.walking.away = lambda _s: False
+        water.empties = lambda *_a: ["plastic bottle"]
+        for clock, left, thirst, goes in ((.4, 0.0, "Very thirsty", True), (.4, 1.0, "Very thirsty", False), (.4, 0.0, "", False),
+                                          (12, 0.0, "Very thirsty", False)):
+            with self.subTest(clock=clock, left=left, thirst=thirst):
+                went = []
+                water.provide, water.water_left = lambda: went.append(1), lambda: left
+                water.notes.trips.pop("water_waits", None)
+                self.game.minutes, self.game.s["thirst"] = clock * 60, thirst
+                water.water_low()
+                self.assertEqual(goes, bool(went))
+
     def test_no_trip_for_water_without_a_bottle_on_him(self):
         water = self.pilot.water
         water.walking.away = lambda _s: False
