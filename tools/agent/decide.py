@@ -32,14 +32,19 @@ class Decider:
             self.key = None
 
     def ask(self, text, questions):
-        """The model's answers, {question: {choice, confidence, ...}}, or None if it cannot be asked."""
-        if not self.key or time.monotonic() < self.pause_until:
-            return None
-        for model in self.models:
-            if self.key and time.monotonic() >= self.busy_until.get(model, 0):
-                if (answers := self._ask_model(model, text, questions)) is not None:
-                    return answers
-        return None
+        """The model's answers, {question: {choice, confidence, ...}}, or None if it cannot be asked. Where all are
+        busy for only a few seconds it asks once more: the game stands still meanwhile."""
+        for again in (True, False):
+            if not self.key or time.monotonic() < self.pause_until:
+                return None
+            for model in self.models:
+                if self.key and time.monotonic() >= self.busy_until.get(model, 0):
+                    if (answers := self._ask_model(model, text, questions)) is not None:
+                        return answers
+            rest = min(self.busy_until.get(m, 0) for m in self.models) - time.monotonic()
+            if not again or not 0 < rest <= 6:
+                return None
+            time.sleep(rest)
 
     def _ask_model(self, model, text, questions):
         body = json.dumps({"model": model, "state": " ".join(filter(None, (self.GAME, self.GOAL, self.born, self.ABOUT))) + "\n" + text, "questions": questions})
