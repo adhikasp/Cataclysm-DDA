@@ -173,8 +173,21 @@ class People(Part):
         return [c for c in s.get("creatures", []) if c.get("person") and c["follows"] and c["dist"] <= within and not c.get("dz")]
 
     def along(self, s):
-        """The companions who come along, by name; one on guard stays where they are."""
-        return [c["name"] for c in self.mates(s, 60) if c.get("mood") == "Following"]
+        """The companions who come along, by name; one on guard stays where they are, and so does one asleep at home."""
+        return [c["name"] for c in self.mates(s, 60) if c.get("mood") == "Following" and not c.get("asleep")]
+
+    def party(self, s):
+        """The companions who come along from here on. Who fell asleep on the road is woken: asleep they still "follow", and stay."""
+        if self.walking.away(s):
+            self.wake(s)
+            s = self.game.state()
+        return self.along(s)
+
+    def wake(self, s):
+        """Call the companions awake who come along and sleep within hearing."""
+        asleep = [c["name"] for c in self.mates(s, 24) if c.get("mood") == "Following" and c.get("asleep")]
+        if asleep and not self.foes.hostiles(s, 20) and self.order("Tell .* to wake up", asleep[0]):
+            self.game.say(f"woke {', '.join(asleep)}")
 
     BESIDE = 4  # so near a companion has caught up
     GO_BACK = 60  # tiles he walks back at once for one who fell behind; farther is a trip of its own
@@ -202,6 +215,7 @@ class People(Part):
             if z == s["pos"][2] and self.BESIDE < far <= self.GO_BACK:
                 self.game.say(f"{name} fell behind: back to where they were seen last")
                 self.game.do(f"goto @{x},{y} 2")
+                self.wake(self.game.state())
                 back = self.wait_for([name], 3)
                 self.game.do(f"goto @{s['pos'][0]},{s['pos'][1]}")
                 if not back and not self.wait_for([name], 6):
@@ -467,6 +481,7 @@ class People(Part):
                 self.game.say(f"{c['name']} {'guards the house' if choice == 'guard' else 'comes along'}")
             else:
                 self.game.say(f"{c['name']} did not take the order to {choice}")
+        self.wake(self.game.state())
 
     def hand_on(self, c):
         """Open the menu of what to do with somebody who stands beside the survivor. @return whether it is open."""

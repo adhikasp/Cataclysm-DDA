@@ -208,7 +208,7 @@ class Walking(Part):
             return
         size, goal, stuck, far, sides, nearing = 24, None, 0, False, set(), False
         self.wide, asides, gaps = False, [], []
-        along = self.people.along(self.game.state())
+        along = self.people.party(self.game.state())
         if re.fullmatch(r"-?\d+ -?\d+", target.strip()):
             goal = [p // size + int(d) for p, d in zip(self.game.state()["pos"], target.split())]
         for _ in range(150):
