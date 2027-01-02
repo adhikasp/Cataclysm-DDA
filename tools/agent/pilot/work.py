@@ -32,7 +32,8 @@ class Work(Part):
         r, no_vessel = self.game.past_mate(line, self.game.ask(line)), False
         # a wound that bleeds hurts by itself, and half a bandage stops nothing
         staunching = re.match("pick .*(staunch|emergency bandage|pressure)", line, re.I)
-        for _ in range(300 if staunching else 60):
+        waiting = re.match("pick (1 hour|30 minutes)|pick Wait ", line)  # with one beating at the wall it is asked every second
+        for _ in range(300 if staunching or waiting else 60):
             self.game.messages += r.get("messages", [])
             where = r.get("category", "DEFAULTMODE")
             if where in ("DEFAULTMODE", until):

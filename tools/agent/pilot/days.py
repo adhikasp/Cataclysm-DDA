@@ -458,3 +458,4 @@ class Wait(State):
 
     def act(self, now):
         self.work.wait(60 if self.minutes >= 60 else 30)
+        return self.sky.hours(self.game.state()) > now.hours  # seconds are time too: blows at the wall break an hour into such pieces

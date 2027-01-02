@@ -120,8 +120,10 @@ class Machine(Part):
                     now = self.now()
                     if now.hours >= until:
                         return True
-                    idle = idle + 1 if last is not None and now.hours - last < 1 / 60 else 0
-                    last = now.hours
+                    if last is None or not 0 <= now.hours - last < 1 / 60:  # short pieces add up; without a watch the clock is put back at times
+                        idle, last = 0, now.hours
+                    else:
+                        idle += 1
                     if idle > self.IDLE:
                         raise Stop("going in circles: " + ", ".join(sorted({name for name, _why in tried})))
                     if not self.step(states, now, tried, rest):
@@ -173,7 +175,7 @@ class Machine(Part):
                 continue
             then = self.now()
             moved = then.hours - now.hours >= 1 / 60
-            if not isinstance(state, Chore) and not (moved and state.lasting):
+            if not isinstance(state, Chore) and not (state.lasting and (moved or again is True and then.hours > now.hours)):
                 times = [h for h in tried.get((state.name, why), []) if then.hours - h < self.WITHIN] + [then.hours]
                 tried[state.name, why] = times
                 if len(times) >= self.TRIES:
