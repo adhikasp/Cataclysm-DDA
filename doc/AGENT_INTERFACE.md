@@ -39,8 +39,9 @@ or is cut short. `--json` prints the raw replies.
 
 | Command | What it does |
 |---|---|
-| `state` | Date, hours since the start (`since_start`, in seconds), health, wounds, needs, focus and where it is heading, mood and what weighs on it, skills, `reach` of a long weapon, the `vehicle` you sit in (`at_wheel`, `engine_on`, `speed`), visible creatures (people with `person`, `mood`, `wields`, `follows`), map around you, new messages |
+| `state` | Date, hours since the start (`since_start`, in seconds), first and last light (`daylight`, in hours), health, wounds, needs, focus and where it is heading, mood and what weighs on it, skills, `reach` of a long weapon, the `vehicle` you sit in (`at_wheel`, `engine_on`, `speed`), visible creatures (people with `person`, `mood`, `wields`, `follows`), map around you, new messages |
 | `look [RADIUS] [TEXT]` | Visible items, furniture, doors, stairs and vehicles with offsets, or only those with TEXT in their name. Fire, smoke and the like come first, as DANGER |
+| `who` | Who is played: name, world, sex, profession and traits |
 | `inv` | What you carry, bag by bag |
 | `weigh` | How much each thing carried or within reach weighs and how much room it takes, and the room left in the pockets |
 | `gear` | What is worn, with its encumbrance and weight, and every weapon in reach with the damage per second the game shows for it |

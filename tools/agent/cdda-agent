@@ -220,6 +220,9 @@ def show(r, seen=None):
 
     if "stopped" in r:
         add(f"STOPPED after {r['steps_done']}: {r['stopped']}")
+    if "world" in r:
+        add(f"{r['name']}, {r['sex']}, {r.get('profession', 'no profession')}, in {r['world']}; " +
+            (", ".join(r["traits"]) or "no traits"))
     if "date" in r:
         add(f"{r['date']} {r['time']} | {r['weather']} | {r.get('light', '')} | {r['place']}"
             f"{' (outside)' if r['outside'] else ''} | on {r['standing_on']} | pos {r['pos']}")

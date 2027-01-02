@@ -150,6 +150,7 @@ Each setting is a constant of the part that it belongs to, where its usual value
 | something he can be in the middle of | a `State` with `may`, `wanted` and `act`, and its place in the list in `days.py` |
 | a move in a fight | a function in `moves.py` that yields its name, what it means, and how it is done |
 | something that differs from one character to the next | a constant of the part, and a line in `SETTINGS` in `character.py` |
+| something bound to an hour of the day | `sky.at(s, HOUR)` or `sky.between(s, FROM, TO)` with the hour as it is late in July; they move it with the season |
 | a command | `@skill("name ARGS")` above a method; the docstring is its help |
 | a kind of trip | an entry in `OFFERS` in `errands.py`: its name, what there is to fetch, how many to offer at most, by night or not; which one is taken is asked there |
 | a question | `self.mind.judge(kind, situation, question, {option: what it means}, rule)` |

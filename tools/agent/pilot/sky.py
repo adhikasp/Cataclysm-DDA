@@ -12,6 +12,7 @@ class Sky(Part):
     SKY = {"Around midnight": (23, 25), "Dead of night": (1, 4), "Around dawn": (4.5, 7), "Early morning": (5, 8),
            "Morning": (8, 11), "Around noon": (11, 13), "Afternoon": (13, 17), "Early evening": (17, 19),
            "Evening": (19, 21), "Around dusk": (18.5, 22)}
+    LIGHT = (4, 21.5)  # first and last light late in July; every fixed hour here and in other parts is meant for then, see at()
     BEFORE_TRIP = 16.4  # from this hour on the trip at dusk goes before sleep
 
     HOURS = "auto"  # when to go out: day, dusk or night, or whatever the lamp allows
@@ -46,7 +47,27 @@ class Sky(Part):
 
     def dark(self, s, margin=0.0):
         """Trips are for the night: most of them see 40 m by day and 3 m in the dark."""
-        return not 4 - margin <= self.clock(s) < 21.5
+        light, night = self.daylight(s)
+        return not light - margin <= self.clock(s) < night
+
+    def daylight(self, s):
+        """First and last light of this day, in hours. A game that does not tell them has the long days of July."""
+        light, night = s.get("daylight") or self.LIGHT
+        return (light, night) if 0 < light < night < 24 else self.LIGHT
+
+    def at(self, s, hour):
+        """The hour of this day at which the sun stands as it does at that hour late in July. In winter it is light from
+        eight to five: whoever then set out at 5 or came home at 20 would walk in the dark."""
+        (light, night), (first, last) = self.daylight(s), self.LIGHT
+        if hour < first:
+            return hour * light / first
+        if hour > last:
+            return 24 - (24 - hour) * (24 - night) / (24 - last)
+        return light + (hour - first) * (night - light) / (last - first)
+
+    def between(self, s, low, high):
+        """Whether it is between those two hours, as they are late in July."""
+        return self.at(s, low) <= self.clock(s) <= self.at(s, high)
 
     def seen_from(self, s):
         """How far enemies see, in words."""
@@ -60,9 +81,9 @@ class Sky(Part):
         """Whether it is the time for trips, by day or by night as it is set for this character (`auto hours day`).
         By day there is light enough to see what comes and to get home; by night most of them see little."""
         if self.when() == "day":
-            return 5 - margin <= self.clock(s) <= 17
+            return self.at(s, 5) - margin <= self.clock(s) <= self.at(s, 17)
         if self.dusk():
-            return 18.5 <= self.clock(s) <= 20 or 4.5 <= self.clock(s) <= 6  # or the first light, with the whole day to heal after it
+            return self.between(s, 18.5, 20) or self.between(s, 4.5, 6)  # or the first light, with the whole day to heal after it
         return self.dark(s, margin)
 
     def when(self):

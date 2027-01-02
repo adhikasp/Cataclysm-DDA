@@ -86,6 +86,7 @@
 #include "path_info.h"
 #include "pathfinding.h"
 #include "player_activity.h"
+#include "profession.h"
 #include "recipe.h"
 #include "recipe_dictionary.h"
 #include "requirements.h"
@@ -696,6 +697,10 @@ void write_status( JsonOut &json )
     json.member( "time", display::time_string( u ) );
     // known without a watch too: the message log tells how long ago each thing was
     json.member( "since_start", to_seconds<int>( calendar::turn - calendar::start_of_game ) );
+    // from first to last light, in hours: what anyone knows of the season
+    json.member( "daylight", std::vector<double> {
+        hour_of_day<double>( daylight_time( calendar::turn ) ), hour_of_day<double>( night_time( calendar::turn ) )
+    } );
     json.member( "weather", text( display::weather_text_color( u ) ) );
     json.member( "light", get_light_level( u.fine_detail_vision_mod() ).first );
     json.member( "lit_at_night", is_lit_at_night( u, u.pos_bub() ) );
@@ -1585,6 +1590,27 @@ void write_inventory( JsonOut &json )
         write_item( "", *worn );
     }
     json.end_array();
+}
+
+// Who is being played, as the character screen names it. An agent that plays several keeps its notes and its
+// settings by this.
+void write_who( JsonOut &json )
+{
+    const avatar &u = get_avatar();
+    json.member( "name", u.name );
+    json.member( "world", world_generator->active_world->world_name );
+    json.member( "sex", u.male ? "male" : "female" );
+    if( u.prof != nullptr ) {
+        json.member( "profession", u.prof->gender_appropriate_name( u.male ) );
+    }
+    std::vector<std::string> traits;
+    for( const trait_id &t : u.get_mutations( false ) ) {
+        if( !t->vanity ) { // the color of the eyes decides nothing
+            traits.push_back( plain( u.mutation_name( t ) ) );
+        }
+    }
+    std::sort( traits.begin(), traits.end() );
+    json.member( "traits", traits );
 }
 
 // What the item screens tell of each thing: how heavy it is and how much room it takes, for what is carried
@@ -3210,7 +3236,7 @@ wait_result start_command( const std::string &line )
         if( !route->empty() ) {
             u.set_destination( *route );
         }
-    } else if( name == "inv" || name == "weigh" || name == "gear" || name == "recipes" || ( name == "info" && words.size() >= 2 ) ) {
+    } else if( name == "inv" || name == "who" || name == "weigh" || name == "gear" || name == "recipes" || ( name == "info" && words.size() >= 2 ) ) {
         if( !in_game() ) {
             reply_error( "no game is running yet" );
         } else if( name == "info" ) {
@@ -3219,6 +3245,8 @@ wait_result start_command( const std::string &line )
             reply( [&]( JsonOut & json ) {
                 if( name == "inv" ) {
                     write_inventory( json );
+                } else if( name == "who" ) {
+                    write_who( json );
                 } else if( name == "weigh" ) {
                     write_weights( json );
                 } else if( name == "gear" ) {

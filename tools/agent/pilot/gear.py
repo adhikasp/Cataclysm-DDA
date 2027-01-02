@@ -17,7 +17,7 @@ class Gear(Part):
     NEVER = ""  # weapons this character does not fight with
     TRIED = 12  # weapons, one after the other: with one good arm the game refuses the heavy ones, which takes no time
     BROKEN = r"no handle|broken"
-    LAST_LIGHT = 21  # hour by which work in the open is to be done
+    LAST_LIGHT = 21  # hour by which work in the open is to be done, late in July
     BREAKING = r"\|\.|\\\.|\."  # how the bars before the name begin when little is left of it
     BULKY = r"bag|pack|purse|makeshift sling|respirator|gauntlet|\bheels\b"
     ARMOUR = {"head": (r"helmet", r"helmet|hard hat"), "chest": (r"ballistic vest|plate carrier", r"ballistic vest|plate carrier")}
@@ -585,14 +585,15 @@ class Gear(Part):
         near = sorted((n for n in ranked if "missing" in known[n]), key=lambda n: len(known[n]["missing"]))  # the least is missing
         kinds = [[n for n in near if kind in known[n]["what"]][:2] for kind in ("weapon", "shoes", "bare skin")]
         self.notes.trips["wanted"] = [f"{n} ({known[n]['what']}): {known[n]['missing'][:160]}" for two in itertools.zip_longest(*kinds) for n in two if n][:5]
-        can = [n for n in ranked if "time" in known[n] and self.sky.clock(s) + hours(known[n]) < self.LAST_LIGHT][:6]
+        left = self.sky.at(s, self.LAST_LIGHT) - self.sky.clock(s)
+        can = [n for n in ranked if "time" in known[n] and hours(known[n]) < left][:6]
         if not can:
             return False
         options = {f"make_{i + 1}": f"make {n}: {known[n]['what']}; takes {known[n]['time']}, uses up {known[n]['uses'] or 'nothing'}"
                    for i, n in enumerate(can)}
         options["nothing"] = "make none of it today; think of it again tomorrow"
         choice = self.mind.judge("equip", f"{self.foes.describe(s, [])} The survivor is {s['hunger'] or 'fed'}, {s['thirst'] or 'not thirsty'}, "
-                            f"{s['tiredness'] or 'awake'}. At home behind locked doors, {self.LAST_LIGHT - self.sky.clock(s):.0f} hours of daylight left.",
+                            f"{s['tiredness'] or 'awake'}. At home behind locked doors, {left:.0f} hours of daylight left.",
                             "Should the survivor make something better to fight with or to wear now? It serves for weeks; "
                             "what is used up should not be needed for something better.", options, next(iter(options)))
         if choice == "nothing":

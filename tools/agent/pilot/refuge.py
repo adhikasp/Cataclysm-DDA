@@ -130,7 +130,7 @@ class Recovering(State):
     def crippled(self, s):
         """Why he should not set out yet though it is dark, while enough of the night is left to wait for better. Pain
         takes the strength: fresh from a fight he once stood outside with 112% of what he could carry, at a quarter of his speed."""
-        if "parched" in s["thirst"].lower() or (28 - self.sky.clock(s)) % 24 < self.NIGHT:
+        if "parched" in s["thirst"].lower() or (self.sky.daylight(s)[0] - self.sky.clock(s)) % 24 < self.NIGHT:
             return None
         return ("the pain is too bad to walk" if re.search("severe|intense|unmanag", s["pain"], re.I) else
                 "he cannot carry what he wears" if self.gear.load(s) > 100 else None)
@@ -154,7 +154,7 @@ class Recovering(State):
             options = {"stay": "stay in the den and rest on: until he is dehydrated the lost blood comes back, about an eighth of a grave loss in three hours",
                        "go": f"he may leave the house for {self.refuge.LET_OUT} hours"}
             if dry and not self.night:
-                options["stay"] = (f"rest on in the den until dark, {21.5 - self.sky.clock(s):.0f} hours from now, and ask again then: no blood comes back "
+                options["stay"] = (f"rest on in the den until dark, {self.sky.daylight(s)[1] - self.sky.clock(s):.0f} hours from now, and ask again then: no blood comes back "
                                    "without water, but thirst kills only after days, and in the dark few see him")
             # by day they see him from 40 m, and he outruns nobody: a few hours of thirst until dark cost less than that
             due = dry and self.sky.dark(s) or "parched" in s["thirst"].lower()
@@ -179,7 +179,7 @@ class Hammered(State):
     there. One at a time at his own door, rested and in the light, is the better fight, as long as there are rounds for it."""
     may = ALL
     HERE, THERE = 3, 10  # blows in half an hour: in sight of him, or all of them
-    FROM, TO, DUSK = 7, 18.5, 21.5
+    FROM, TO = 7, 18.5
     AGAIN = 1  # hours until it is asked again
 
     def start(self):
@@ -187,7 +187,7 @@ class Hammered(State):
 
     def wanted(self, now):
         s = now.s
-        if now.dark or not self.FROM <= self.sky.clock(s) <= self.TO or 0 <= now.hours - self.asked < self.AGAIN or \
+        if now.dark or not self.sky.between(s, self.FROM, self.TO) or 0 <= now.hours - self.asked < self.AGAIN or \
                 not self.house.in_den(s) or self.refuge.plight(s) or self.body.worst_hp(s) < 3 or self.foes.hostiles(s, 8):
             return None
         here, there = self.blows = self.foes.hammered(s)
@@ -203,7 +203,7 @@ class Hammered(State):
         text = (f"He sits in the den with its one door shut. Blows in the last half hour: {here} at the door or walls of this room, {there} elsewhere at "
                 f"the house. Rounds: {', '.join(f'{n} in the {name}' for n, name in guns[:2]) or 'none, only ' + s['wielding']}"
                 f"{f', and a magazine with {more[2]}' if more else ''}. Head and torso {self.body.worst_hp(s)} of 5 bars, {s['pain'] or 'no pain'}, "
-                f"stamina {s['stamina']}. Dark in {self.DUSK - self.sky.clock(s):.0f} hours. Who beats there is not seen.")
+                f"stamina {s['stamina']}. Dark in {self.sky.daylight(s)[1] - self.sky.clock(s):.0f} hours. Who beats there is not seen.")
         if self.mind.judge("hammering", text, "Does he answer the door?", {
                 "answer": "open the door from inside and meet them one at a time in the doorway, in daylight; shut it again when he is hurt or the last magazine is in",
                 "stay": "keep the door shut and wait: one alone may lose interest, but its noise goes on drawing others, and by dusk several may stand there"},

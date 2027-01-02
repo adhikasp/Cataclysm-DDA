@@ -16,7 +16,7 @@ class Hunting(Part):
         (facts, what to call): they lay every day, so this food grows back."""
         s = self.game.state()
         now, home, out = self.sky.hours(s), [p // 24 for p in self.notes.base_tile()[:2]], []
-        if not 5 <= self.sky.clock(s) <= 18:  # a round takes two hours, and nobody sees a bird, or what hunts him, in the dark
+        if not self.sky.between(s, 5, 18):  # a round takes two hours, and nobody sees a bird, or what hunts him, in the dark
             return out
         been = self.notes.trips.setdefault("egg_rounds", {})
         hens = [tuple(map(int, at.split(","))) for at, when in self.notes.trips.get("hens", {}).items() if 0 <= now - when < 48]

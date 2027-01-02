@@ -181,7 +181,7 @@ class Wilds(Part):
         """Whether to go on looking for wild food at that map tile or to take home what he has: for the decider."""
         s = self.game.state()
         # the first light of the morning has the whole day after it
-        dark, way = not 4 <= self.sky.clock(s) <= 19.5, self.places.way_facts(*on)
+        dark, way = not self.sky.between(s, 4, 19.5), self.places.way_facts(*on)
         # "on x3" holds for three woods, as long as nothing but the wood is another one
         here = [p // 24 for p in s["pos"][:2]]
         seen = ", ".join(f"{name} {max(abs(a - b) for a, b in zip(at, here))} map tiles away" for name, at in afar)
