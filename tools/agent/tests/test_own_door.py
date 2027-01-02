@@ -54,6 +54,13 @@ class OwnDoor(unittest.TestCase):
         self.assertLess(self.g.asked.index("act close"), self.g.asked.index("act wait"))
         self.assertEqual([100, 100, 0], self.g.s["pos"])
 
+    def test_shut_before_he_makes_something(self):
+        """Aug 11: he purified water for forty minutes with the den open behind him, and two of them walked in."""
+        self.p.crafts.make("1 clean water")
+        self.assertFalse(self.g.open)
+        self.assertLess(self.g.asked.index("act close"), self.g.asked.index("make 1 clean water"))
+        self.assertEqual([100, 100, 0], self.g.s["pos"])
+
     def test_a_shut_one_is_left_alone(self):
         self.g.open = False
         self.p.work.wait(30)

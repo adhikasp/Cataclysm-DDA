@@ -167,6 +167,7 @@ class Crafts(Part):
             if self.game.state()["pos"] != [x, y, z]:
                 self.walking.to_floor([x, y, z])
                 self.game.do(f"goto @{x},{y}")
+            self.house.own_door()  # a fight, or the body pulped in the doorway, left it open
             px, py, pz = self.game.state()["pos"]
             return pz == z and max(abs(px - x), abs(py - y)) <= 1
 
@@ -182,6 +183,7 @@ class Crafts(Part):
             self.work.undisturbed(f"use {half}", back=back)
 
         with self.gear.lamp_at_home():  # nobody sews in the dark
+            self.house.own_door()  # forty minutes over the water with the den open behind him: a zombie had his arm, and then a boomer
             if begun():
                 go_on()
             else:

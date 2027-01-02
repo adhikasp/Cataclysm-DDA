@@ -544,6 +544,8 @@ class Body(Part):
             wants = [w for w in wants if w[0] not in failed]
             if not wants:
                 break
+            # a pill takes a moment, water an hour over tablets: he bore unmanageable pain through it next to 18 aspirins
+            wants.sort(key=lambda w: w[1] is not self.PILLS)
             if drank and len(wants) > 1 and wants[1][1] is FOOD:  # by turns: water alone fills the stomach
                 wants.insert(0, wants.pop(1))
             why, options = wants[0]
