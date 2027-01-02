@@ -1,5 +1,6 @@
 """Making, building and taking apart."""
 import re
+from contextlib import contextmanager
 
 from .part import Died, Part, Stop
 from .skills import skill
@@ -63,21 +64,24 @@ class Crafts(Part):
     @skill("smash TILE")
     def smash(self, tile):
         """Break what stands on @x,y to pieces with the heaviest thing he carries: planks, nails and firewood."""
+        with self.heavy_in_hand([*map(int, tile.lstrip("@").split(",")), self.game.state()["pos"][2]]):
+            return self.smash_on(tile)
+
+    @contextmanager
+    def heavy_in_hand(self, there):
+        """Inside, something heavy to smash with is in his hand if there is one, and he is on the floor of there; his weapon after that again."""
         before = self.guns.plain(self.game.state()["wielding"])
         mine = "; ".join(w for w in self.game.ask("gear").get("weapons", []) if "(carried)" in w or "(wielded)" in w)
-        floor = self.game.state()["pos"][2]
-        heavy = re.search(self.HEAVY, mine) or self.fetch_heavy()
-        there = [*map(int, tile.lstrip("@").split(",")), floor]
-        if not heavy or re.search(self.HEAVY, before):
-            self.walking.to_floor(there)  # the search for something heavy may have led downstairs
-            return self.smash_on(tile)
-        self.gear.dropped[before] = self.game.state()["pos"]
-        self.gear.wield(heavy[0])
+        heavy = re.search(self.HEAVY, before) or re.search(self.HEAVY, mine) or self.fetch_heavy()
+        swapped = heavy and not re.search(self.HEAVY, before)
+        if swapped:
+            self.gear.dropped[before] = self.game.state()["pos"]
+            self.gear.wield(heavy[0])
         try:
-            self.walking.to_floor(there)
-            return self.smash_on(tile)
+            self.walking.to_floor(there)  # the search for something heavy may have led downstairs
+            yield
         finally:
-            if before != "nothing":
+            if swapped and before != "nothing":
                 self.gear.recover(before)
 
     def fetch_heavy(self):

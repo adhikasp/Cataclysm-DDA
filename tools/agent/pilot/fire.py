@@ -177,10 +177,9 @@ class Fire(Part):
 
     def stock_wood(self, most=4):
         """By day, before it is needed: break young trees around the fire place and drag what they give beside it."""
-        at, cut = self.notes.trips["hearth"], 0
-        with self.errands.meant():
+        at, cut, held = self.notes.trips["hearth"], 0, set(self.combat.holds)
+        with self.errands.meant(), self.crafts.heavy_in_hand(at):
             try:
-                self.walking.to_floor(at)
                 self.work.undisturbed(f"goto @{at[0]},{at[1]} 1")
                 side = self.game.state()["pos"]
                 while cut < most and self.game.state()["pos"][2] == at[2] and self.cut_around(side):
@@ -198,7 +197,9 @@ class Fire(Part):
             except Stop as why:
                 self.game.say(f"cut short: {why}")
         if not cut:
-            self.notes.trips["treeless"] = self.sky.hours(self.game.state())
+            stood = self.combat.holds - held  # too strong for him as he is now, hurt or tired: in half a day again
+            self.combat.holds -= stood
+            self.notes.trips["treeless"] = self.sky.hours(self.game.state()) - (36 if stood else 0)
         else:
             self.notes.trips.pop("cook_later", None)  # put off for want of wood
         self.house.home()
@@ -236,8 +237,9 @@ class Fire(Part):
             at = x + f["dx"], y + f["dy"]
             if at in self.combat.holds or f["name"] != "young tree":
                 continue
-            self.work.undisturbed(f"goto @{at[0]},{at[1]} 1")
-            self.crafts.smash_on(f"@{at[0]},{at[1]}", "young tree")
+            with self.crafts.heavy_in_hand([*at, s["pos"][2]]):  # a spear only breaks its own point on it
+                self.work.undisturbed(f"goto @{at[0]},{at[1]} 1")
+                self.crafts.smash_on(f"@{at[0]},{at[1]}", "young tree")
             self.notes.note_items(self.game.do("look 8"))
             look = self.game.do("look 12 young tree")
             if any((look["center"][0] + g["dx"], look["center"][1] + g["dy"]) == at for g in look["features"]):
