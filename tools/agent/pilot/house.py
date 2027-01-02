@@ -336,6 +336,16 @@ class House(Part):
                 return True
         return False
 
+    BLOWS = re.compile(r"^(?!From your position).*\byou hear (?:clang|crash|smash|whack|wham|whump|bash|crunch|thump|thud|"
+                       r"metal screeching|screeching metal|glass breaking)\b[!.]*(?: x (\d+))?", re.I)
+
+    def battered(self, s, foes):
+        """Whether one of these is beating its way in. A zombie child "did not come" for half an hour: it stood two metres off
+        behind the refrigerator in the doorway and hammered on it until that broke, and the noise had brought four more."""
+        if s.get("outside") or self.walking.away(s) or not any(c["dist"] <= 3 for c in foes):
+            return False
+        return sum(int(m[1] or 1) for m in map(self.BLOWS.search, self.game.messages[-12:]) if m) >= 3
+
     def pressed(self, foes):
         """Only quick ones are close: they bite at every step of a retreat, so stand and strike them first."""
         close = [c for c in foes if c["dist"] <= 8]
@@ -507,7 +517,7 @@ class House(Part):
         if self.breach():  # perhaps only a door he came in by
             self.lock_up()
         return (f"{self.foes.describe(s, [])} {s['date'].split(', ')[-1]} {s['time']}, "
-                f"{'dark: most enemies see only 3 tiles far' if self.sky.dark(s) else 'daylight: enemies see 40 tiles far in the open'}"
+                f"{self.sky.seen_from(s)}"
                 f", {s.get('weather')}. "
                 + (f"THE HOUSE STANDS OPEN at @{hole[0]},{hole[1]}: enemies walk in there, and that is to be closed first, with heavy "
                    "furniture dragged into it. The house" if (hole := self.breach() or next(iter(self.gaps), None))

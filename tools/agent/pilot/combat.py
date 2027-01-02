@@ -60,6 +60,7 @@ class Combat(Part):
         ways = [w for w, yes in (
             ("fight", any(re.match("hit|stab|zap|shoot|hold|draw|wait|approach|narrow", k) for k in options)),
             ("leave", self.LEAVING & set(options)), ("pass_by", "carry_on" in options)) if yes]
+        # what whoever watches chose a moment ago is not turned around without them
         names, hp, now, m = {c["name"] for c in foes[:8]}, self.body.worst_hp(s), self.sky.hours(s), self.facing
         if m and 0 <= now - m["at"] < .25 and names <= m["names"] and m["stance"] in ways and \
                 odds <= max(.5, 1.3 * m["odds"]) and hp > m["hp"] - 1:
@@ -71,6 +72,7 @@ class Combat(Part):
             return (ways or [None])[0], False
         rule = "leave" if odds > 1 and "leave" in ways else "pass_by" if "pass_by" in ways and foes[0]["dist"] > 8 else \
             "fight" if "fight" in ways else ways[0]
+        ordered = m["stance"] if m and m.get("ordered") and 0 <= now - m["at"] < .25 and m["stance"] in ways else None
         told = {}
         at_home = not self.walking.away(s)
         if at_home and odds <= .5 and "fight" in ways and len(foes) <= 2:
@@ -104,9 +106,10 @@ class Combat(Part):
             "\nJust happened: " + (" ".join(self.game.messages[-3:]) or "nothing"),
             "An encounter: what should the survivor do about these enemies? Fight what can be beaten without much harm, leave "
             "before what is too strong, and do not spend breath on what is no threat to the errand.",
-            {w: self.STANCES[w] + told.get(w, "") for w in ways}, rule, grave=odds > 1.4 and rule == "leave")
+            {w: self.STANCES[w] + told.get(w, "") for w in ways}, rule, grave=odds > 1.4 and rule == "leave", keep=ordered)
         s, self.cornered = self.game.state(), False  # decided anew: what was decided before no longer counts
-        self.facing = {"names": names | {c["name"] for c in self.foes.hostiles(s)}, "odds": odds, "hp": self.body.worst_hp(s), "at": self.sky.hours(s), "stance": stance}
+        self.facing = {"names": names | {c["name"] for c in self.foes.hostiles(s)}, "odds": odds, "hp": self.body.worst_hp(s), "at": self.sky.hours(s), "stance": stance,
+                       "ordered": self.mind.asked or bool(ordered) and stance == ordered}
         self.game.say(f"encounter: {', '.join(sorted(names))}, {foes[0]['dist']} m, {odds:.1f} times as strong as us: {stance} "
                  f"(model {self.mind.decider.said} {self.mind.decider.sure:.0%})")
         if odds > 1:

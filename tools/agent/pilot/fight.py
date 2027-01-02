@@ -142,7 +142,9 @@ class Fight(Part):
         else:
             self.ignored += 1
         # far off it has not noticed us; nearer, water or a fence is between us, if it stays put that long
-        if self.ignored >= (3 if self.last > 8 else 8) and self.last > 1 and self.body.bars(s["stamina"]) >= 4:
+        # unless it is at the wall to get in; with nobody to ask he waits for it a while longer
+        breaking = self.house.battered(s, foes) and self.ignored < (400 if self.mind.breaker else 40)
+        if self.ignored >= (3 if self.last > 8 else 8) and self.last > 1 and self.body.bars(s["stamina"]) >= 4 and not breaking:
             self.game.say(f"left alone: {c['name']} {self.last} m away does not come")
             self.foes.guarded(s, c)
             if self.bags:
@@ -169,7 +171,7 @@ class Fight(Part):
                 return AGAIN
         if c["dist"] <= 5 and s["wielding"] != "nothing" and not re.search(GUN, s["wielding"], re.I):
             self.gear.suit(foes)
-        return Turn(s=s, foes=foes, near=[c for c in foes if c["dist"] <= 1])
+        return Turn(s=s, foes=foes, breaking=breaking and self.ignored >= 3, near=[c for c in foes if c["dist"] <= 1])
 
     def weigh(self, t):
         """What the moves and the rule go by."""
@@ -195,6 +197,9 @@ class Fight(Part):
         t.rifle = (*ready[0], self.foes.odds(s, foes, t.sides <= 1, loaded=True) + t.hidden) if ready else None
         t.chased = bool(t.rifle) and t.rifle[2] <= 1.2 and self.foes.pace(foes[0]) > 1.05 and foes[0]["dist"] <= 12
         t.dazed = bool(t.near) and all(len(self.moves) - self.sprayed.get(c["name"], -9) <= 3 for c in foes if c["dist"] <= 6)
+        # and while he leaves: no breath left to do it with, or the gun is in his hands and a quick one is upon him
+        t.shoots = t.chased or bool(t.rifle) and (t.dazed or t.breath < 1.5 and foes[0]["dist"] <= 12 or
+                                                  t.in_hand and not t.jammed and foes[0]["dist"] <= 3 and self.foes.pace(foes[0]) > 1.05)
         t.aims, t.aimed_at = self.guns.aims() if t.in_hand and not t.jammed and not t.crawls else ({}, "")
         # nobody outruns the quick ones, but they can be led away from the rest and fought alone
         t.slow = [c for c in foes if self.foes.pace(c) < 1.25] or foes
@@ -225,7 +230,7 @@ class Fight(Part):
     def keep_to(self, t):
         """Only the moves that carry out what was decided for this encounter. Whoever is held gets away by a blow or a shot too."""
         getting_out = self.combat.LEAVING & set(t.options)
-        fighting = "hit|stab|zap|wait|approach|narrow" + ("" if t.chased else "|shoot|hold|draw") + ("" if t.plods else "|carry_on") + ("" if t.near_by else "|take_weapon")
+        fighting = "hit|stab|zap|wait|approach|narrow" + ("" if t.shoots else "|shoot|hold|draw") + ("" if t.plods else "|carry_on") + ("" if t.near_by else "|take_weapon")
         for k in list(t.options):
             if t.stance == "leave" and getting_out and not t.held and re.match(fighting, k) or \
                     t.stance == "fight" and k == "carry_on" or t.stance == "pass_by" and k != "carry_on":
@@ -242,14 +247,14 @@ class Fight(Part):
         yield next((k for k in o if k.startswith("spray") and odds > .5), None)
         yield can("shut_door")
         yield t.away if t.crowd and not t.held and self.moves[-3:] != [t.away] * 3 else None
-        gun = (odds > .6 or afar or "take_weapon" not in o) and (t.stance != "leave" or t.held or t.chased)
+        gun = (odds > .6 or afar or "take_weapon" not in o) and (t.stance != "leave" or t.held or t.shoots)
         sure = max((t.aims[m][1] for m in t.aims if f"shoot_{m.lower()}" in o), default=0) if gun else 0
         if sure >= (30 if afar else self.guns.SURE):
             yield self.guns.best_shot(t.aims, t.foes, o)
         yield can("hold_fire", gun and self.moves[-2:] != ["hold_fire"] * 2)
         if sure >= 30:
             yield self.guns.best_shot(t.aims, t.foes, o)
-        yield can("draw_gun", (odds > .8 or afar) and (t.stance == "fight" or t.chased))
+        yield can("draw_gun", (odds > .6 or afar) and (t.stance == "fight" or t.shoots))
         yield can("take_weapon", t.near_by)
         yield t.away if t.stance == "leave" else None
         yield can("take_weapon")
@@ -322,6 +327,14 @@ class Fight(Part):
             return f"an arm or leg is about to break: {limb} of 5 bars, the enemies are {odds:.1f} times as strong as you"
         if since < 6:
             return None
+        if t.breaking:
+            return f"the {t.foes[0]['name']} {t.foes[0]['dist']} m away is beating its way into the house; that breaks sooner or later, and the noise draws others"
+        gone = [m for m in self.moves[-8:] if m in self.AWAY]
+        if len(gone) >= 5 and odds > .6 and t.foes[0]["dist"] <= 3:
+            return f"{len(gone)} of the last {len(self.moves[-8:])} moves went away from them, and the {t.foes[0]['name']} is {t.foes[0]['dist']} m off: " \
+                "they are not shaken off like this"
+        if len(gone) >= 3 and odds > .6 and t.breath < 1.5 and t.foes[0]["dist"] <= 8:
+            return f"no breath left to get away with, and the {t.foes[0]['name']} is {t.foes[0]['dist']} m off"
         if t.futile and since >= 10:
             return "the last ten moves have not lowered its health at all"
         if odds > max(1.3, 1.25 * self.asked_odds) and t.near and not t.away and not t.holds and \

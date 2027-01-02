@@ -42,7 +42,7 @@ class Pilot:
             game.tidy()
             if name != "judge":  # its note is free text
                 # whoever started a skill is there to be asked: without him and without the model a rule would decide
-                self.mind.breaker = "alone" not in args
+                self.mind.breaker, self.mind.started = "alone" not in args, True
                 args = [a for a in args if a != "alone"]
             game.trace.note(f"skill: {' '.join(words)}")
             skill.run(args)

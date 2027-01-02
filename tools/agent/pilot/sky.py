@@ -1,4 +1,5 @@
 """Time of day, light and season."""
+import re
 from datetime import datetime
 
 from .part import Part
@@ -43,6 +44,14 @@ class Sky(Part):
     def dark(self, s, margin=0.0):
         """Trips are for the night: most of them see 40 m by day and 3 m in the dark."""
         return not 4 - margin <= self.clock(s) < 21.5
+
+    def seen_from(self, s):
+        """How far enemies see, in words."""
+        if self.dark(s):
+            return "dark: most enemies see only 3 tiles far"
+        if re.search("fog|mist", str(s.get("weather")), re.I):
+            return "daylight with fog: enemies see less far in the open than the 40 tiles of a clear day"
+        return "daylight: enemies see 40 tiles far in the open"
 
     def out_hours(self, s, margin=0.0):
         """Whether it is the time for trips, by day or by night as whoever watches has marked it (`auto hours day`).
