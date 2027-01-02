@@ -344,6 +344,7 @@ class Recovering(State):
         s, hp = now.s, sum(self.body.bars(v) for v in now.s["hp"].values())
         self.game.say(f"--- {now.clock}: {self.refuge.plight(s)}, stays in")
         self.body.treat()
+        self.water.left_half_done()
         s = self.game.state()
         worse = ("still bleeding" if self.body.bleeding(s) else
                  "worse than half an hour ago" if self.was is not None and hp < self.was else

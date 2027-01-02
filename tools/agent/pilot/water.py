@@ -222,6 +222,7 @@ class Water(Part):
     def from_den(self, s):
         """Shut in and thirsty: what stands in the den itself, in a toilet or a tub, is drawn and made clean, without opening the
         door. He dried out to "dehydrated" two steps from six litres, with the tablets for them in his pack. @return whether he moved."""
+        self.pour_out()
         if self.drinkable():
             return False
         (px, py, _z), door = s["pos"], self.house.den_door(s)
@@ -243,6 +244,21 @@ class Water(Part):
         except Stop as e:
             self.game.say(f"not made clean: {e}")
         return True
+
+    TABLET = "water purification tablet"
+
+    def left_half_done(self):
+        """What a fight broke off: water that is through needs only its bottle, and raw water beside him with a tablet for it
+        needs nobody to go out. A litre of clean water stood on the counter for eleven hours while he counted his last glasses."""
+        self.pour_out()
+        if self.glasses(True) < 4 <= self.glasses(False) and \
+                (self.kitchen.at_hand(self.TABLET) or self.TABLET in str(self.game.ask(f"inv {self.TABLET}").get("inventory"))):
+            try:
+                self.purify()
+            except Died:
+                raise
+            except Stop as e:
+                self.game.say(f"not made clean: {e}")
 
     def standing_by(self):
         """Where beside him water stands that somebody could count: a pond or a tap is told without litres."""

@@ -699,6 +699,19 @@ class Household(unittest.TestCase):
         self.assertEqual(2, lines.count(f"use {MAKING} (100%)"))
         self.assertEqual(1, self.pilot.water.half_boiled())
 
+    def test_hurt_in_the_den_he_finishes_what_a_fight_broke_off(self):
+        """A litre was through on the counter for eleven hours, and he was asked whether he should go out for water."""
+        x, y = self.game.s["pos"][:2]
+        water, cleaned = self.pilot.water, []
+        water.purify = lambda: cleaned.append(1)
+        lines = self.ground([(x, y), [f"{MAKING} (100%)", "plastic bottle", "gallon jug > 1.25L water"]])
+        water.left_half_done()
+        self.assertIn(f"use {MAKING} (100%)", lines)
+        self.assertEqual([], cleaned)  # nothing in reach that would do it
+        self.ground([(x, y), ["gallon jug > 1.25L water", f"12 x {water.TABLET}"]])
+        water.left_half_done()
+        self.assertEqual([1], cleaned)
+
     def test_it_waits_while_there_is_no_empty_bottle(self):
         x, y = self.game.s["pos"][:2]
         lines = self.ground([(x, y), [f"{MAKING} (100%)", "gallon jug > 1.75L water"]])
