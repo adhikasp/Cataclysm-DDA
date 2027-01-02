@@ -24,6 +24,7 @@ class Loading(unittest.TestCase):
         self.p.guns.at_hand = lambda: [(30, "M4 carbine+1")]
         self.p.guns.feeds = lambda gun: [".223 Remington", "STANAG 30-round magazine"]
         self.p.guns.reload = lambda name: False
+        self.p.game.state = lambda: {"wielding": "nothing"}
         self.p.game.ask = lambda line: self.asked.append(line) or {
             "ok": True, "items": [{"names": ["20 x .223 Remington", "STANAG 30-round magazine (30 x .223 Remington)"]}]}
         self.p.guns.arm()
@@ -47,6 +48,22 @@ class Loading(unittest.TestCase):
         self.p.guns.reload = reload
         self.p.guns.fill()
         self.assertEqual(["STANAG 30-round magazine"] * 3 + ["Glock 9x19mm 10-round magazine"], self.asked)
+
+    def test_the_bag_that_came_into_the_hands_with_a_magazine_goes_back_on(self):
+        mag, spear = "H&K USC 45 Carbine 10-round magazine", "fire-hardened wooden spear"
+        hand, did = [spear], []
+        self.p.guns.at_hand = lambda: [(10, "H&K USC 45 carbine+1")]
+        self.p.guns.feeds = lambda _gun: [mag]
+        self.p.game.state = lambda: {"wielding": hand[0]}
+
+        def reload(_name):
+            hand[0] = f"++ makeshift sling > 2 {mag}s"
+            return False
+        self.p.guns.reload = reload
+        self.p.gear.put_on = lambda name: did.append(("on", name)) or True
+        self.p.gear.wield = lambda name: did.append(("hand", name)) or True
+        self.p.guns.fill()
+        self.assertEqual([("on", "makeshift sling"), ("hand", spear)], did)
 
 
 class Window:

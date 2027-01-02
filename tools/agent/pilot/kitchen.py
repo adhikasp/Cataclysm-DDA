@@ -100,11 +100,13 @@ class Kitchen(Part):
                 if (n := self.helpings(raw, dish)) and not ("nuts" in dish and not self.nuts_now()) and not self.too_few(raw, dish)]
 
     def nuts_now(self):
-        """How many handfuls of nuts are worth their 24 minutes each: by day only what is needed now, in the evening until bedtime."""
-        clock = self.sky.clock(self.game.state())
+        """How many handfuls of nuts are worth their 24 minutes each: by day only what is needed now, in the evening what makes
+        two days of food, until bedtime: with 61 portions at home a whole evening went into twelve, and no lesson was taken."""
+        clock, ready = self.sky.clock(self.game.state()), self.food_left() - self.notes.trips.get("unroasted", 0)
         if clock >= 17:
-            return max(3, int((23 - clock) / .4))
-        return 3 if self.food_left() - self.notes.trips.get("unroasted", 0) < 1 else 0
+            lacking = 7 * self.people.mouths() - ready
+            return min(2 * lacking, max(3, int((23 - clock) / .4))) if lacking > 0 else 0
+        return 3 if ready < 1 else 0
 
     def too_few(self, raw, dish):
         """Whether it cannot be cooked: not enough for one helping, as 15 sparrow eggs where a boiled egg takes 17, or no pan."""
@@ -235,6 +237,8 @@ class Kitchen(Part):
             broke = broke or e
         if broke:
             raise broke
+        if not fled and self.water.glasses(True) >= 4:  # asked again at once he went back out at nine, and came home at midnight
+            self.notes.trips["cook_later"] = self.sky.hours(self.game.state())
         return True
 
     def water_told(self):

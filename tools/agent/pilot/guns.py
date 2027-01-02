@@ -106,7 +106,17 @@ class Guns(Part):
         trip: with 45 loose rounds in the pack he stood in the next fight with two in the spare one."""
         for name in dict.fromkeys(n for _rounds, gun in self.at_hand() for n in self.feeds(gun) if "magazine" in n):  # by its name: "magazine" alone finds one without rounds first
             for _ in range(6):
-                if not self.reload(name):
+                held = self.game.state()["wielding"]
+                more = self.reload(name)
+                now = self.game.state()["wielding"]
+                if now != held and name in now:  # one in a bag on the floor: the game takes the whole bag in hand for it
+                    bag = self.plain(now.split(" > ")[0])
+                    self.game.say(f"the {bag} came into the hands with the magazine, in place of: {held}")
+                    if " > " in now:
+                        self.gear.put_on(bag)
+                    if held != "nothing":
+                        self.gear.wield(self.plain(held.split(" > ")[0]))
+                if not more:
                     break
 
     def armoury(self):

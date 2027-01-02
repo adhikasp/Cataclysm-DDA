@@ -107,7 +107,7 @@ class Household(unittest.TestCase):
         kitchen = self.pilot.kitchen
         kitchen.at_hand = lambda what: 22 if "nut" in str(what) else 0
         kitchen.too_few = lambda *_a: False
-        for hour, food, wanted in (12, 8, False), (12, 0, True), (18, 8, True):
+        for hour, food, wanted in (12, 8, False), (12, 0, True), (18, 4, True), (18, 61, False):
             kitchen.sky.clock = lambda _s, hour=hour: hour
             kitchen.food_left = lambda food=food: food
             self.assertEqual(wanted, bool(kitchen.to_cook()), (hour, food))
