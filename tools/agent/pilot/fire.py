@@ -177,15 +177,46 @@ class Fire(Part):
         self.notes.at_base()
         return gone or any(at not in self.combat.holds for at in self.notes.wooden(z))
 
+    def loose_wood(self):
+        """Known heaps of wood lying around the fire place but not yet near it, as {(x, y): {kind: how many}}."""
+        at, stuck = self.notes.trips["hearth"], self.notes.trips.get("no_haul", [])
+        far = lambda a, b: max(abs(a[0] - b[0]), abs(a[1] - b[1]))
+        return {a: lot for a, lot in self.fuel(self.TREES + 20, 15, floor=at[2]).items() if far(a, at) <= self.TREES and
+                self.fuel_count({a: lot}) >= 3 and not any(far(a, b) <= 2 for b in stuck) and not self.places.avoided(a[0] // 24, a[1] // 24)}
+
+    def collect(self, side, enough=20):
+        """Drag the loose heaps beside the fire place, the nearest first. The twenty that lay around trees broken earlier were never fetched, as
+        the store is a floor below, and nothing was boiled for want of wood."""
+        brought, left = 0, self.loose_wood()
+        while left and self.at_home() < enough and not self.foes.hostiles(self.game.state(), 20):
+            a = min(left, key=lambda b: max(abs(b[0] - side[0]), abs(b[1] - side[1])))
+            lot = left.pop(a)
+            self.work.undisturbed(f"goto @{a[0]},{a[1]}")
+            if self.game.state()["pos"][:2] != list(a):
+                continue
+            self.notes.seen.pop(f"{a[0]},{a[1]},{side[2]}", None)
+            if self.walking.grab(", ".join(lot), f"@{side[0]},{side[1]}").get("ok"):
+                if self.drag_to(side):
+                    brought += self.fuel_count({a: lot})
+                self.walking.let_go()
+                self.notes.note_items(self.game.do("look 3"))
+        return brought
+
+    def at_home(self):
+        """How much there is to burn in and around the house."""
+        return self.fuel_count(self.fuel(14, floors=True))
+
     def stock_wood(self, most=4):
-        """By day, before it is needed: break young trees around the fire place and drag what they give beside it."""
-        at, cut, held = self.notes.trips["hearth"], 0, set(self.combat.holds)
+        """By day, before it is needed: drag loose wood beside the fire place, then break young trees around it for more."""
+        at, cut, brought, held = self.notes.trips["hearth"], 0, 0, set(self.combat.holds)
         with self.errands.meant(), self.crafts.heavy_in_hand(at):
             try:
                 self.work.undisturbed(f"goto @{at[0]},{at[1]} 1")
                 self.notes.note_items(self.game.do("look 3"))
                 side = self.game.state()["pos"]
-                while cut < most and self.game.state()["pos"][2] == at[2] and self.cut_around(side):
+                if side[2] == at[2]:
+                    brought = self.collect(side)
+                while cut < most and not (brought and self.at_home() >= 20) and self.game.state()["pos"][2] == at[2] and self.cut_around(side):
                     cut += 1
                     x, y, z = self.game.state()["pos"]
                     for (a, b), lot in self.fuel_here(z, x, y).items():
@@ -199,7 +230,12 @@ class Fire(Part):
                 raise
             except Stop as why:
                 self.game.say(f"cut short: {why}")
-        if not cut and (why := self.no_cutting(self.game.state())):  # the trees are still there: in an hour again
+        if brought:
+            self.notes.trips.pop("cook_later", None)
+            self.game.say(f"brought {brought} pieces of loose wood to the fire place")
+        if not cut and brought and self.at_home() >= 20:
+            pass  # enough without
+        elif not cut and (why := self.no_cutting(self.game.state())):  # the trees are still there: in an hour again
             self.notes.trips["treeless"] = self.sky.hours(self.game.state()) - 47
             self.game.say(f"no young tree broken: {why}")
         elif not cut:
@@ -209,7 +245,7 @@ class Fire(Part):
         else:
             self.notes.trips.pop("cook_later", None)  # put off for want of wood
         self.house.home()
-        self.game.say(f"broke {cut} young trees; firewood at home now: {self.fuel_count(self.fuel(14, floors=True))}")
+        self.game.say(f"broke {cut} young trees; firewood at home now: {self.at_home()}")
 
     def cut_around(self, side):
         """Break a young tree seen from beside the hearth, or else from one of the four sides around it: the house and the big trees hide many."""
@@ -405,13 +441,13 @@ class Fire(Part):
         at, had = self.notes.trips.get("woodless") or (-99, 0)
         return 0 <= self.sky.hours(self.game.state()) - at < 12 and self.fuel_count(self.fuel(14, floors=True)) <= had
 
-    def fuel(self, near, far=0, floors=False):
-        """Known wood on the floor of the store, or on all, between so many tiles from it, as {(x, y): {kind: how many}}."""
+    def fuel(self, near, far=0, floors=False, floor=None):
+        """Known wood on the floor of the store, or on that @p floor, or on all, between so many tiles from it, as {(x, y): {kind: how many}}."""
         hx, hy, hz = self.notes.base_tile()
         out = {}
         for at, names in self.notes.seen.items():
             x, y, z = map(int, at.split(","))
-            if (floors or z == hz) and far <= max(abs(x - hx), abs(y - hy)) <= near:
+            if (floors or z == (hz if floor is None else floor)) and far <= max(abs(x - hx), abs(y - hy)) <= near:
                 for n in names:
                     if (m := self.FUEL.match(n)) and "burnt" not in n:
                         lot = out.setdefault((x, y), {})
@@ -433,8 +469,12 @@ class Fire(Part):
 
     def wood_rounds(self):
         """Where wood was seen lying, when little is left at home, as (facts, what to call)."""
-        here, out = self.fuel_count(self.fuel(14, floors=True)), []
-        if self.notes.trips.get("hearth") and here < 20 and not 0 <= self.sky.hours(self.game.state()) - self.notes.trips.get("treeless", -99) < 48:
+        here, out = self.at_home(), []
+        loose = self.fuel_count(self.loose_wood()) if self.notes.trips.get("hearth") and here < 20 else 0
+        if loose >= 6:
+            out.append((f"bring firewood to the fire place at home: about {loose} pieces lie loose within {self.TREES} steps of it, and if that is not "
+                        f"enough young trees are broken: {self.wood_need(here)}; an hour or so", self.stock_wood))
+        elif self.notes.trips.get("hearth") and here < 20 and not 0 <= self.sky.hours(self.game.state()) - self.notes.trips.get("treeless", -99) < 48:
             out.append((f"break young trees around the fire place at home, for firewood: {self.wood_need(here)}; "
                         f"an hour or so, never more than {self.TREES + 30} steps from the house", self.stock_wood))
         lots = {at: {kind: n for kind, n in lot.items() if kind != "long stick"} for at, lot in self.fuel(110, 15).items() if not self.places.avoided(at[0] // 24, at[1] // 24)}

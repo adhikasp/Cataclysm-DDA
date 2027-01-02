@@ -47,6 +47,20 @@ class ArmsLength(Turns):
                 self.assertRegex(self.rule(fight, t), "^shoot")
             self.g.s.pop("lowered_stats", None)
 
+    def test_one_shot_from_the_end_the_gun_is_not_changed_for_a_knife(self):
+        """Aug 26: a zombie cow with one bar left at arm's length, six rounds and a sure hit: the carbine fell to the ground."""
+        self.p.foes.odds = lambda *_a, **_k: .5
+        self.p.gear.for_blows = lambda: "pocket knife"
+        for foe in ({**TOUGH, "name": "zombie cow", "health": "|", "pace": 1.04}, {**TOUGH, "name": "zombie dog", "pace": 2}):
+            with self.subTest(foe=foe["name"]):
+                fight, t = self.with_rifle(100, foe, rounds=6)
+                fight.weapon = "pocket knife"
+                fight.weigh(t)
+                from pilot.moves import MOVES
+                t.options = {key: text for possible in MOVES for key, text, _call in possible(fight, t)}
+                self.assertNotIn("take_weapon", t.options)
+                self.assertRegex(self.rule(fight, t), "^shoot")
+
 
 for name in [n for n in dir(Turns) if n.startswith("test_")]:  # those run where they stand
     setattr(ArmsLength, name, None)

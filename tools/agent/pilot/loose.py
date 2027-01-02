@@ -183,6 +183,7 @@ class Loose(Part):
     def bring(self, e):
         """All the way there and home again."""
         x, y, _z = e["at"]
+        self.walking.to_floor(e["at"])  # right above the cellar he sat in lay the spear, and the walk knew no way there
         self.walking.go(f"@{x},{y}")
         self.settle(e)
         self.house.home()
