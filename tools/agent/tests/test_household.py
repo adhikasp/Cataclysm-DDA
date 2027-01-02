@@ -167,6 +167,25 @@ class Household(unittest.TestCase):
             self.assertFalse(kitchen.cook_apart())
         self.assertEqual(["cook", "later"], asked)
 
+    def test_food_that_can_wait_does_not_keep_raw_water_from_the_fire(self):
+        kitchen = self.pilot.kitchen
+        raw, kitchen.notes.trips["hearth"] = [0], self.game.s["pos"]
+        kitchen.to_cook = lambda: [(2, "egg", "boiled egg", True)]
+        kitchen.sky.dark = lambda *_a: False
+        kitchen.food_left = lambda: 40
+        kitchen.fire.woodless = lambda: False
+        kitchen.water.glasses = lambda clean: 0 if clean else raw[0]
+        kitchen.mind.judge = lambda *_a, **_k: "later"
+        tried = []
+        kitchen.fire.take_starter = lambda: tried.append(1)
+        self.assertFalse(kitchen.cook_apart())
+        self.assertEqual([], tried)
+        raw[0] = 24  # fetched meanwhile
+        kitchen.cook_apart()
+        self.assertEqual([1], tried)
+        kitchen.cook_apart()  # with nothing to light it, it is not tried over and over
+        self.assertEqual([1], tried)
+
     def test_one_that_holds_is_left_for_the_next(self):
         self.trees((105, 100), (110, 100))
         self.pilot.crafts.smash_on = lambda tile, name: tile == "@110,100" and self.standing.discard((110, 100))

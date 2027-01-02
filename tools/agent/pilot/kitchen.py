@@ -162,8 +162,12 @@ class Kitchen(Part):
         self.from_fire()  # what a round that broke off left out there
         at, s, now = self.notes.trips.get("hearth"), self.game.state(), self.sky.hours(self.game.state())
         food = self.to_cook()
+        dry = not self.sky.dark(s) and self.water.glasses(True) < 4 and self.water.glasses(False)
+        later = self.notes.trips.get("cook_later", -99)
+        if dry and later == self.notes.trips.get("eggs_later"):  # only the food could wait: six litres were fetched ten minutes after, and drunk raw
+            later = -99
         if not at or not food and not self.water.worth_boiling() and not self.water.half_boiled() or not told and (
-                0 <= now - self.notes.trips.get("cook_later", -99) < 3 or self.fire.woodless()):
+                0 <= now - later < 3 or self.fire.woodless()):
             return False
         if self.sky.dark(s) and not self.notes.wooden(at[2]) and not self.fire.fuel_count(self.fire.fuel(25, floors=True)):
             self.game.say("no cooking now: no wood at home, and trees are broken by day")
@@ -171,7 +175,7 @@ class Kitchen(Part):
         what = ", ".join(f"{n} {re.sub(r'[(].*?[)]', '', dish)}" for n, _raw, dish, _own in food) or "raw water to boil"
         # with food for a day and a half or less, what lies raw at home is worth the hour or two at the fire
         short = bool(food) and self.food_left() < 9 * self.people.mouths()
-        if not told and not self.sky.dark(s) and self.water.glasses(True) < 4 and self.water.glasses(False):
+        if not told and dry:
             self.game.say("hardly any clean water left: the raw water is boiled now")
             told = True  # nothing to weigh up
         if self.foes.hostiles(s, 20) or not told and self.mind.judge(
@@ -180,11 +184,12 @@ class Kitchen(Part):
                 f"and rain puts it out. Ready to eat at home: {self.larder_told()}. Could be cooked: {what}. {self.water_told()}",
                 "Carry the food to the fire place now and cook there? It takes an hour or two.",
                 {"cook": "take it there, cook, and bring it back", "later": "not now; think of it again in three hours"}, "cook" if short else "later") != "cook":
-            self.notes.trips["cook_later"] = now
+            self.notes.trips["cook_later"] = self.notes.trips["eggs_later"] = now
             return False
         if not self.fire.take_starter():
             self.game.say("nothing to light a fire with, so nothing is cooked")
             self.notes.trips["cook_later"] = now
+            self.notes.trips.pop("eggs_later", None)
             return False
         names, wet = [], self.water.glasses(False) >= 1
         look = self.game.do("look 1")
