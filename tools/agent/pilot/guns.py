@@ -22,11 +22,23 @@ class Guns(Part):
     def start(self):
         self.shots = 0
         self.drained = False  # the stun gun, found out in a fight
+        self.fires = {}  # name: whether the game describes it as a gun
 
     def charged(self, tool):
         """Whether a battery with something in it is in the tool: without one the game names no charges at all."""
         told = str(self.game.ask(f"info {tool}").get("info", ""))
         return not told or bool(re.search(r"Charges: ([2-9]|\d\d)", told))
+
+    def shoots(self, name):
+        """Whether that is a gun: a lighter and a can of tear gas have "rounds" as well, and the lighter's 64 once were the
+        fullest gun he had, the one to take in hand at the door."""
+        name = self.plain(name)
+        if name not in self.fires:
+            told = str(self.game.ask(f"info {name}").get("info", ""))
+            if not told:
+                return True  # the game tells nothing: what it listed with rounds is believed
+            self.fires[name] = "Skill used: " in told
+        return self.fires[name]
 
     def at_hand(self):
         """The guns at hand with rounds in them: [(rounds, name)], the one in hand first, then the fullest."""
@@ -36,7 +48,7 @@ class Guns(Part):
         for m in re.finditer(r"^ *(wielding)? *([^>,:\[\]\n]*\b(cross)?bow)\b[^\[\n]*\[\d+ rounds\]", text, re.M):  # strung for each shot, from the quiver
             arrows = re.findall(rf"(\d+) x [^,>\n]*{'bolt' if m[3] else 'arrow'}", text)
             found.append((bool(m[1]), sum(int(n) for n in arrows), self.plain(m[2].strip())))
-        return [(n, name) for _, n, name in sorted(found, reverse=True) if n and not re.search("magazine|speedloader|belt|clip", name) and not among(self.gear.NEVER, name)]
+        return [(n, name) for _, n, name in sorted(found, reverse=True) if n and not re.search("magazine|speedloader|belt|clip", name) and not among(self.gear.NEVER, name) and self.shoots(name)]
 
     def arm(self):
         """Before a trip: the best gun from the store that has rounds, one for the shoulder and one for the pocket, loaded,

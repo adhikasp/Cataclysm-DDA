@@ -30,6 +30,16 @@ class Loading(unittest.TestCase):
         self.p.guns.arm()
         self.assertEqual(["take STANAG 30-round magazine", "take .223 Remington"], [a for a in self.asked if a.startswith("take")])
 
+    def test_a_lighter_is_no_gun(self):
+        """Aug 8: "with the lighter, 64 rounds loaded", he was to stand and fight a tough zombie."""
+        told = {"M4 carbine+2": "Category: Guns\nRanged damage: 36\nSkill used: rifles", "lighter": "Category: Tools\nCharges: 64"}
+        lines = ["|\\ firefighter belt > 2 tools: lighter [64/100 rounds], hammer", "++ vest > M4 carbine+2 [7/30 rounds]"]
+        self.p.game.ask = lambda line: self.asked.append(line) or (
+            {"ok": True, "inventory": lines} if line.startswith("inv") else {"ok": True, "info": told.get(line[5:], "")})
+        self.assertEqual([(7, "M4 carbine+2")], self.p.guns.at_hand())
+        self.p.guns.at_hand()
+        self.assertEqual(2, sum(a.startswith("info") for a in self.asked))  # asked once of each
+
     def test_a_loaded_rifle_keeps_its_magazine_when_the_spare_one_is_empty(self):
         """Aug 7: seven rounds came out of the M4 for an empty magazine, and nothing said so until the next fight."""
         self.p.guns.feeds = lambda gun: ["5.56x45mm NATO M855", "STANAG 30-round magazine"]
