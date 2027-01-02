@@ -132,6 +132,29 @@ class Combat(Part):
             if left := [c for c in fight.seen_at if c[0] not in dead]:
                 self.fled = {"who": ", ".join(sorted({c[0] for c in left})), "at": [c[1:] for c in left], "hour": self.sky.hours(s)}
 
+    CLEAR = 25  # tiles from where a stronger one was last seen: nearer, it comes into sight again at the first walk
+
+    def get_clear(self, fight):
+        """On and away from a stronger one that is out of sight but on his track: six steps, a walk again, and the bear had
+        him. @return whether one came into sight again, so that the fight goes on."""
+        for _ in range(8):
+            s = self.game.state()
+            if not self.outdone(s) or not self.fled or not s["outside"] or not self.walking.away(s):
+                return False
+            if any(c["dist"] <= fight.within for c in self.foes.hostiles(s)):
+                return True
+            px, py = s["pos"][:2]
+            paces = {name: pace for name, (_move, _x, _y, pace) in fight.met.items()}
+            left = [{"name": name, "dx": x - px, "dy": y - py, "dist": max(abs(x - px), abs(y - py)), "pace": paces.get(name, 1)}
+                    for name, x, y in fight.seen_at]
+            if not left or min(c["dist"] for c in left) >= self.CLEAR:
+                return False
+            run = self.body.bars(s["stamina"]) >= 2 and s.get("can_run", True)
+            places = self.house.way_out(s, left, run, left)
+            if not places or not self.house.leave(s, places, run):
+                return False
+        return False
+
     def chased(self, s, within=20):
         """Those he just got away from, when they come into sight again: they are on his track, and the head start is what he has."""
         if not self.fled or not 0 <= self.sky.hours(s) - self.fled["hour"] < .5:
@@ -143,7 +166,8 @@ class Combat(Part):
         return 0 <= self.sky.hours(s) - self.outmatched < .5
 
     def lurks_at(self, s, x, y, clear=8):
-        """Whether those he just got away from were last seen near that tile."""
+        """Whether those he just got away from were last seen near that tile; a stronger one comes after him, so it may be further on."""
+        clear = max(clear, 20) if self.outdone(s) else clear
         return bool(self.fled) and 0 <= self.sky.hours(s) - self.fled["hour"] < .5 and \
             any(max(abs(x - a), abs(y - b)) <= clear for a, b in self.fled["at"])
 
