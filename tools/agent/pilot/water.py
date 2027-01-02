@@ -2,7 +2,7 @@
 import json
 import re
 
-from .part import Died, Part, Stop
+from .part import Died, Fenced, Part, Stop
 from .skills import skill
 
 
@@ -322,7 +322,7 @@ class Water(Part):
         fences of den and house: very thirsty he went out by day, met four of them at the door, and was besieged for hours."""
         if why := self.kept_from(s):
             self.notes.trips["water_waits"] = self.sky.hours(s)
-            raise Stop(f"no trip for water yet, {s['thirst'].lower() or 'not thirsty'}: {why}")
+            raise Fenced(f"no trip for water yet, {s['thirst'].lower() or 'not thirsty'}: {why}")
 
     def kept_from(self, s):
         """What at the house speaks against a trip for water now, or None. The day asks as well: what is refused is not offered."""

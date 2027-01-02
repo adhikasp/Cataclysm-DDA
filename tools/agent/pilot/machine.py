@@ -154,8 +154,9 @@ class Machine(Part):
                     raise
                 self.game.say(f"{state.name.lower()} has to wait ({why}): {why_not}")
                 now = self.now()
-                rest[state.name] = self.held[state.name] = now.hours + self.FENCED
-                stuck.append(state.name)
+                if not isinstance(state, Outing):  # that one only did what another wanted, and the next wish may be another
+                    rest[state.name] = self.held[state.name] = now.hours + self.FENCED
+                    stuck.append(state.name)
                 continue
             then = self.now()
             moved = then.hours - now.hours >= 1 / 60
