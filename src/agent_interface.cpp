@@ -1420,23 +1420,32 @@ std::string now_near( const Creature &c, const int dist )
     return string_format( "a hostile is now %d m away: %s", dist, plain( c.get_name() ) );
 }
 
-// A walk across the map asks for no command until it ends, and the game itself only breaks it off for those
-// that come into view or attack: so each turn, whether one it knows of has come much nearer.
+// A walk asks for no command until it ends, so each turn: whether it hurts, whether one has come into view
+// close by, and whether one it knows of has come much nearer.
 void watch_the_way( running_command &cmd )
 {
     avatar &u = get_avatar();
-    if( u.in_vehicle || !cmd.stopped.empty() ) {
+    if( u.in_vehicle || !cmd.stopped.empty() || ( cmd.name == "goto" && !u.has_destination() ) ) {
         return;
     }
+    if( cmd.name == "goto" && total_hp() < cmd.hp ) {
+        cmd.stopped = "you were hurt";
+    }
     for( const auto &[c, dist] : visible_hostiles() ) {
-        const int before = cmd.hostiles.emplace( c, dist ).first->second;
-        if( much_nearer( dist, before ) ) {
-            cmd.stopped = now_near( *c, dist );
-            u.omt_path.clear();
-            u.cancel_activity();
-            u.clear_destination();
-            return;
+        if( !cmd.stopped.empty() ) {
+            break;
         }
+        const auto [known, is_new] = cmd.hostiles.emplace( c, dist );
+        if( is_new && dist <= 24 ) {
+            cmd.stopped = "a new hostile came into view: " + plain( c->get_name() );
+        } else if( much_nearer( dist, known->second ) ) {
+            cmd.stopped = now_near( *c, dist );
+        }
+    }
+    if( !cmd.stopped.empty() ) {
+        u.omt_path.clear();
+        u.cancel_activity();
+        u.clear_destination();
     }
 }
 
@@ -3369,9 +3378,7 @@ void turn_passes()
 {
     if( running && ( running->name == "goto" || running->name == "travel" ) && in_game() ) {
         notice( *running );
-        if( running->name == "travel" ) {
-            watch_the_way( *running );
-        }
+        watch_the_way( *running );
     }
     if( !film.dir.empty() && in_game() && calendar::turn >= film.due ) {
         film_frame();

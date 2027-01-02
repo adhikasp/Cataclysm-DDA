@@ -38,8 +38,12 @@ class Refuge(Part):
     def pressed(self, s):
         """Whether the door he sits behind is being beaten down right now. By day it once took half a minute from the first blow
         to the last, and he waited on through thirty warnings, rifle slung."""
-        return self.house.in_den(s) and not 0 <= self.sky.hours(s) - self.answered < self.PRESSED and not self.foes.hostiles(s, 8) and \
-            self.foes.hammered(s, 2)[0] >= Hammered.HERE
+        return not 0 <= self.sky.hours(s) - self.answered < self.PRESSED and self.beaten(s)
+
+    def beaten(self, s):
+        """Whether blows fall on that door, whatever was decided about them. The game names no direction for what he could see
+        from where he sits, and from a shut room that is its own door."""
+        return self.house.in_den(s) and not self.foes.hostiles(s, 8) and self.foes.hammered(s, 2)[0] >= Hammered.HERE
 
     def kept_in(self, s):
         """The same, where the house is a refuge at all: not on the way, nor with an enemy in the room already."""
@@ -53,7 +57,11 @@ class Refuge(Part):
     def behind_door(self, s):
         """Why he does not even leave the den, or None: something is about that he neither outruns nor sees from in there.
         Each errand once had to think of that by itself. His supper did, the walk for pills did not, and led him among six."""
-        if not self.house.in_den(s) or self.machine.peril or self.errands.chosen or self.foes.hostiles(s, 8):
+        if not self.house.in_den(s) or self.machine.peril or self.foes.hostiles(s, 8):
+            return None
+        if self.beaten(s):  # no leave, no thirst and no order makes that door a way out: what beats there is met by `Hammered`
+            return "something beats at the very door of the den right now"
+        if self.errands.chosen:
             return None
         now = self.sky.hours(s)
         if 0 <= now - self.notes.trips.get("let_out", -99) < self.LET_OUT or 0 <= now - self.errand < self.ERRAND:

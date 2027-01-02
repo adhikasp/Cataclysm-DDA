@@ -228,6 +228,23 @@ class Awaiting(Behind):
         self.assertNotIn("act DOWN", self.g.asked)
 
 
+class WayOut(Behind):
+    def test_leave_to_go_out_does_not_open_a_beaten_door(self):
+        """Aug 6, 2 PM: dehydrated, with water two rooms away and something beating at the den, leave to go out was all it took."""
+        self.p.notes.trips["let_out"] = self.p.sky.hours(self.p.game.ask("state"))
+        self.g.said = ["9:59:30 AM From the east you hear whump! x 9"]
+        self.assertFalse(self.p.refuge.fenced("goto @115,96 1")[1])
+        self.g.said = ["9:59:30 AM You hear whump! x 9"]
+        self.assertIn("beats at the very door", self.p.refuge.fenced("goto @115,96 1")[1])
+        self.assertFalse(self.p.refuge.fenced("goto @100,99")[1])  # a step back from it is free
+        self.p.notes.trips["let_out"], self.p.errands.chosen = -99, True  # sent for water by hand: the same door, the same hunter
+        self.assertIn("beats at the very door", self.p.refuge.fenced("goto @115,96 1")[1])
+        with self.p.machine.danger():  # in a fight, and when he goes out to meet it, it is his to open
+            self.assertFalse(self.p.refuge.fenced("goto @115,96 1")[1])
+        self.g.said = ["9:55:00 AM You hear whump! x 9"]
+        self.assertFalse(self.p.refuge.fenced("goto @115,96 1")[1])
+
+
 class Smashed(unittest.TestCase):
     def test_bodies_that_are_still_whole_are_not_told_as_done(self):
         g = House()
