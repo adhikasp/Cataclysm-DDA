@@ -111,13 +111,17 @@ class Gear(Part):
                 return
 
     def lighten(self, but=None):
-        """Put down what is in the way in a fight. @return the names of it."""
+        """Put down what is in the way in a fight or for a wound, but never the bag with a loaded gun in it: he was driven off
+        before he had it on again, and the rifle lay at home. @return the names of it."""
         names = []
         for text in self.game.ask("gear").get("worn", []):
             m = re.match(r"\W*(.*?)(?: \(pair\))?(?: > .*)?: encumbrance (\d+),", text)
             name = re.sub(r" \(.*", "", m[1]) if m else ""  # "backpack (filthy)": any other filthy bag would answer to that
             if m and re.search(self.BULKY, name) and int(m[2]) >= 3 and but not in (name, m[1]) and name not in names:
                 names.append(name)
+        if names and (guns := [name for _n, name in self.guns.at_hand()]):
+            lines = self.game.ask("inv rounds").get("inventory", [])
+            names = [bag for bag in names if not any(f"{bag} > " in line and gun in line.split("]: ", 1)[-1] for line in lines for gun in guns)]
         if names:
             packed = [line.split("]: ", 1)[-1] for line in self.game.ask("inv").get("inventory", []) if any(f"{bag} > " in line for bag in names)]
             if self.notes.base_tile() == list(self.game.state()["pos"]):  # inside a bag nobody counts it, or finds it when thirsty
