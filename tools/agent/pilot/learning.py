@@ -97,19 +97,30 @@ class Learning(Part):
         """Learn something at home while nothing else is to be done and the mind is fresh, or cheer up over a novel while
         it is not. @return whether time went by with it."""
         s = self.game.state()
-        if self.walking.away(s) or self.sky.dark(s) or self.foes.hostiles(s, 20) or self.body.bars(s["stamina"]) < 3 or self.sky.hours(s) < self.notes.trips.get("no_training", -99):
+        if self.walking.away(s) or self.foes.hostiles(s, 20) or self.body.bars(s["stamina"]) < 3 or self.sky.hours(s) < self.notes.trips.get("no_training", -99):
             return False
+        went = None if self.sky.dark(s) else self.learn(s)
+        if went is None and s["pos"][2] < 0:  # nobody sees a lamp in a cellar, and the evenings are long; behind a window it is seen from far
+            self.notes.at_base()
+            with self.gear.lamp_at_home():
+                went = self.learn(s)
+        if went is None and not (self.sky.dark(s) and s["pos"][2] >= 0):
+            self.notes.trips["no_training"] = self.sky.hours(s) + 2
+            self.game.say("no training: no place with light to work by")
+        return bool(went)
+
+    def learn(self, s):
+        """Choose a lesson and take it. @return whether time went by with it, None if there is no light to work by."""
         if s.get("focus", 0) < self.FOCUSED:
             return s.get("morale", 0) < 10 and self.novel(s)
         self.notes.at_base()
         store = self.game.ask("recipes practice")
         if not self.house.bright_spot():  # first of all: what can be made depends on what lies near
-            self.notes.trips["no_training"] = self.sky.hours(s) + 2
-            self.game.say("no training: no place with light to work by")
-            return False
+            return None
         few = self.lessons(s, store)
         if not few:
-            self.notes.trips["no_training"] = self.sky.hours(s) + 24
+            self.notes.trips["no_training"] = self.sky.hours(s) + 6  # skills rust and things come home: not the whole day
+            self.game.say("no training: nothing that lies here teaches anything new")
             return False
         options = {f"learn_{i + 1}": what + (f"; {use}" if (use := first_match(UNLOCKS, skill, "")) else "")
                    for i, (_level, what, skill, _do) in enumerate(few)}

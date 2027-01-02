@@ -36,6 +36,7 @@ class Kitchen(Part):
         self.larder = []  # the last such list of what there is to eat
         self.diet = {}  # what the eating menu last said was eaten, in kcal and in percent of the vitamins needed
         self.brief = set()
+        self.bulk = {}  # litres of one portion, by name
         self.too_full = False
         self.full_until = 0
 
@@ -342,16 +343,17 @@ class Kitchen(Part):
     def pantry(self):
         """What the game's own eating menu offers here, in packs inside packs too, as (name, kcal, quench,
         joy, keeps for less than a month), the menu left open; and the kcal eaten today."""
+        date = self.game.ask("state").get("date")
         r = self.game.ask("act eat")
         lines = (r.get("text") or []) if r.get("category") == "INVENTORY" else []
         today = int((re.search(r"Today: (\d+) kcal", "\n".join(lines)) or [0, 0])[1])
         if m := re.search(r"Yesterday: (\d+) kcal", "\n".join(lines)):
-            self.diet = {"today": today, "yesterday": int(m[1]),
+            self.diet = {"date": date, "today": today, "yesterday": int(m[1]),
                          **{k.lower(): int(n) for k, n in re.findall(r"(Iron|Calcium|Vitamin C): (-?\d+)%", "\n".join(lines))}}
-        found, ends, self.brief = [], None, set()
+        found, ends, self.brief, self.bulk = [], None, set(), {}
         for line in lines:
             if "CALORIES" in line and "QUENCH" in line:
-                heads = [h for h in ("CALORIES", "QUENCH", "JOY/MAX", "HEALTH", "SHELF LIFE") if h in line]  # empty columns are left out
+                heads = [h for h in ("CALORIES", "QUENCH", "JOY/MAX", "HEALTH", "SHELF LIFE", "VOLUME") if h in line]  # empty columns are left out
                 ends = [line.index(h) + len(h) for h in heads]
             elif re.match(r"\W*Drugs", line):
                 break
@@ -361,6 +363,8 @@ class Kitchen(Part):
                 kcal, quench, joy = (int((re.search(r"[+-]\d+", cut.get(h, "")) or ["0"])[0]) for h in ("CALORIES", "QUENCH", "JOY/MAX"))
                 if re.search(r"hour|\b[1-3] days?\b", cut.get("SHELF LIFE", "")):
                     self.brief.add(name)
+                if litres := re.search(r"([\d.]+)L", cut.get("VOLUME", "")):
+                    self.bulk[name] = float(litres[1])
                 found.append((name, kcal, quench, joy, bool(re.search(r"day|\b[1-4] week", cut.get("SHELF LIFE", "")))))
         self.larder = found
         return found, today, r
@@ -380,6 +384,8 @@ class Kitchen(Part):
         if s.get("morale", 0) < 5:  # what tastes good lifts the mood, and what is hated presses it down further
             found = [(name, kcal, quench, 2 * joy, soon) for name, kcal, quench, joy, soon in found]
         self.too_full = False
+        poor = self.body.ate_little(s)  # the stomach holds so much and no more: a handful of nuts feeds like a pound of berries
+        rich = lambda name, kcal: min(15, kcal / max(.01, self.bulk[name]) / 200) if poor and self.bulk.get(name) else 0
         best, spoons, grudged = [], [], []
         glasses = [h for h in self.notes.trips.get("glasses", []) if now - 6 < h <= now]
         parched = re.search("dehydr|parched|very", s["thirst"], re.I)  # seltzer and beer quench as well as water
@@ -404,7 +410,7 @@ class Kitchen(Part):
             elif dry and quench < 0 and not starved:  # acorns and crackers take the last water out of him
                 continue
             elif not drink and kcal >= (40 if soon else 50) and quench < 40 and not strong:
-                best.append((kcal / 25 + joy + 10 * soon + min(quench, 0) / 4 + self.wholesome(name), name))
+                best.append((kcal / 25 + joy + 10 * soon + min(quench, 0) / 4 + self.wholesome(name) + rich(name, kcal), name))
             elif not drink and kcal >= 15 and -10 < quench < 40 and joy > (-10 if light else -6) and not strong:  # bitter greens feed too
                 spoons.append((kcal / 25 + joy, name))
             elif not drink and kcal >= 15 and -10 < quench < 40 and not strong:

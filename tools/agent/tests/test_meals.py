@@ -42,6 +42,65 @@ class Meals(unittest.TestCase):
         self.assertEqual(self.had, ["food"] * 2)
 
 
+class Rich(unittest.TestCase):
+    """Berries by the quarter litre filled the stomach on 188 kcal a day, with pounds of nuts next to them."""
+    MENU = [
+        "| Food                                               CALORIES     QUENCH     JOY/MAX    HEALTH    SHELF LIFE    VOLUME    SATIETY    CONSUME TIME    FRESHNESS |",
+        "| 2▶8 handfuls of huckleberries (old)                     +84         +2        / +2                  2 days     0.25L      ||\\..      50 seconds              |",
+        "|   1.98lbs of roasted hickory nuts (fresh)              +194         -5      +1/  =                1 season     0.07L      |||..      12 seconds              |"]
+
+    def first(self, *days):
+        game = Game(hunger="", thirst="", morale=10)
+        p, took = pilot(game), []
+        p.notes.trips["kcal"] = dict(zip("12", days))
+        ask = p.game.ask
+        opened = []
+
+        def real(line, *a, **k):
+            if line == "act eat":
+                opened.append(line)
+                return {"category": "INVENTORY", "text": self.MENU}
+            self.assertFalse(opened and not took and line == "state", "the eating menu is open: nothing else can be asked")
+            return ask(line, *a, **k)
+        p.game.ask = real
+        p.game.choose = lambda name, r, take=False: took.append(name) or False
+        p.kitchen.consume(False)
+        return took[0]
+
+    def test_who_ate_little_takes_what_feeds(self):
+        self.assertIn("nuts", self.first(188, 1585))
+
+    def test_else_what_spoils_goes_first(self):
+        self.assertIn("huckleberries", self.first(2600, 2600))
+
+
+class Behind(unittest.TestCase):
+    """After a day of 3633 kcal the next one ended at 92: only whole days were counted."""
+
+    def lean(self, hour, today, same_day=True, yesterday=3633):
+        game = Game(hunger="", thirst="")
+        game.minutes = hour * 60
+        p = pilot(game)
+        p.notes.trips["kcal"] = {"1": 1585, "2": 3633}
+        p.kitchen.diet = {"date": p.game.state()["date"] if same_day else "before", "today": today, "yesterday": yesterday}
+        return p.body.ate_little(p.game.state())
+
+    def test_little_by_the_afternoon_counts(self):
+        self.assertTrue(self.lean(14, 92))
+        self.assertTrue(self.lean(20, 900))
+
+    def test_not_in_the_morning_nor_when_fed(self):
+        self.assertFalse(self.lean(8, 0))
+        self.assertFalse(self.lean(14, 1300))
+        self.assertFalse(self.lean(20, 2300))
+
+    def test_a_poor_day_counts_from_midnight_on(self):
+        self.assertTrue(self.lean(1, 0, yesterday=527))
+
+    def test_what_another_day_s_menu_said_does_not(self):
+        self.assertFalse(self.lean(14, 92, same_day=False))
+
+
 class Choice(unittest.TestCase):
     def menu(self, *found, hunger="Famished", thirst="Thirsty"):
         game = Game(hunger=hunger, thirst=thirst, morale=10)
