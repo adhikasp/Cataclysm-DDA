@@ -30,7 +30,7 @@ class Lodging(Part):
     BARRED = 3  # hours until a house is thought of again that something on the way kept him from
 
     def start(self):
-        self.seen_doors, self.air = set(), set()  # a doorway he stands in, and where he was under the open sky
+        self.seen_doors, self.outdoors = set(), set()  # a doorway he stands in, and where he was under the open sky
         self.weak = set()  # doors with a hole in them
         self.empty = set()  # windows with nothing in them; on the map they look like any other
         self.drawn, self.floor = {}, None  # all that was seen of this floor, by its absolute position
@@ -47,7 +47,7 @@ class Lodging(Part):
         (px, py, z), (rx, ry), rows = s["pos"], s["map_radius"], s["map"]
         self.on_floor(z)
         if s["outside"] and (px, py) not in self.seen_doors:
-            self.air.add((px, py))
+            self.outdoors.add((px, py))
         self.drawn.update({(px + x - rx, py + y - ry): c for y, row in enumerate(rows) for x, c in enumerate(row) if c != " "})
         self.drawn = at = {t: c for t, c in self.drawn.items() if max(abs(t[0] - px), abs(t[1] - py)) <= self.KEPT}
         self.seen_doors |= {t for t, c in at.items() if c in "+'"}
@@ -71,7 +71,7 @@ class Lodging(Part):
                         todo.append(n)
             done |= tiles
             out.append(Room(frozenset(tiles), frozenset(ways), len(windows), frozenset(edge),
-                            len(tiles) > self.OPEN or bool(tiles & self.air), frozenset(windows)))
+                            len(tiles) > self.OPEN or bool(tiles & self.outdoors), frozenset(windows)))
         return out
 
     def indoors(self, rooms, start):
@@ -121,9 +121,9 @@ class Lodging(Part):
     def bedroom(self, house, rooms, holes=()):
         """(tile, door, windows) of the room to sleep in: one door, and best no window, which a fist goes through."""
         found = []
-        air = set().union(*(r.doors for r in rooms if r.open_air))
+        outdoors = set().union(*(r.doors for r in rooms if r.open_air))
         for room in house:
-            if len(room.doors) != 1 or room.edge or room.doors & air or room.doors & self.weak or room.glass & set(holes):
+            if len(room.doors) != 1 or room.edge or room.doors & outdoors or room.doors & self.weak or room.glass & set(holes):
                 continue
             (dx, dy), = room.doors
             free = [(x, y) for x, y in room.tiles if self.drawn[x, y] not in self.house.BLOCKED]

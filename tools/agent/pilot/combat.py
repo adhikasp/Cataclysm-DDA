@@ -182,9 +182,14 @@ class Combat(Part):
         if quick := self.foes.quick(self.game.state()):  # bent over the first hunter's clothes, he had the second one on his back
             self.game.say(f"the dead can wait: {quick[0]['name']} {quick[0]['dist']} m away")
             return
+        if self.air.blind(s := self.game.state()) or self.air.foul(s):
+            self.game.say("the dead can wait: gas in the air")
+            return
+        gas = self.air.clouds(6)
         look = self.game.do("look 5 corpse")
         cx, cy, _z = look["center"]
-        fresh = {(cx + i["dx"], cy + i["dy"]) for i in look["items"]} - self.gear.frisked
+        fresh = {(cx + i["dx"], cy + i["dy"]) for i in look["items"]
+                 if not any(max(abs(i["dx"] - x), abs(i["dy"] - y)) <= 1 for x, y in gas)} - self.gear.frisked
         for x, y in sorted(fresh, key=lambda a: max(abs(a[0] - cx), abs(a[1] - cy)))[:6]:
             if not self.game.do(f"goto @{x},{y} 1")["ok"] or self.foes.hostiles(self.game.state(), 10):
                 continue
@@ -491,6 +496,9 @@ class Combat(Part):
         failed = {}
         while True:
             todo = [t for t in self.whole(radius) if failed.get(t[1], 0) < 3]
+            if todo and (gas := self.air.clouds(radius)):  # they lie there until it is gone
+                x, y = self.game.ask("state")["pos"][:2]
+                todo = [t for t in todo if not any(max(abs(t[1][0] - x - a), abs(t[1][1] - y - b)) <= 1 for a, b in gas)]
             if not todo:
                 break
             at = min(todo)[1]
