@@ -153,6 +153,9 @@ class Kitchen(Part):
                 elif re.search(r"> [\d.]+ ?m?L water" if wet else r"> [\d.]+ ?m?L clean water", n):
                     if wet or not any("bottle" in m or "jar" in m for m in names):  # one is enough for the pot
                         names.append(plain.split(" > ")[0])
+        if wet or any(self.water.HALF in n for n in names):  # the bottles the raw water came in were brought home empty
+            here = (n for i in look["items"] if (i["dx"], i["dy"]) == (0, 0) for n in i["names"])
+            names += [re.sub(r"^\d+ x ", "", n) for n in here if self.water.EMPTY.search(n)]
         store = self.notes.store_tile()
         self.walking.grab(", ".join(dict.fromkeys(names)), "@{},{}".format(*store))
         broke = None
