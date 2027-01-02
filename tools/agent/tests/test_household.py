@@ -233,6 +233,7 @@ class Household(unittest.TestCase):
         went to the pond without a bottle, and slept for eleven hours with nothing to drink."""
         kitchen, (x, y, z) = self.pilot.kitchen, self.game.s["pos"]
         fire, store, said = [x, y, z], [x - 5, y, z], []
+        self.pilot.sky.hours = lambda _s: 500.0
         for slips, kept in (1, False), (9, True):
             lies = {tuple(fire): ["gallon jug > 3.25L clean water (hot)", "2 x boiled egg (hot)", "4 x long stick"], tuple(store): []}
             slip, load = [slips], []
@@ -260,14 +261,50 @@ class Household(unittest.TestCase):
             self.assertEqual(not kept, any("brought home" in n and "gallon jug" in n for n in said))
             self.assertIn("did not come along from the fire place: gallon jug, boiled egg (hot)", said)
 
-    def test_the_heat_of_the_fire_does_not_end_a_haul(self):
-        for dragged, answer in (("jug", None), "act IGNORE"), (None, "act YES"):
+    def test_he_fetches_the_rest_of_his_load_though_something_was_about(self):
+        """On Aug 16 a stalker of five hours ago kept her from going back for the jugs she had let go a minute before, and
+        "no stairs up are known here" stopped everything. Without need it stays there, and the day goes on."""
+        kitchen, (x, y, z) = self.pilot.kitchen, self.game.s["pos"]
+        trips, refuge, said, tried = kitchen.notes.trips, self.pilot.refuge, [], []
+        kitchen.foes.hostiles = lambda *_a: []
+        kitchen.game.state = lambda: self.game.s
+        kitchen.game.say = said.append
+        self.pilot.sky.hours = lambda _s: 500.0
+
+        def to_floor(_at):
+            tried.append(trips.get("let_out", -99) > 0)
+            if not tried[-1]:
+                refuge.refused = "stays behind the door: Danger"
+                raise Stop("did not get to the stairs up")
+        kitchen.walking.to_floor, kitchen.work.undisturbed = to_floor, lambda *_a, **_k: True
+        for glasses, leaves in (20, False), (1, True):
+            self.pilot.water.glasses = lambda _clean, glasses=glasses: glasses
+            trips["at_fire"] = [x + 5, y, z]
+            tried.clear()
+            kitchen.from_fire()
+            self.assertEqual([leaves], tried)
+            self.assertIn("at_fire", trips)
+        self.assertEqual(["what is at the fire place stays there for now: stays behind the door: Danger"], said)
+
+    def test_stairs_he_may_not_take_are_not_called_unknown(self):
+        walking, (x, y, z) = self.pilot.walking, self.game.s["pos"]
+        walking.note_stairs = lambda _s: {f"{x + 3},{y},{z}": 1}
+        walking.game.do = lambda _line: {"ok": False, "error": "a wall"}
+        walking.game.state = lambda: self.game.s
+        for refused, told in ("stays behind the door: Danger", "stairs up: stays behind the door"), (None, "stairs up: a wall"):
+            self.pilot.refuge.refused = refused
+            with self.assertRaisesRegex(Stop, told):
+                walking.climb(self.game.s, z + 1)
+
+    def test_neither_heat_nor_thirst_ends_a_haul(self):
+        for dragged, answer, why in (("jug", None), "act IGNORE", "You are overheating!"), (None, "act YES", "You are overheating!"), (
+                ("jug", None), "act IGNORE", "You should drink before going on."), (("jug", None), "act YES", "You see a wolf!"):
             asked = []
 
-            def ask(line, asked=asked):
+            def ask(line, asked=asked, why=why):
                 asked.append(line)
                 return {"ok": True, "category": "DEFAULTMODE"} if line.startswith("act") or line == "state" else {
-                    "ok": True, "category": "CANCEL_ACTIVITY_OR_IGNORE_QUERY", "menu": "asks: You are overheating! Stop moving items?"}
+                    "ok": True, "category": "CANCEL_ACTIVITY_OR_IGNORE_QUERY", "menu": f"asks: {why} Stop moving items?"}
             self.pilot.game.ask, self.pilot.walking.dragged = ask, dragged
             self.pilot.walking.gait = lambda: None
             self.pilot.game.question = lambda _r: ""

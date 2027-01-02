@@ -650,8 +650,10 @@ class Walking(Part):
             x, y, level = map(int, at.split(","))
             if level == pz and up == way:
                 found.append((max(abs(x - px), abs(y - py)), x, y))
+        why = ""
         for _far, x, y in sorted(found)[:4]:
-            if self.game.state()["pos"][:2] != [x, y] and not self.game.do(f"goto @{x},{y}")["ok"]:
+            if self.game.state()["pos"][:2] != [x, y] and not (r := self.game.do(f"goto @{x},{y}"))["ok"]:
+                why = why or self.refuge.refused or r.get("error", "")
                 continue
             self.game.do("act " + ("LEVEL_UP" if way > 0 else "LEVEL_DOWN"))
             now = self.game.state()
@@ -659,7 +661,8 @@ class Walking(Part):
                 self.note_stairs(now)
                 self.notes.trips_file.write_text(json.dumps(self.notes.trips))
                 return
-        raise Stop("that is on another floor, and no stairs " + ("up" if way > 0 else "down") + " are known here")
+        side = "up" if way > 0 else "down"
+        raise Stop(f"did not get to the stairs {side}: {why}" if why else f"that is on another floor, and no stairs {side} are known here")
 
     def to_floor(self, tile):
         """In the house, but upstairs or downstairs of @p tile: take the stairs. Whether he is on its floor now."""
