@@ -51,7 +51,8 @@ class Guns(Part):
                     break
 
     def fill(self):
-        """Every magazine at hand full: changing one is quick in a fight, pressing rounds into one is not."""
+        """Every magazine at hand full: changing one is quick in a fight, pressing rounds into one is not. Not only before a
+        trip: with 45 loose rounds in the pack he stood in the next fight with two in the spare one."""
         for name in dict.fromkeys(n for _rounds, gun in self.at_hand() for n in self.feeds(gun) if "magazine" in n):  # by its name: "magazine" alone finds one without rounds first
             for _ in range(6):
                 if not self.reload(name):

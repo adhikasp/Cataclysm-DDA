@@ -370,7 +370,7 @@ class Body(Part):
             self.notes.at_base()
             if choice == "cook":
                 self.kitchen.cook(told=True)
-            self.kitchen.eat_up()
+            self.kitchen.eat_up(told=True)
         elif choice in dict(spots):
             self.machine.hand_over(f"for his health, {choice.split('_')[0]}", dict(spots)[choice][1])
 
@@ -393,6 +393,11 @@ class Body(Part):
         """Eat, drink and take painkillers as far as needed, from what is at hand."""
         self.meet_needs()  # without the lamp: every switch costs a charge, and in a basement it is dark at each meal
 
+    def why_shut_in(self, s):
+        ago = self.sky.hours(s) - self.notes.trips.get("stalked", -99)
+        return "Groans or blows were heard near the house in the last ten minutes" if self.foes.heard(s) else \
+            f"Something quick, or armed, was seen near the house {ago:.1f} hours ago" if 0 <= ago < 8 else "A portal storm is up"
+
     def meet_needs(self):
         failed, full = set(), set()
         self.visited = set()
@@ -403,6 +408,8 @@ class Body(Part):
         self.treat()
         self.people.nurse()
         s = self.game.state()
+        if not self.foes.hostiles(s, 15):
+            self.guns.fill()
         now = self.sky.hours(s)
         if not self.house.in_den(s) or not self.foes.stalked(s) and \
                 re.search("thirst|dehydr|parched|hungry|famish|starv" + ("|peckish" if self.thin(s) else ""),
@@ -475,8 +482,7 @@ class Body(Part):
                     self.game.say("had " + had)
                     continue
                 if self.house.in_den(s) and self.foes.stalked(s) and self.mind.judge(
-                        "hungry", self.house.about(s) + " Something quick, or armed, was seen near the house "
-                        f"{self.sky.hours(s) - self.notes.trips.get('stalked', 0):.1f} hours ago; the bathroom can be locked, the "
+                        "hungry", self.house.about(s) + " " + self.why_shut_in(s) + "; the bathroom can be locked, the "
                         "kitchen is 6 steps away inside the same locked house.", f"The survivor is: {why}. Go to the kitchen now?",
                         {"eat": "go to the kitchen for food and drink, and back", "wait": "stay locked in, and go later"},
                         "eat" if re.search("famish|starv|dehydr|parched", why, re.I) else "wait") == "wait":

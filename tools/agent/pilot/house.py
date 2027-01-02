@@ -523,7 +523,7 @@ class House(Part):
 
     def about(self, s):
         """What matters for whether to go out at all."""
-        if self.breach():  # perhaps only a door he came in by
+        if self.breach() and not self.shut_in(s):  # perhaps only a door he came in by
             self.lock_up()
         return (f"{self.foes.describe(s, [])} {s['date'].split(', ')[-1]} {s['time']}, "
                 f"{self.sky.seen_from(s)}"
@@ -599,6 +599,10 @@ class House(Part):
     def in_den(self, s):
         den = self.notes.den_tile()
         return bool(den) and den[2] == s["pos"][2] and max(abs(den[i] - s["pos"][i]) for i in (0, 1)) <= 1
+
+    def shut_in(self, s):
+        """Whether he sits in the den for a reason: then nothing that only wants to know something leads him out of it."""
+        return self.in_den(s) and (self.foes.stalked(s) or bool(self.refuge.kept_in(s)))
 
     def bright_spot(self):
         """Walk to where there is light enough to work at home by day: a room without a window is black even at noon."""

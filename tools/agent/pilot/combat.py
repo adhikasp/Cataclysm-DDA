@@ -167,6 +167,14 @@ class Combat(Part):
                 self.foes.shrugged[foe["name"]] = max(0, self.foes.shrugged.get(foe["name"], 0) + (1 if "no damage" in m else -1))
         return not any("No hostile creature in reach" in m for m in self.game.messages[before:])
 
+    def blow_seconds(self, s):
+        """How long one blow takes with what is in hand: with hurt arms and in pain four times as long as in health."""
+        held = self.guns.plain(s["wielding"])
+        if held == "nothing":
+            return 0
+        m = re.search(r"Adjusted moves per attack: (\d+)", str(self.game.ask(f"info {held}")))
+        return int(m[1]) / max(30, s["speed"]) if m else 0
+
     def blow(self, foe, how=None):
         r = self.game.ask(how or "act " + self.STEPS[foe["dx"], foe["dy"]])
         if r.get("category") == "CANCEL_ACTIVITY_OR_IGNORE_QUERY":
@@ -428,14 +436,23 @@ class Combat(Part):
             if not todo:
                 break
             at = min(todo)[1]
+            if self.beset():
+                break
             self.body.rest(20, 3, False)
             r = self.game.do(f"goto @{at[0]},{at[1]} {how}".strip())
-            if r["ok"] and "stopped" not in r:
+            if r["ok"] and "stopped" not in r and not self.beset():
                 self.game.ask("act smash")
                 self.work.activity("act pause")
             failed[at] = failed.get(at, 0) + 1
         if failed:
             self.game.say(f"pulped the corpses on {len(failed)} tiles")
+
+    def beset(self):
+        """Whether the corpses have to wait. He smashed on at one of them while a soldier walked up to him."""
+        near = self.foes.hostiles(self.game.state(), self.guard.NEAR)
+        if near:
+            self.game.say(f"leaves the corpses: {near[0]['name']} {near[0]['dist']} tiles away")
+        return bool(near)
 
     def lay_to_rest(self, pos):
         """Before he lies down there: no body stays whole in the room or behind the next door. One got up beside him

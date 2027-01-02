@@ -39,10 +39,18 @@ class Kitchen(Part):
         self.bulk = {}  # litres of one portion, by name
         self.too_full = False
         self.full_until = 0
+        self.told = False  # to eat by whoever decides: then the taste is no reason not to
 
-    def eat_up(self):
-        """Eat and drink what is at hand until the stomach is full."""
+    def eat_up(self, told=False):
+        """Eat and drink what is at hand until the stomach is full. @p told: it was decided, so bitter things count too."""
         self.notes.at_base()
+        self.told = told
+        try:
+            self.eat_on()
+        finally:
+            self.told = False
+
+    def eat_on(self):
         had, drink, hungry = [], False, False
         for _ in range(12):
             s = self.game.state()
@@ -458,9 +466,9 @@ class Kitchen(Part):
             return None
         if not drink and "eckish" in s["hunger"]:  # who is too light takes sugar too, but no raw flour
             spoons = [a for a in spoons if thin and a[0] > 0 or light and not re.search("flour|starch", a[1])]
-        if not drink and "eckish" in s["hunger"] and not (light and poor):  # one bite calms the stomach, 300 kcal a day do not feed him
+        if not drink and "eckish" in s["hunger"] and not (light and poor or self.told):  # one bite calms the stomach, 300 kcal a day do not feed him
             best, grudged = [a for a in best if a[0] > 0], []
-        if not drink and s.get("morale", 0) < -20 and not re.search("hungry|famish|starv", s["hunger"], re.I):
+        if not drink and s.get("morale", 0) < -20 and not self.told and not re.search("hungry|famish|starv", s["hunger"], re.I):
             best, grudged = [a for a in best if a[0] > 0], []  # seven handfuls of acorns in a row brought the mood to -45
         if drink and best:  # even pond water is worth more than eggs
             spoons = []
