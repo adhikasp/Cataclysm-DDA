@@ -296,6 +296,13 @@ class Gear(Part):
         if s["wielding"] != "nothing" and (self.body.unfit(s) or self.body.worst_hp(s) < 3.5 or self.foes.hostiles(s, 15)):
             self.game.say(f"left behind for now: {weapon}")
             return False
+        if self.combat.outdone(s) and not self.carried(weapon):
+            at = self.dropped.get(weapon) or s["pos"]
+            if self.combat.lurks_at(s, *at[:2]):  # he walked back to the spear, straight into the bear he had just outrun
+                if not any(e["kind"] == ARMS and weapon in e["what"] for e in self.loose.open):
+                    self.loose.note(ARMS, [weapon], at=at)
+                self.game.say(f"left behind, {self.combat.fled['who']} is about there: {weapon}")
+                return False
         if weapon in self.dropped:
             self.walking.to_floor(self.dropped[weapon])
         look = self.game.ask(f"look 25 {weapon}")

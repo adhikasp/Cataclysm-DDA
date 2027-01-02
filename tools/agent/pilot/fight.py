@@ -76,6 +76,8 @@ class Fight(Part):
                 return how
             if how == OVER:
                 self.combat.got_away(self)
+                if self.moves and self.moves[-1] in ("walk_away", "run_away") and self.combat.get_clear(self):
+                    continue
                 return self.wrap_up()
         self.mind.handback("fight", "this fight does not end", {"go": "leave this fight and carry on"})
         raise Stop("this fight does not end")
@@ -170,7 +172,9 @@ class Fight(Part):
             self.bags = self.gear.lighten()
             if self.bags:
                 return AGAIN
-        if c["dist"] <= 5 and s["wielding"] != "nothing" and not re.search(GUN, s["wielding"], re.I):
+        # not on the run: the second it takes is the head start, and the spear lies where the bear comes
+        running = self.combat.leaving(s) and not self.combat.cornered
+        if c["dist"] <= 5 and not running and s["wielding"] != "nothing" and not re.search(GUN, s["wielding"], re.I):
             self.gear.suit(foes)
         return Turn(s=s, foes=foes, breaking=breaking and self.ignored >= 3, near=[c for c in foes if c["dist"] <= 1])
 

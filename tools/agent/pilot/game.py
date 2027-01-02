@@ -84,11 +84,17 @@ class Game(Part):
                 # beside the fire he let go of all his water at the second step, and it was called brought home
                 warm = self.walking.dragged and re.search(r"overheating|freezing", str(r.get("menu", "")) + self.question(r))
                 r = self.ask("act IGNORE") if warm else {"stopped": "interrupted", **self.ask("act YES")}
-        for _ in range(4):  # out of breath, and with a heavy load again a little further on
+        for n in range(60):  # out of breath, and at a run or with a heavy load again a little further on, all the long way
             if r.get("category") == "UILIST" and not r.get("menu"):  # the answer came before the menu was up
                 r = {**r, **self.ask("state")}
             if "struggle to continue" not in str((r.get("menu") or {}).get("title", "")):
                 break
+            now = self.ask("state").get("since_start")
+            if n and now == before:  # no breath to be had here
+                self.ask("act QUIT")
+                r = {**self.ask("state"), "stopped": "out of breath"}
+                break
+            before = now
             r = {"stopped": "out of breath", **self.ask("pick Continue after a break")}
         if "Diving will destroy" in str(r.get("menu", "")):  # the way led into deep water
             self.ask("act QUIT")
