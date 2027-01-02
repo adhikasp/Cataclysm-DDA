@@ -64,6 +64,21 @@ class Provisions(unittest.TestCase):
     def den(self):
         return {name: n for name, (n, _k) in self.g.lots.get(self.DEN, {}).items()}
 
+    def test_what_was_drunk_in_the_den_is_not_counted_on(self):
+        """Aug 10: the three bottles drunk there on Aug 8 were "1.5 L of water left" while he grew very thirsty."""
+        p = self.start()
+        self.go()
+        self.assertEqual(2., p.refuge.laid_by()[1])
+        self.g.s.update(pos=[*self.DEN, 0], thirst="Very thirsty")
+        self.g.lots[self.DEN] = {"plastic bottle": [3, 0]}
+        p.water.drunk()
+        self.assertEqual(0, p.refuge.laid_by()[1])
+        self.assertEqual(4., p.notes.trips["stock"])  # what stands at the store he does not see from there
+        p.notes.seen["100,90,0"] = ["plastic canteen > 1L clean water"]
+        p.foes.stalked = lambda *_a: True
+        p.body.meet_needs()
+        self.assertEqual(0, p.refuge.laid_by()[1], "looked for a drink and found none")
+
     def test_food_water_a_bottle_and_pills_are_laid_by(self):
         p = self.start()
         self.assertEqual("no food and no water in the den", self.go())

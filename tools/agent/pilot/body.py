@@ -564,6 +564,8 @@ class Body(Part):
                 if self.house.in_den(s) and (had := self.kitchen.consume(options is DRINK)):  # kept in here for a siege
                     self.game.say("had " + had)
                     continue
+                if options is DRINK and self.house.in_den(s):
+                    self.water.drunk()  # nothing to drink in here: then none is counted on either
                 if shut and self.stays_in(s, why):
                     self.game.say(f"{why}, but {self.why_shut_in(s)}: stays behind the door for now")
                     failed.add(why)

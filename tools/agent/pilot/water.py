@@ -335,15 +335,17 @@ class Water(Part):
 
     def drunk(self):
         """What he drank beside the store stands there no longer: he emptied the last two bags, was shut in the den,
-        and "1.0 L of water" was counted on for hours."""
+        and "1.0 L of water" was counted on for hours. Nor what he drank in the den: three empty bottles were "1.5 L" for two days."""
         base, pos = self.notes.base_tile(), self.game.state()["pos"]
-        if not base or pos[2] != base[2] or max(abs(pos[i] - base[i]) for i in (0, 1)) > 1:
+        store = base and pos[2] == base[2] and max(abs(pos[i] - base[i]) for i in (0, 1)) <= 1
+        if not store and not self.house.in_den(self.game.state()):
             return
         if (look := self.game.ask("look 2")).get("items") is None:
             return
         self.notes.note_items(look)
-        self.stock = self.notes.trips["stock"] = self.counted(
-            i for i in look["items"] if max(abs(pos[0] + i["dx"] - base[0]), abs(pos[1] + i["dy"] - base[1])) <= 1)
+        if store:
+            self.stock = self.notes.trips["stock"] = self.counted(
+                i for i in look["items"] if max(abs(pos[0] + i["dx"] - base[0]), abs(pos[1] + i["dy"] - base[1])) <= 1)
 
     def water_left(self):
         """What stands at the store and in the den, and what is in his own pockets, in litres."""
