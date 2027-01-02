@@ -1,7 +1,9 @@
 """Aug 5: groans behind the wall, and he left his shut room for supper, with two rounds in the spare magazine."""
 import unittest
 
+from pilot.days import day
 from pilot.moves import hit
+from pilot.part import Interrupted
 
 from .fake import ZOMBIE, Game, pilot
 from .test_corpses import House
@@ -164,3 +166,73 @@ class Blow(unittest.TestCase):
         self.assertIn("no harm", self.text(373, harm=.2))
         self.assertNotIn("blow takes", self.text(88, harm=12))
         self.assertNotIn("no harm", self.text(88, harm=12))
+
+
+class Fled(unittest.TestCase):
+    """Aug 7: let out for a meal at 10:16, he fled from a soldier at 10:22, and was led out to them again to count the water."""
+    def setUp(self):
+        self.g = Noisy()
+        self.p = pilot(self.g)
+        self.p.notes.den_file.write_text("[100, 90, 0]")
+        self.g.s["pos"] = [100, 90, 0]
+        self.now = self.p.sky.hours(self.p.game.state())
+        self.p.house.shut = lambda *_a: ""
+
+    def hiding(self):
+        return next(s for s in self.p.machine.made(day()) if type(s).__name__ == "Hiding")
+
+    def test_a_flight_into_the_den_ends_the_leave_given_before(self):
+        self.p.refuge.errand = self.p.notes.trips["let_out"] = self.now
+        self.p.foes.about(self.now, ["zombie soldier"])
+        self.assertFalse(self.p.refuge.behind_door(self.p.game.state()))
+        self.p.refuge.hidden()
+        self.assertTrue(self.p.refuge.behind_door(self.p.game.state()))
+
+    def test_also_from_within_a_piece_of_work_that_had_leave(self):
+        with self.p.refuge.leave():
+            self.p.refuge.hidden()
+        self.assertEqual(-99, self.p.notes.trips["let_out"])
+
+    def test_behind_another_door_the_leave_stays(self):
+        self.g.s["pos"] = [100, 100, 0]
+        self.p.refuge.errand = self.now
+        self.p.refuge.hidden()
+        self.assertEqual(self.now, self.p.refuge.errand)
+
+    def test_he_goes_to_the_den_before_anything_else(self):
+        self.g.s["pos"] = [100, 100, 0]
+        state, went = self.hiding(), []
+        self.p.house.to_den = lambda: went.append(1)
+        self.assertIsNone(state.wanted(self.p.machine.now()))
+        self.p.foes.about(self.now, ["zombie soldier"])
+        now = self.p.machine.now()
+        self.assertIn("zombie soldier", state.wanted(now))
+        state.act(now)
+        self.assertEqual([1], went)
+        self.assertIsNone(state.wanted(now))  # not again at once
+
+    def test_not_into_a_den_without_a_door_nor_against_his_leave(self):
+        self.g.s["pos"] = [100, 100, 0]
+        self.p.foes.about(self.now, ["zombie soldier"])
+        state, now = self.hiding(), self.p.machine.now()
+        self.p.house.gaps = {(100, 91)}
+        self.assertIsNone(state.wanted(now))
+        self.p.house.gaps = set()
+        self.p.refuge.errand = self.now
+        self.assertIsNone(state.wanted(now))
+
+    def test_no_walk_to_count_the_water_with_them_about(self):
+        self.g.s["pos"] = [100, 95, 0]
+        self.p.water.stock = 7
+        self.p.foes.about(self.now, ["zombie soldier"])
+        self.assertEqual(7, self.p.water.litres())
+        self.assertEqual([100, 95, 0], self.g.s["pos"])
+
+    def test_a_walk_ends_with_a_flight_behind_a_door(self):
+        self.p.foes.hostiles = lambda _s, near=60: [{"name": "zombie soldier", "dist": 14, "dx": 14, "dy": 0}] if near == 15 else []
+        self.p.combat.delayed = lambda *_a: None
+        self.p.combat.fight = lambda: "over"
+        self.p.house.shut_off = lambda *_a: True
+        with self.assertRaises(Interrupted):
+            self.p.walking.tile_by_tile([100, 97, 0], 0)
+        self.assertEqual([100, 90, 0], self.g.s["pos"])

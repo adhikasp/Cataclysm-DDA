@@ -198,6 +198,10 @@ class Foes(Part):
             return True
         return abs(now - self.notes.trips.get("stalked", -99)) < (8 if self.sky.dark(s) else 2)
 
+    def at_large(self, s, hours=.25):
+        """Whether such a one was seen minutes ago and not killed since: it looks for him now."""
+        return 0 <= self.sky.hours(s) - self.notes.trips.get("stalked", -99) < hours
+
     def about(self, now, names):
         """These are near the house, or will be soon."""
         self.notes.trips.update(stalked=now, stalkers=sorted(set(names)))

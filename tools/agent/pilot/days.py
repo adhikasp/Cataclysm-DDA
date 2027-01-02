@@ -7,7 +7,7 @@ from .lodging import Untenable
 from .machine import Chore, Outing, State
 from .may import ALL, HOME, INSIDE, NOTHING, STEPS, WORK, May, told
 from .part import Died, Fenced, Part, Stop
-from .refuge import Hammered, Provisions, Recovering, Threshold
+from .refuge import Hammered, Hiding, Provisions, Recovering, Threshold
 from .skills import skill
 
 OUTING = (Outing.__name__,)  # who may hand over to it
@@ -83,7 +83,7 @@ class Days(Part):
 
 def day():
     """What a day is made of, the most urgent first."""
-    return [Breath(), Outing(), Untenable(), Threshold(), Provisions(), Recovering(), Hammered(), Parched(), Undressed(), Leftovers(), Homeless(), Overloaded(), Homeward(), Laden(), Hurt(),
+    return [Hiding(), Breath(), Outing(), Untenable(), Threshold(), Provisions(), Recovering(), Hammered(), Parched(), Undressed(), Leftovers(), Homeless(), Overloaded(), Homeward(), Laden(), Hurt(),
             Hungry(), Chore("progress", NOTHING, lambda me, now: me.body.no_progress(now.s, now.clock)),
             Chore("health", HOME, lambda me, now: me.body.health_watch(now.s, now.clock), then=OUTING),
             Chore("dead weight", INSIDE, lambda me, now: me.gear.dead_weight(now.s)),
@@ -98,7 +98,7 @@ def day():
             Chore("people", INSIDE, lambda me, now: me.people.meet(now.s)),
             Chore("water", INSIDE, lambda me, now: me.water.water_low(2), then=OUTING),
             Chore("cooking", WORK, lambda me, now: me.kitchen.serve(), 2),
-            Chore("the dead about the house", WORK | May.FIGHT, lambda me, now: None if now.dark or me.body.worst_hp(now.s) < 2 else me.combat.pulp(15), 1),
+            Chore("the dead about the house", WORK | May.FIGHT, lambda me, now: None if now.dark or me.body.worst_hp(now.s) < 2 or me.foes.at_large(now.s) else me.combat.pulp(15), 1),
             StayIn(), Errand(), Siege(), Unready(), Trip()]
 
 
@@ -109,7 +109,7 @@ def newcomer():
 
 def ready():
     """What comes before a single trip that was asked for."""
-    return [Breath(), Outing(), Threshold(), Provisions(), Recovering(), Undressed(), Leftovers(), Overloaded(), Homeward(), Laden(), Hurt(), Hungry(),
+    return [Hiding(), Breath(), Outing(), Threshold(), Provisions(), Recovering(), Undressed(), Leftovers(), Overloaded(), Homeward(), Laden(), Hurt(), Hungry(),
             Chore("water", INSIDE, lambda me, now: me.water.water_low(), 2, OUTING),
             Chore("cooking", WORK, lambda me, now: me.kitchen.serve(), 2), Unready()]
 

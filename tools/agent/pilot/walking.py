@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from .around import legs, nearest_on, stretch
 from .days import before_a_step
 from .loose import LOAD
-from .part import Fenced, Part, Stop
+from .part import Fenced, Interrupted, Part, Stop
 from .skills import skill
 
 
@@ -800,7 +800,10 @@ class Walking(Part):
                 s = self.game.state()
             if self.foes.hostiles(s, 15):
                 self.combat.delayed(s, f"to @{x},{y}" + (" (home)" if [x, y, z] == list(self.notes.base_tile() or ()) else ""))
+                self.house.closed = None
                 if self.combat.fight() != "alone":
+                    if self.house.shut_off(self.game.state(), x, y):
+                        raise Interrupted("got away behind a door, and where he was going lies on its other side")
                     continue
             # the road leads straight up to one seen ahead: around it while it is far off
             if pz == z == 0 and max(abs(x - px), abs(y - py)) > 20 and self.foes.hostiles(s, self.AHEAD) and self.steps_home(s, pos):
