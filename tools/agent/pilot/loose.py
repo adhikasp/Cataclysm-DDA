@@ -129,6 +129,10 @@ class Loose(Part):
         self.notes.note_items(self.game.do("look 1"))
         lying = " | ".join(self.notes.seen.get(f"{x},{y},{z}", []))
         for name in list(e["what"]):
+            if e["kind"] == ARMS and name in lying and self.as_good(name):
+                self.game.say(f"the {name} may lie here: what is in his hands is as good")
+                self.done(ARMS, name, e["at"])
+                continue
             if (self.gear.wield if e["kind"] == ARMS else self.gear.put_on)(name):
                 self.done(e["kind"], name, e["at"])
                 continue
@@ -137,6 +141,15 @@ class Loose(Part):
                 self.game.say(f"{name} is not there any more")
                 self.done(e["kind"], name, e["at"])
         return e not in self.open
+
+    def as_good(self, name):
+        """Whether the weapon in hand does as well as that one beside him. Taken up in any case, each was laid down for the other:
+        club and spear changed places for a whole day."""
+        plain, worth = self.guns.plain, {}
+        for score, weapon, where, _cost in self.gear.weapons():
+            worth[where == "wielded", plain(weapon)] = score
+        mine = max((score for (held, _), score in worth.items() if held), default=0)
+        return 0 < worth.get((False, plain(name)), 0) <= 1.1 * mine
 
     def fetch(self, bags, at, clear=12):
         """Take up the bags again that were put down for a fight; at home they may lie, before a trip one is put on."""
