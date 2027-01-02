@@ -194,19 +194,29 @@ class Foes(Part):
         only just started has read none. He left a shut room for his supper right after "you hear groaning", and four
         of them stood at the door when he came back."""
         return not self.walking.away(s) and any(
-            (self.HEARD.search(text) or self.house.BLOWS.search(text)) and "rom your position" not in text for text in self.recent(s, minutes))
+            self.HEARD.search(text) or self.house.BLOWS.search(text) for text in self.told(s, minutes))
+
+    def told(self, s, minutes):
+        """What was heard from others in that time, without the blows from before he opened the door to them or one of them died."""
+        texts = [text for text in self.recent(s, minutes) if "rom your position" not in text]
+        over = max((n for n, text in enumerate(texts) if self.OVER.search(text)), default=-1)
+        return [text for n, text in enumerate(texts) if n > over or not self.house.BLOWS.search(text)]
 
     def at_the_house(self, s, minutes=10):
         """Blows, or groan upon groan: in a town one groan every ten minutes comes from somewhere all day long."""
-        told = [] if self.walking.away(s) else [text for text in self.recent(s, minutes) if "rom your position" not in text]
+        told = [] if self.walking.away(s) else self.told(s, minutes)
         return any(self.house.BLOWS.search(text) for text in told) or sum(bool(self.HEARD.search(text)) for text in told) > 2
+
+    OVER = re.compile("^You open the .*door|^The .* (dies|is destroyed)!")
 
     def hammered(self, s, minutes=30):
         """Blows heard in that time: (at a place in his sight, such as the door of the room he sits in, and elsewhere). The game
         names the direction only of what he does not see."""
         here = there = 0
         for text in self.recent(s, minutes):
-            if m := self.house.BLOWS.search(text):
+            if self.OVER.search(text):  # the dog that had beaten there all night lay dead, and he stayed in because of its blows
+                here = 0
+            elif m := self.house.BLOWS.search(text):
                 n = int(m[1] or 1)
                 here, there = (here + n, there) if re.match("you hear", text, re.I) else (here, there + n)
         return here, there

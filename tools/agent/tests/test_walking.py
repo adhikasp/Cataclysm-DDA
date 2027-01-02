@@ -126,6 +126,33 @@ class CompanionInTheDoor(unittest.TestCase):
         self.assertEqual(3, max(abs(went[0][0] - x - 1), abs(went[0][1] - y)))
         self.assertEqual((x, y), went[1])
 
+    def test_a_body_in_the_doorway_is_dragged_out_and_the_door_shut(self):
+        """Aug 6: the dog shot at the door of the den fell into the doorway, and the den could not be shut."""
+        self.game.s["creatures"].clear()
+        x, y, z = self.game.s["pos"]
+        body, held = [[x + 1, y]], []
+
+        def ask(line, usual=self.p.game.ask):
+            if line == "act close":
+                return self.game.reply(messages=["The corpse of a zombie dog is too big to just nudge out of the way."
+                                                 if body[0] == [x + 1, y] else "You close the door."])
+            if line.startswith("haul"):
+                held[:] = [1] * (line == "haul all" and self.game.s["pos"][:2] == body[0])
+                return self.game.reply()
+            return self.game.reply() if line.startswith("goto") else usual(line)
+
+        def steps_to(s, pos, _steps):
+            self.game.s["pos"] = [*pos[:2], z]
+            if held:
+                body[0] = list(pos[:2])
+            return True
+        self.p.game.ask, self.p.walking.steps_to = ask, steps_to
+        self.p.game.do = lambda line: {**self.game.reply(), "center": self.game.s["pos"], "features": [], "items": []}
+        self.assertEqual("", self.p.house.shut(x + 1, y, "open"))
+        self.assertTrue(self.p.house.clapped)
+        self.assertEqual([x + 2, y], body[0])
+        self.assertEqual([x, y, z], self.game.s["pos"])
+
     def test_somebody_who_does_not_follow_is_waited_for(self):
         self.game.s["creatures"][0]["follows"] = False
         self.p.combat.clear_way(self.game.reply())
