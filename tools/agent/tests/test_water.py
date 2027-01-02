@@ -42,6 +42,25 @@ class Water(unittest.TestCase):
             p.walking.walk_to([1495, 923, 0])
         self.assertNotIn("act pause 60", asked)
 
+    def test_stopped_at_deep_water_he_goes_only_the_rest_of_the_way(self):
+        for stopped_at, rest in (([1545, 1065, 0], []), ([1510, 1065, 0], ["travel 2 0"])):
+            g, asked = Game(pos=[1496, 980, 0]), []
+            p = pilot(g)
+
+            def do(line, *a, usual=p.game.do, **k):
+                if not line.startswith("travel"):
+                    return usual(line, *a, **k)
+                asked.append(line)
+                if len(asked) > 1:
+                    return {"ok": True}
+                g.s["pos"] = stopped_at
+                return {"ok": True, "stopped": "deep water ahead"}
+            p.walking.ashore = lambda _s: None
+            s = p.game.state()
+            p.game.do = do
+            self.assertTrue(p.walking.travel("2 4", s)["ok"])
+            self.assertEqual(asked[1:], rest)
+
 
 if __name__ == "__main__":
     unittest.main()

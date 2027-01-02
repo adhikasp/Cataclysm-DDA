@@ -560,6 +560,11 @@ class Walking(Part):
             r = self.game.do(f"travel {target} anyway")
         if "deep water" in r.get("stopped", ""):  # it draws a straight line even across a pond
             self.ashore(s)
+            if re.fullmatch(r"-?\d+ -?\d+", target):  # counted from where it began, and he has come some way since
+                now = self.game.state()["pos"]
+                target = " ".join(str(p // 24 + int(d) - n // 24) for p, d, n in zip(s["pos"], target.split(), now))
+                if target == "0 0":
+                    return {"ok": True, "note": "at the water there"}
             r = self.game.do("travel " + target)
         return r
 
