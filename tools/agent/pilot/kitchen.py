@@ -249,12 +249,26 @@ class Kitchen(Part):
             f"; {raw:g} L of raw water could be boiled" if raw else "") + (
             "; a pot of water stands half boiled and only needs the fire again" if self.water.half_boiled() else "") + "."
 
+    @staticmethod
+    def bare(name):
+        """Without numbers, contents and state."""
+        return re.sub(r" \(.*", "", re.sub(r"^\d+ x |^[\d.]+ ?(?:m?L|lbs) ", "", name).split(" > ")[0])
+
+    def fell_on_the_way(self, left):
+        """Where most of @p left lies near the fire place, if not under his feet: the load had dropped two steps from there, he found
+        nothing where he had cooked, and nuts, jugs and the pot stayed behind the door."""
+        s, want = self.game.state(), {self.bare(n) for n in left}
+        here = [(sum(self.bare(n) in want for n in item["names"]), -max(abs(item["dx"]), abs(item["dy"])), item)
+                for item in self.game.ask("look 8").get("items", [])]
+        most, _far, item = max(here, key=lambda h: h[:2], default=(0, 0, None))
+        return [s["pos"][0] + item["dx"], s["pos"][1] + item["dy"]] if most and (item["dx"] or item["dy"]) else None
+
     def from_fire(self):
         """Bring home what was carried to the fire place; the wood stays there."""
         at = self.notes.trips.get("at_fire")
         if not at or self.foes.hostiles(self.game.state(), 20):
             return
-        brought, store = [], self.notes.store_tile()
+        brought, left, store = [], [], self.notes.store_tile()
         for n in range(3):  # on Aug 3 the load was let go at the second step, and all the water stood outside for eleven hours
             # having just come from there he goes back for the rest, and so he does for his water; else it waits until he may go out
             with self.refuge.leave() if n or self.water.glasses(True) < 4 else nullcontext():
@@ -268,6 +282,8 @@ class Kitchen(Part):
                     return
             if self.game.state()["pos"] != at:
                 return
+            if left and (fell := self.fell_on_the_way(left)):
+                self.work.undisturbed("goto @{},{}".format(*fell))
             names = [n for n in self.underfoot()
                      if not re.search(r"splintered wood|plank|wood block|stick$|twig|log$|ash|rock$|water.* \[[\d.]+ L\]", n)]  # nor what was spilled
             if not names:
@@ -278,10 +294,9 @@ class Kitchen(Part):
             self.walking.let_go()
             if self.game.state()["pos"] != store:
                 return
-            bare = lambda n: re.sub(r" \(.*", "", n)
-            home = {bare(n) for n in self.underfoot()}
-            brought += [n for n in names if bare(n) in home]
-            left = [n for n in names if bare(n) not in home]
+            home = {self.bare(n) for n in self.underfoot()}
+            brought += [n for n in names if self.bare(n) in home]
+            left = [n for n in names if self.bare(n) not in home]
             if not left:
                 break
             self.game.say("did not come along from the fire place: " + ", ".join(left))

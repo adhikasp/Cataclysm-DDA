@@ -261,6 +261,17 @@ class Household(unittest.TestCase):
             self.assertEqual(not kept, any("brought home" in n and "gallon jug" in n for n in said))
             self.assertIn("did not come along from the fire place: gallon jug, boiled egg (hot)", said)
 
+    def test_what_fell_two_steps_from_the_fire_is_found_there(self):
+        kitchen = self.pilot.kitchen
+        fell = {"items": [{"dx": 0, "dy": 0, "names": ["4 x long stick"]}, {"dx": -3, "dy": 0, "names": ["half gallon jug > 1L clean water", "13 x acorns (fresh)"]},
+                          {"dx": 1, "dy": 1, "names": ["glass bottle"]}]}
+        self.pilot.game.ask = lambda line: fell
+        kitchen.game.state = lambda: self.game.s
+        x, y, _z = self.game.s["pos"]
+        self.assertEqual([x - 3, y], kitchen.fell_on_the_way(["half gallon jug", "acorns (fresh)", "glass bottle"]))
+        self.assertIsNone(kitchen.fell_on_the_way(["survival kit box"]))
+        self.assertIsNone(kitchen.fell_on_the_way(["long stick"]))
+
     def test_he_fetches_the_rest_of_his_load_though_something_was_about(self):
         """On Aug 16 a stalker of five hours ago kept her from going back for the jugs she had let go a minute before, and
         "no stairs up are known here" stopped everything. Without need it stays there, and the day goes on."""
