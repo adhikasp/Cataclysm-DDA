@@ -99,6 +99,10 @@ class People(Part):
                 continue
             known = self.notes.trips["people"].setdefault(c["name"], {"follower": False, "stands": "", "at": s["pos"]})
             known["seen"] = self.sky.hours(s)
+            known["last"] = [s["pos"][0] + c["dx"], s["pos"][1] + c["dy"], s["pos"][2] + c.get("dz", 0)]
+            if c["dist"] <= self.BESIDE and not c.get("dz"):
+                known.pop("lost", None)
+                known.pop("sought", None)
             if c.get("follows") and not known["follower"]:
                 known["follower"] = True
                 self.game.say(f"{c['name']} comes along from now on")
@@ -170,22 +174,76 @@ class People(Part):
         """The companions who come along, by name; one on guard stays where they are."""
         return [c["name"] for c in self.mates(s, 60) if c.get("mood") == "Following"]
 
-    def regroup(self, names):
-        """A companion who comes along falls behind on a long walk: let them catch up, for two minutes at most."""
-        for _ in range(12 if names else 0):
+    BESIDE = 4  # so near a companion has caught up
+    GO_BACK = 60  # tiles he walks back at once for one who fell behind; farther is a trip of its own
+
+    def wait_for(self, names, times):
+        """@return who of them has not caught up after so many times ten seconds; none when an enemy ends the waiting."""
+        for _ in range(times):
             s = self.game.state()
+            self.welcome(s)
             near = {c["name"]: c["dist"] for c in self.mates(s, 60)}
-            late = [n for n in names if near.get(n, 99) > 4]
+            late = [n for n in names if near.get(n, 99) > self.BESIDE]
             if not late or self.foes.hostiles(s, 30):
-                return
+                return []
             self.game.do("act pause 10")
-        if names:
-            self.game.say(f"{' and '.join(late)} fell behind and did not catch up")
+        return late
+
+    def regroup(self, names):
+        """A companion who comes along falls behind on a long walk, or stands before a fence: let them catch up, for two minutes
+        at most, then walk back to where they were seen last. Who is not there either is noted, and fetched on a trip."""
+        late = self.wait_for(names, 12) if names else []
+        for name in late:
+            s, known = self.game.state(), self.notes.trips["people"][name]
+            x, y, z = known.get("last", s["pos"])
+            far = max(abs(x - s["pos"][0]), abs(y - s["pos"][1]))
+            if z == s["pos"][2] and self.BESIDE < far <= self.GO_BACK:
+                self.game.say(f"{name} fell behind: back to where they were seen last")
+                self.game.do(f"goto @{x},{y} 2")
+                back = self.wait_for([name], 3)
+                self.game.do(f"goto @{s['pos'][0]},{s['pos'][1]}")
+                if not back and not self.wait_for([name], 6):
+                    continue
+            known["lost"] = self.sky.hours(self.game.state())
+            self.game.say(f"{name} fell behind and did not catch up")
+
+    def left_behind(self):
+        """Companions who fell behind on a trip: [(what it is, how to do it)], for the errands."""
+        s, out = self.game.state(), []
+        now, home = self.sky.hours(s), self.notes.base_tile() or s["pos"]
+        here = {c["name"] for c in self.mates(s, 60)}
+        for name, known in self.notes.trips["people"].items():
+            if not known["follower"] or name in here or "last" not in known or known.get("sought", 0) >= 3 or \
+                    "lost" not in known and now - known.get("seen", now) < 3 or \
+                    max(abs(known["last"][i] - home[i]) for i in (0, 1)) < 30:  # on guard upstairs
+                continue
+            if facts := self.places.way_facts(*(p // 24 for p in known["last"][:2])):
+                out.append((f"fetch {name}, the companion who fell behind and was seen last {now - known.get('seen', now):.0f} hours ago "
+                            f"(helps to fight and carry, teaches, and eats as much as the survivor); {facts}", lambda name=name: self.fetch_back(name)))
+        return out
+
+    def fetch_back(self, name):
+        """To where a companion was seen last, and home again together."""
+        known = self.notes.trips["people"][name]
+        known["sought"] = known.get("sought", 0) + 1
+        self.walking.go("@{},{}".format(*known["last"][:2]))
+        for _ in range(3):  # they walk about, or stand behind a fence
+            s = self.game.state()
+            self.welcome(s)
+            c = next((c for c in self.mates(s, 60) if c["name"] == name), None)
+            if not c or c["dist"] <= self.BESIDE or self.foes.hostiles(s, 12):
+                break
+            self.game.do("goto @{},{} 2".format(*known["last"][:2]))
+        if not c:
+            self.game.say(f"{name} is not there any more")
+        elif c.get("mood") != "Following" and self.order("Tell .* to follow", name):
+            self.game.say(f"{name} comes along again")
+        self.house.home()
 
     def mouths(self):
         """How many live on the stores: the survivor, and every companion seen in the last three days."""
         now = self.sky.hours(self.game.last) if self.game.last.get("date") else 0
-        return 1 + sum(p["follower"] and now - p.get("seen", now) < 72 for p in self.notes.trips.get("people", {}).values())
+        return 1 + sum(p["follower"] and "lost" not in p and now - p.get("seen", now) < 72 for p in self.notes.trips.get("people", {}).values())
 
     def eaten(self):
         """Portions a day, in words."""
