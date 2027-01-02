@@ -21,6 +21,7 @@ class House(Part):
         self.clapped = False  # whether the game said so when the last door was shut: the map still draws it open for a moment
         self.gaps = set()  # frames without a door that nothing could be dragged into
         self.sheltering = False
+        self.put_off = ""  # what is coming, so that the long work on the house waits
 
     def way_out(self, s, foes, run=False, past=()):
         """Tiles to walk to where the enemies get last, best first, as (steps gained, x, y);
@@ -203,9 +204,36 @@ class House(Part):
             self.game.say(f"came in with something after him, door @{x},{y}: {self.shut(x, y, 'open') or 'shut'}")
             s = self.game.state()
 
+    def coming(self, s):
+        """Why no long work on the house is begun or gone on with now, or "". Furniture was dragged for minutes after a shot had
+        called the whole street, and they came in by the hole he was about to fill."""
+        if near := next((c for c in self.foes.hostiles(s, 25) if self.foes.pace(c) >= .3), None):
+            return f"the {near['name']} is {near['dist']} m off"
+        if self.foes.heard(s, 5):
+            return "something groaned or struck at the house just now"
+        return "a shot was heard all around" if any("You shoot your" in m for m in self.foes.recent(s, 10)) else ""
+
     @skill("lock_up")
     def lock_up(self):
-        """Shut the doors to the outside, from within. What lies in the doorway is dragged off it first."""
+        """Shut the doors to the outside, from within; holes are filled while nothing is coming, or else he hides in the den."""
+        s = self.game.state()
+        (px, py, _z), (rx, ry) = s["pos"], s["map_radius"]
+        shut = [(px + x - rx, py + y - ry) for y, row in enumerate(s["map"]) for x, c in enumerate(row) if c == "+"]
+        self.put_off = ""
+        self.close_up()
+        if not self.put_off:
+            for x, y in shut:  # what he looked for stood behind them, and each was left open
+                if self.ajar(s := self.game.state(), (x, y)) and self.in_time(s, x - s["pos"][0], y - s["pos"][1]):
+                    self.game.say(f"opened on the way @{x},{y}: {self.shut(x, y, 'open') or 'shut again'}")
+            return
+        self.game.say(f"the rest of the house is closed up later: {self.put_off}")
+        s, den = self.game.state(), self.notes.den_tile()
+        if den and den[2] == s["pos"][2] and not self.in_den(s) and max(abs(den[i] - s["pos"][i]) for i in (0, 1)) <= 30:
+            self.walking.steps_to(s, den, 60)
+        if self.in_den(self.game.state()):
+            self.secure(2)
+
+    def close_up(self):
         for x, y in self.notes.trips.get("doors", []):
             s = self.game.state()
             px, py = s["pos"][:2]
@@ -216,7 +244,7 @@ class House(Part):
                 self.gaps.discard((x, y))
                 continue
             why = self.shut(x, y, "open")
-            if why == "still open" and self.walking.clear_tile(x, y, (px, py)):
+            if why == "still open" and not self.later() and self.walking.clear_tile(x, y, (px, py)):
                 why = self.shut(x, y, "open")
             s = self.game.state()  # an empty frame has nothing open in it, and lets everything in
             px, py = s["pos"][:2]
@@ -224,7 +252,7 @@ class House(Part):
             if not why and not self.clapped and abs(x - px) <= rx and abs(y - py) <= ry and s["map"][y - py + ry][x - px + rx] not in "+F" and \
                     not any("closed" in n for n in there):  # blood and slime on the map hide the door under them
                 why = "no door left in the frame" + self.block(x, y)
-                (self.gaps.add if "nothing to block" in why else self.gaps.discard)((x, y))
+                (self.gaps.discard if "blocked with" in why else self.gaps.add)((x, y))
             else:
                 self.gaps.discard((x, y))
             self.game.say(f"door to the outside @{x},{y}: {why or 'shut'}")
@@ -240,8 +268,14 @@ class House(Part):
             if hole != self.notes.trips.get("breach"):
                 self.game.say(f"the house stands open at @{hole[0]},{hole[1]}: they walk in there without a door")
             self.notes.trips["breach"] = hole
-        else:
+        elif not self.put_off:  # behind a shut door in there he does not see that the house is open
             self.notes.trips.pop("breach", None)
+
+    def later(self):
+        """Whether the long work has to wait; what for is kept for whoever began it."""
+        why = self.coming(self.game.ask("state"))
+        self.put_off = why or self.put_off
+        return why
 
     def breach(self):
         """The first hole in the walls, all doors being shut; or None."""
@@ -294,6 +328,8 @@ class House(Part):
         been = []
         for _n, x, y in marks:
             if all(max(abs(x - a), abs(y - b)) > 3 for a, b in been):
+                if self.later():
+                    break
                 been.append((x, y))
                 self.game.do(f"goto @{px + x},{py + y} indoors")
                 if some := here():
@@ -302,11 +338,15 @@ class House(Part):
 
     def block(self, x, y):
         """Drag the nearest thing that nobody climbs over into that gap; answers how it went."""
+        if self.later():
+            return f", left open for now, they are coming: {self.put_off}"
         s = self.game.state()
         px, py = s["pos"][:2]
         tried = self.notes.trips.setdefault("too_heavy", {})  # with an arm that hurts today it may move tomorrow
         now = self.sky.hours(s)
         some = [f for f in self.heavy_things(s) if not 0 <= now - tried.get(f"{f[0]},{f[1]}", -99) < 12]
+        if self.later():
+            return f", left open for now, they are coming: {self.put_off}"
         if some:  # nothing is dragged onto a heap
             self.walking.clear_tile(x, y, (px, py))
         for fx, fy, name in sorted(some, key=lambda f: ("cabinet" not in f[2], abs(f[0] - x) + abs(f[1] - y)))[:4]:
@@ -315,7 +355,7 @@ class House(Part):
                 return f", blocked with the {name}"
             except Stop as e:
                 self.game.say(f"could not block it with the {name}: {str(e)[:160]}")
-                if self.foes.hostiles(self.game.ask("state"), 8):  # that one is not to blame
+                if self.later():  # that one is not to blame
                     return ", left open: they are coming"
                 tried[f"{fx},{fy}"] = now
         return " and nothing to block it with"
@@ -689,7 +729,7 @@ class House(Part):
                 f"{self.sky.seen_from(s)}"
                 f", {s.get('weather')}. "
                 + (f"THE HOUSE STANDS OPEN at @{hole[0]},{hole[1]}: enemies walk in there, and that is to be closed first, with heavy "
-                   "furniture dragged into it. The house" if (hole := self.breach() or next(iter(self.gaps), None))
+                   "furniture dragged into it. The house" if (hole := self.breach() or self.notes.trips.get("breach") or next(iter(self.gaps), None))
                    else "The locked house is safe and")
                 + f" holds {self.kitchen.larder_told('of food')} "
                 f"({self.people.eaten()} are eaten a day) and {self.water.water_left():.0f} L of water. "

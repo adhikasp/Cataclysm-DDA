@@ -3,6 +3,7 @@ import json
 import unittest
 
 from pilot.days import Homeless
+from pilot.errands import OFFERS
 from pilot.part import Died, Stop
 from .fake import Game, pilot
 
@@ -219,6 +220,56 @@ class Settles(unittest.TestCase):
         self.assertTrue(p.machine.made([state])[0].wanted(g("state")))
         p.lodging.find_home()
         self.assertFalse(p.machine.made([state])[0].wanted(g("state")))
+
+
+
+class Moves(unittest.TestCase):
+    """Aug 6: two windows without glass and an empty doorway, and no plank to close them: the house was given up by nobody."""
+
+    def setUp(self):
+        self.g, self.p = newcomer()
+        self.p.lodging.find_home()
+        self.old = self.p.notes.base_file.read_text(), self.p.notes.den_file.read_text()
+        self.p.places.pack = lambda: None
+        self.p.wilds.wild_places = self.p.hunting.egg_rounds = lambda: []
+        self.p.notes.trips.update(hearth=[1, 2, 0], stock=9)
+
+    def test_offered_only_while_it_stands_open(self):
+        self.assertEqual([], self.p.lodging.moves())
+        self.p.house.gaps.add((103, 104))
+        (text, do), = self.p.lodging.moves()
+        self.assertIn("@103,104", text)
+        self.assertEqual(self.p.lodging.another_home, do)
+        self.assertIn("move", [offer.name for offer in OFFERS if offer.of(self.p.errands)])
+
+    def test_the_next_house_is_home(self):
+        self.p.notes.trips["breach"] = [103, 104]
+        self.p.lodging.houses = lambda: {"house1": ("house", 9, 9)}
+        self.p.walking.go = lambda _to: None
+        self.p.lodging.way_in = lambda _x, _y: (1, 1)
+        self.p.lodging.move_in = lambda at: self.assertEqual((1, 1), at) or self.p.notes.settle_at([220, 220, 0], [221, 220, 0], [])
+        self.p.lodging.another_home()
+        trips = self.p.notes.trips
+        self.assertEqual([220, 220, 0], self.p.notes.store_tile())
+        self.assertFalse({"hearth", "stock", "breach"} & set(trips))
+        at, = trips["old_homes"]
+        self.assertIn("@103,104", trips["unfit"][at])
+        self.assertEqual([], self.p.lodging.moves())
+        gone = []
+        self.p.errands.visit = lambda *a: gone.append(a)
+        for _ in range(3):
+            self.p.lodging.left_homes()[0][1]()
+        self.assertEqual(3, len(gone))
+        self.assertEqual([], self.p.lodging.left_homes())
+
+    def test_none_found_and_the_old_one_stays(self):
+        self.p.house.gaps.add((103, 104))
+        with self.assertRaises(Stop):
+            self.p.lodging.another_home()  # the map knows no other house
+        self.assertEqual(self.old, (self.p.notes.base_file.read_text(), self.p.notes.den_file.read_text()))
+        self.assertEqual(([1, 2, 0], 9), (self.p.notes.trips["hearth"], self.p.notes.trips["stock"]))
+        self.assertEqual(({}, {}), (self.p.notes.trips["unfit"], self.p.notes.trips["old_homes"]))
+        self.assertTrue(self.p.lodging.moves())
 
 
 if __name__ == "__main__":

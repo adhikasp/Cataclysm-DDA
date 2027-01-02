@@ -265,6 +265,18 @@ class Fight(Part):
                     t.stance == "fight" and k == "carry_on" or t.stance == "pass_by" and k != "carry_on":
                 del t.options[k]
 
+    def run_then_shoot(self, t, places):
+        """The run, and the one good shot at its end if the gun is in his hands; if not, it is drawn next."""
+        if not self.house.leave(t.s, places, True):
+            return False
+        s = self.game.state()
+        foes = self.foes.hostiles(s, 15)
+        if t.in_hand and foes and foes[0]["dist"] >= 4:
+            aims, _at = self.guns.aims()
+            if best := max(aims, key=lambda m: aims[m][1], default=None):
+                self.guns.shoot(best)
+        return True
+
     def rules(self, t):
         """What the rule would do, most urgent first: the first one that is not None counts."""
         o, odds, afar = t.options, t.odds, self.guns.AFAR.search(t.foes[0]["name"])
@@ -275,6 +287,7 @@ class Fight(Part):
         yield can("break_free", self.moves[-2:] != ["break_free"] * 2 and (t.choked or t.s["wielding"] == "nothing"))
         yield next((k for k in o if k.startswith("spray") and odds > .5), None)
         yield can("shut_door")
+        yield can("run_then_shoot")
         # nor does he leave a quick one behind that is upon him: with the loaded rifle in hand it is shot
         yield t.away if t.crowd and not t.held and not (t.aims and t.shoots and t.foes[0]["dist"] <= 3) and self.moves[-3:] != [t.away] * 3 else None
         gun = (odds > .6 or afar or "take_weapon" not in o) and (t.stance != "leave" or t.held or t.shoots)
