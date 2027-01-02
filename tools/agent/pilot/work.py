@@ -73,6 +73,11 @@ class Work(Part):
                     self.disturbed = True
                     self.guard.settle(line, {**self.game.ask("state"), "stopped": "you were hurt"})
                     return False
+                if (foul := re.search(r"You stand in ([^!]*)!", asked)) and self.air.GAS.match("DANGER: " + foul[1]):
+                    self.game.ask("act YES")
+                    self.disturbed = True
+                    self.air.clear_out(sure=True)
+                    return False
                 if "before going on" in asked:
                     self.game.ask("act YES")
                     self.body.in_need = True

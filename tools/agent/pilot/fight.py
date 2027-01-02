@@ -139,7 +139,7 @@ class Fight(Part):
         c = foes[0]
         self.seen_at = [(c["name"], s["pos"][0] + c["dx"], s["pos"][1] + c["dy"]) for c in foes]
         self.met.update({name: (len(self.moves), x, y, self.foes.pace(c)) for c, (name, x, y) in zip(foes, self.seen_at)})
-        if not self.lamp and not self.gear.torch and not s["outside"] and c["dist"] <= 6 and self.sky.dark(s, -0.5):
+        if not self.lamp and not self.gear.torch and not self.air.blind(s) and not s["outside"] and c["dist"] <= 6 and self.sky.dark(s, -0.5):
             self.lamp = True
             self.gear.flashlight(True)
             return AGAIN
@@ -194,6 +194,7 @@ class Fight(Part):
         t.held = t.crawls or "Grabbed" in str(s["effects"])
         # a held hand drops the weapon and a held head gets no air; any step or pause tries to break loose
         t.choked = not t.crawls and any(re.search("hand|arm|head", g) for g in gripped)
+        t.foul = self.air.foul(s, 0)
         t.pressed = self.house.pressed(foes)
         t.sides, t.gap = self.house.narrow(self.house.with_openings(s), foes)
         t.walls = self.house.walls(s)
@@ -318,6 +319,7 @@ class Fight(Part):
         def can(key, when=True):
             return key if key in o and when else None
         yield can("break_free", self.moves[-2:] != ["break_free"] * 2 and (t.choked or t.s["wielding"] == "nothing"))
+        yield can("leave_gas", self.moves[-3:] != ["leave_gas"] * 3)
         yield next((k for k in o if k.startswith("spray") and odds > .5), None)
         yield can("shut_door")
         yield can("run_then_shoot")
@@ -492,6 +494,8 @@ class Fight(Part):
             self.notes.trips_file.write_text(json.dumps(trips))
         if moves:
             self.game.say("fight: " + "; ".join(dead[:6]) + " (" + ", ".join(f"{k} {moves.count(k)}x" for k in dict.fromkeys(moves)) + ")")
+            if not self.foes.hostiles(self.game.state(), 3):
+                self.air.clear_out()
             held = self.game.state()["wielding"]
             if self.weapon and not re.search(self.gear.BROKEN, held) and self.guns.plain(held) != self.guns.plain(self.weapon):
                 self.gear.recover(self.weapon)

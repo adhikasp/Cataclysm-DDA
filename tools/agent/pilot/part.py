@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from .air import Air
     from .body import Body
     from .care import Care
     from .character import Character

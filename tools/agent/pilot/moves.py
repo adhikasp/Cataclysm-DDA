@@ -44,10 +44,18 @@ def stab(f, t):
 
 @move
 def spray(f, t):
-    for i, c in enumerate(t.near if f.gas else []):
+    # never under a roof: it hangs there for minutes, and in his den of two tiles it was he who choked in it
+    for i, c in enumerate(t.near if f.gas and t.s["outside"] else []):
         if re.search(f.foes.BREATHES, c["name"], re.I) and len(f.moves) - f.sprayed.get(c["name"], -9) > 5:
-            yield f"spray_{i + 1}", f"tear gas in the face of the {c['name']}: for two seconds of yours it is stunned and mostly blind, often for a minute", \
+            yield f"spray_{i + 1}", f"tear gas in the face of the {c['name']}: for two seconds of yours it is stunned and mostly blind, often for a minute; the gas stays there for minutes, and whoever steps into it coughs and goes blind too", \
                 lambda c=c: f.guns.spray(c)
+
+
+@move
+def leave_gas(f, t):
+    if t.foul and not t.held:
+        yield "leave_gas", "a few steps out of the gas you stand in: every breath of it takes your sight, your wind and most of your turns; " \
+            "those beside you strike after you", lambda: f.air.leave(4)
 
 
 @move
