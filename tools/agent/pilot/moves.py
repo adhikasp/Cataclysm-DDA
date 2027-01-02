@@ -151,6 +151,15 @@ def behind_a_door(f, t):
 
 
 @move
+def hide(f, t):
+    """In a dark house, unseen by them: most see three metres at night, and go by. The way home led past them, twice to his death."""
+    if t.held or t.crawls or t.s["outside"] or t.foes[0]["dist"] < 7 or not f.sky.dark(t.s) or f.hidden >= 6:
+        return
+    yield "hide", "stay in this dark building: light off, doors shut, out of their sight, and wait until they have gone by", \
+        lambda: f.house.hide(f, t)
+
+
+@move
 def over_fence(f, t):
     if not t.crawls and not t.held and not t.near and t.foes[0]["dist"] <= 20 and (fence := f.walking.fence_out(t.s, t.foes)):
         yield "over_fence", f"{fence[0]} steps to a chain link fence and climb it, some five seconds in all: most of the " \

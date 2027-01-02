@@ -3,9 +3,12 @@
 It is written down the moment it happens and struck off when it is settled, so nothing is forgotten however the work
 ended. What lies near is settled by the day's loop, what lies far is a trip to choose like any other.
 """
+import re
+from collections import Counter
+
 from .part import Part, Stop
 
-BAGS, TAKEN_OFF, LOAD = "bags", "clothes", "load"
+BAGS, TAKEN_OFF, LOAD, TORN = "bags", "clothes", "load", "torn"
 
 
 class Loose(Part):
@@ -24,6 +27,36 @@ class Loose(Part):
         self.open.append({"kind": kind, "what": list(what), "at": list(at or s["pos"]), "to": to, "holds": list(holds),
                           "since": self.sky.hours(s), "tries": 0})
 
+    def carried(self):
+        """How many he has of each thing, by name without its marks for wear and contents."""
+        mine = Counter()
+        for line in self.game.ask("inv").get("inventory", []):
+            for one in re.split(r", |: | > |^wielding ", line):
+                many, name = re.match(r"(?:(\d+) x )?(?:[^\w(]+ )?(.*)", re.sub(r" ?\[[^\]]*\]|⁺", "", one)).groups()
+                if name and not re.match(r"\d+ (?:\w+ / \d+ )?\w+$", name):  # "9 items" is no thing
+                    mine[name.strip()] += int(many or 1)
+        return mine
+
+    def fell(self, before, now, at):
+        """A grab or a fall tore a pocket open here: what is missing since lies on a tile beside. It was the rifle, twice."""
+        lost = [name for name, n in before.items() if now.get(name, 0) < n]
+        self.game.say(f"TORN OFF at @{at[0]},{at[1]}: " + (", ".join(lost) or "something"))
+        self.note(TORN, lost or ["something"], at=at)
+
+    def pick_up(self, e):
+        """What was torn off around there. @return whether that is over."""
+        look, names = self.game.do("look 3"), e["what"]
+        self.notes.note_items(look)
+        for lot in sorted(look["items"], key=lambda i: max(abs(i["dx"]), abs(i["dy"]))):
+            his = [n for n in names if any(n in lying for lying in lot["names"])] if names != ["something"] else \
+                [self.foes.short(n) for n in lot["names"] if self.looting.precious(n)]
+            if his and self.game.do(f"take @{look['center'][0] + lot['dx']},{look['center'][1] + lot['dy']} " + ", ".join(his)).get("ok"):
+                names = e["what"] = [n for n in names if n not in his]
+        if names and names != ["something"] and e["tries"] < self.TRIES:
+            return False
+        self.open.remove(e)
+        return True
+
     def done(self, kind, name, at=None):
         """That is on his back again, or where it belongs."""
         for e in reversed(self.open):
@@ -36,14 +69,14 @@ class Loose(Part):
     def away_from(self, e, s):
         return max(abs(e["at"][i] - s["pos"][i]) for i in (0, 1)) + 50 * abs(e["at"][2] - s["pos"][2])
 
-    def near(self, s, kinds=(BAGS, TAKEN_OFF, LOAD)):
+    def near(self, s, kinds=(BAGS, TAKEN_OFF, LOAD, TORN)):
         """The nearest that can be settled right here, or None."""
         lot = [e for e in self.open if e["kind"] in kinds and e["tries"] < self.TRIES and self.away_from(e, s) <= self.NEAR]
         return min(lot, key=lambda e: self.away_from(e, s), default=None)
 
     @staticmethod
     def told(e):
-        return {BAGS: "put down", TAKEN_OFF: "taken off", LOAD: "left on the way"}[e["kind"]] + ": " + ", ".join(e["what"])
+        return {BAGS: "put down", TAKEN_OFF: "taken off", LOAD: "left on the way", TORN: "torn off in a fight"}[e["kind"]] + ": " + ", ".join(e["what"])
 
     def settle(self, e):
         """Go there and see to it. @return whether that is over."""
@@ -54,6 +87,8 @@ class Loose(Part):
         s = self.game.state()
         if s["pos"] != e["at"] or self.foes.hostiles(s, 4):
             return False
+        if e["kind"] == TORN:
+            return self.pick_up(e)
         if e["kind"] == LOAD:
             self.open.remove(e)  # noted anew if it does not get there this time either
             try:

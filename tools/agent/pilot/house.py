@@ -277,6 +277,41 @@ class House(Part):
                 return px + x, py + y, f["name"]
         return None
 
+    def cover(self, s, foes):
+        """The nearest tile of this room that none of @p foes can look at, as (x, y) from here, or None if there is none."""
+        rx, ry = s["map_radius"]
+        room = {**s, "map": [row.replace("'", "+") for row in s["map"]]}  # not out through an open door
+
+        def seen(to, c):
+            n = max(abs(c["dx"] - to[0]), abs(c["dy"] - to[1]))
+            for i in range(1, n):
+                x, y = (round(to[k] + (c[d] - to[k]) * i / n) for k, d in ((0, "dx"), (1, "dy")))
+                if abs(x) <= rx and abs(y) <= ry and s["map"][y + ry][x + rx] in "#+T":
+                    return False
+            return True
+        steps = self.spread(room, [(0, 0)])
+        return min((to for to, n in steps.items() if n <= 8 and not any(seen(to, c) for c in foes)), key=steps.get, default=None)
+
+    def hide(self, fight, turn):
+        """Light off, the door next to us shut, out of their sight; then still, for as long as nobody comes. @return whether that holds."""
+        fight.hidden += 1
+        self.gear.flashlight(False)
+        if door := self.open_door(turn.s, turn.foes):
+            self.shut(*door)
+        s = self.game.state()
+        foes = self.foes.hostiles(s, fight.within) or turn.foes
+        if to := self.cover(s, foes):
+            if to != (0, 0):
+                self.walking.steps_to(s, [s["pos"][0] + to[0], s["pos"][1] + to[1]], 8)
+        first = min((c["dist"] for c in self.foes.hostiles(self.game.state(), fight.within)), default=99)
+        for _ in range(20):  # a minute, looking up every three seconds
+            for _ in range(3):
+                self.game.do("act pause")
+            near = min((c["dist"] for c in self.foes.hostiles(self.game.state(), fight.within)), default=99)
+            if near < 7 or near < min(first, 20) - 3:
+                return False  # found out, or they come this way by chance
+        return True
+
     def go_in(self, door, behind, steps=12, run=False):
         """Through that door, and shut it at once. Not tried again soon if it fails: what came in with us has to be fought."""
         before, self.combat.sheltered = self.combat.sheltered, self.sky.hours(self.game.state())

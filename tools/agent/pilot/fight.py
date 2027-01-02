@@ -7,6 +7,7 @@ import json
 import re
 from types import SimpleNamespace
 
+from .loose import TORN
 from .moves import MOVES
 from .part import Part, Stop
 from .tables import GUN
@@ -44,9 +45,11 @@ class Fight(Part):
         self.asked, self.asked_hp = -9, None  # the move of the last such question, and the health then
         self.asked_limb = self.body.worst_limb(self.game.state())
         self.asked_odds = 0  # ask about the odds again only when they got worse than this
+        self.hidden = 0  # times he has kept still in a dark house in this fight
+        self.mine, self.torn = None, 0  # what he carried when they took hold of him, and how often a pocket was torn open since
         self.dents = []  # health of the nearest one, turn by turn: blows that change nothing are given up
 
-    AWAY = "indoors", "go_home", "walk_away", "run_away"  # his own door first: every other way only goes on
+    AWAY = "hide", "indoors", "go_home", "walk_away", "run_away"  # unseen where he is, or his own door: every other way only goes on
 
     def news(self):
         """The game's messages since it began."""
@@ -315,7 +318,12 @@ class Fight(Part):
         s = t.s
         if choice.startswith("spray"):
             self.sprayed[t.near[int(choice[6:]) - 1]["name"]] = len(self.moves) - 1
+        if t.held and self.mine is None:
+            self.mine = self.loose.carried()
         done = t.calls[choice]()
+        if (torn := sum("something comes loose" in m for m in self.news())) > self.torn:
+            before, self.torn, self.mine = self.mine, torn, self.loose.carried()
+            self.loose.fell(before or {}, self.mine, s["pos"])
         if t.held and choice in self.walking.WALKS:  # broke loose or tried to, that took the turn, unless the clock stood still
             now = self.game.ask("state")
             done = any(now.get(k) != s.get(k) for k in ("time", "since_start", "pos"))
@@ -362,3 +370,5 @@ class Fight(Part):
                 self.combat.search_the_dead()
         if self.bags:
             self.loose.fetch(self.bags, self.bags_at)
+        if self.torn and not self.foes.hostiles(self.game.state(), 12) and (e := self.loose.near(self.game.state(), (TORN,))):
+            self.loose.settle(e)

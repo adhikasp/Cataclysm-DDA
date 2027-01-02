@@ -39,6 +39,22 @@ class LooseEnds(unittest.TestCase):
         self.assertIn("wear army jacket", self.g.asked)
         self.assertEqual([], self.loose.open)
 
+    def test_what_a_grab_tore_off_is_picked_up_again(self):
+        bag = ["wielding |\\ meat cleaver", "++ assault pack > 2 items [5.9 of 66.2 L]: M4 carbine+1 [30/30 rounds], 3 x makeshift bandage"]
+        answers = {"inv": {"ok": True, "inventory": bag}, "look 3": {"ok": True, "center": [100, 100, 0], "features": [], "items": [
+            {"dx": 1, "dy": 0, "names": ["M4 carbine+1 (30/30)", "pebble"]}]}}
+        for name in ("ask", "do"):
+            setattr(self.p.game, name, lambda line, *a, _was=getattr(self.p.game, name), **k: answers.get(line) or _was(line, *a, **k))
+        before = self.loose.carried()
+        self.assertEqual({"meat cleaver": 1, "assault pack": 1, "M4 carbine+1": 1, "makeshift bandage": 3}, dict(before))
+        answers["inv"] = {"ok": True, "inventory": [bag[0], "++ assault pack"]}
+        self.loose.fell(before, self.loose.carried(), [100, 100, 0])
+        self.assertEqual(["torn off in a fight: M4 carbine+1, makeshift bandage"], [self.loose.told(e) for e in self.loose.open])
+        e = self.loose.open[0]
+        self.assertFalse(self.loose.settle(e))  # the bandages are not there
+        self.assertIn("take @101,100 M4 carbine+1", self.g.asked)
+        self.assertEqual(["makeshift bandage"], e["what"])
+
     def test_far_off_is_a_trip_and_not_settled_in_passing(self):
         self.loose.note(BAGS, ["assault pack"], at=[300, 100, 0], holds=["M4A1"])
         self.assertIsNone(self.loose.near(self.p.game.state()))

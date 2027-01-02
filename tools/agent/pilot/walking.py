@@ -249,10 +249,15 @@ class Walking(Part):
         def town(at):  # streets full of houses are full of zombies, seen before or not
             return sum(max(abs(at[0] - x), abs(at[1] - y)) < 3 for x, y in built) > 3
 
+        # by night most of them see three metres, by day forty; each map tile more in the dark is one more chance to walk into some
+        step, met, streets = (2, 8, 3) if self.sky.dark(s) else (1, 30, 6)
+
         def price(to):
-            return 1 + (30 if bad.get(to, 0) >= 5 else 0) + 6 * town(to) + 15 * (to in fenced and to != tuple(goal))
+            return step + (met if bad.get(to, 0) >= 5 else 0) + streets * town(to) + 15 * (to in fenced and to != tuple(goal))
         usual = sum(price(at) for at in route if at != here)
-        if not fence and usual < len(route) + 12:  # clear of them, but for a street or two
+        # the game's own way keeps clear of every mark at any price: 22 map tiles through the unknown for 5, with the door in reach
+        astray = len(route) - 1 > 1.5 * max(abs(goal[0] - here[0]), abs(goal[1] - here[1])) + 3
+        if not fence and not astray and usual < len(route) + 12:  # clear of them, but for a street or two
             return None
         far, queue = {here: 0}, [(0, here, [])]
         while queue:
@@ -260,7 +265,7 @@ class Walking(Part):
             if at == tuple(goal):
                 if cost > 3 * (abs(goal[0] - here[0]) + abs(goal[1] - here[1])) + 90:
                     return None
-                if not fence and cost > .6 * usual:  # no better
+                if not fence and cost > (1 if astray else .6) * usual:  # no better
                     return None
                 self.detour = [here, *way]
                 return f"{way[0][0] - here[0]} {way[0][1] - here[1]}" if way else None

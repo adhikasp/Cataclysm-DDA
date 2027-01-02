@@ -93,6 +93,38 @@ class AFight(unittest.TestCase):
         self.assertTrue(t.calls["indoors"]())
         self.assertIn("indoors", self.outside_his_door(*self.CHASE)[1].options)
 
+    def dark_store(self, *foes, **state):
+        """Where he walked out of a dark house past those who had not seen him: a room, an opening in the east wall, a wall across it."""
+        rows = [list("." * 41) for _ in range(41)]
+        for x in range(12, 27):
+            for y in range(12, 29):
+                rows[y][x] = "#" if x in (12, 26) or y in (12, 28) else "."
+        rows[20][26] = "'"
+        self.p.sky.clock = lambda *_a: 1.
+        self.stance = "leave"
+        return self.turn(*foes, pos=[100, 100, 0], map_radius=[20, 20], outside=False, map=["".join(r) for r in rows], **state)
+
+    def test_in_a_dark_house_he_hides_instead_of_walking_out(self):
+        fight, t = self.dark_store({"dist": 12, "dx": 12, "dy": 0})
+        self.assertEqual(("hide", "hide"), (t.away, self.rule(fight, t)))
+        went = []
+        self.p.walking.steps_to = lambda _s, to, _n: went.append(to) or self.g.quiet() or True
+        self.assertTrue(t.calls["hide"]())
+        self.assertNotEqual(100, went[0][1])  # out of the line through the door
+        self.assertTrue(94 <= went[0][0] <= 105)  # and not through it
+
+    def test_no_hiding_from_what_is_near_or_in_the_open_or_by_day(self):
+        self.p.gear.torch = True  # its light is on already
+        self.assertNotIn("hide", self.dark_store({"dist": 5, "dx": 5, "dy": 0})[1].options)
+        self.assertNotIn("hide", self.turn({"dist": 12, "dx": 12}, outside=True)[1].options)
+        self.p.sky.clock = lambda *_a: 12.
+        self.assertNotIn("hide", self.turn({"dist": 12, "dx": 12}, outside=False)[1].options)
+
+    def test_found_out_he_stops_hiding(self):
+        _fight, t = self.dark_store({"dist": 12, "dx": 12, "dy": 0})
+        self.p.walking.steps_to = lambda *_a: self.g.s["creatures"][0].update(dist=5, dx=5) or True
+        self.assertIs(False, t.calls["hide"]())
+
     def test_an_empty_stun_gun_is_tried_once(self):
         guns, said = self.p.guns, ["Your stun gun has 0 charges, but needs 2."]
         ask, guns.game = guns.game, type("G", (), {"ask": lambda _s, line: self.g.asked.append(line) or {"ok": True, "category": "DEFAULTMODE", "messages": said}})()
