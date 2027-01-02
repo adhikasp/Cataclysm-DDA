@@ -1,6 +1,7 @@
 """Fights, from the first sight of an enemy to the last blow."""
 import json
 import re
+from contextlib import nullcontext
 
 from .fight import Fight
 from .guard import unguarded
@@ -505,15 +506,22 @@ class Combat(Part):
             if self.beset():
                 break
             self.body.rest(20, 3, False)
-            r = self.game.do(f"goto @{at[0]},{at[1]} {how}".strip())
+            # hurt he stays in, and lay beside a hunter that was about to get up again: what is at arm's length is dealt with
+            with self.refuge.leave() if self.at_hand(at) else nullcontext():
+                r = self.game.do(f"goto @{at[0]},{at[1]} {how}".strip())
             if r["ok"] and "stopped" not in r and not self.beset():
                 self.game.ask("act smash")
                 self.work.activity("act pause")
-            failed[at] = failed.get(at, 0) + 1
+            failed[at] = failed.get(at, 0) + (1 if r["ok"] or not self.refuge.refused else 3)  # asked again it is refused again
         if failed:  # by another look: eight tiles were once told of as done, and seven of those bodies could still rise
             x, y = self.game.ask("state")["pos"][:2]
             left = {at for _n, at in self.whole(max(max(abs(a - x), abs(b - y)) for a, b in failed))} & set(failed)
             self.game.say(f"pulped the corpses on {len(failed) - len(left)} tiles" + f", on {len(left)} they are still whole" * bool(left))
+
+    def at_hand(self, at, steps=2):
+        """Whether @p at is no more than so many steps off, and not merely behind the wall."""
+        s = self.game.state()
+        return self.house.spread(self.house.with_openings(s), [(0, 0)]).get((at[0] - s["pos"][0], at[1] - s["pos"][1]), 99) <= steps
 
     def whole(self, radius):
         """The tiles around with corpses that can get up again: [(distance, (x, y))]."""

@@ -27,6 +27,31 @@ class Body(unittest.TestCase):
         self.p.notes.den_file.write_text("[99, 94, 0]")
         self.p.house.secure = lambda *_a: self.g.asked.append("(doors)")
 
+    def far_from_the_den(self, *pos):
+        for f in (self.p.notes.den_file, self.p.notes.base_file):
+            f.write_text("[80, 90, 0]")
+        self.g.s["pos"], self.g.asked[:] = [*pos, 0], []
+        self.p.combat.pulp(12)
+
+    def test_hurt_he_sees_to_the_one_beside_him(self):
+        """Aug 6: in too much pain to go anywhere he sat one step from a hunter that would have got up again."""
+        self.far_from_the_den(100, 99)
+        self.assertFalse(self.g.whole)
+
+    def test_further_off_it_is_left_and_he_asks_once(self):
+        fenced, asked = self.p.refuge.fenced, []
+        self.p.refuge.fenced = lambda line: (line.startswith("goto") and asked.append(line), fenced(line))[1]
+        self.far_from_the_den(93, 97)
+        self.assertTrue(self.g.whole)
+        self.assertEqual(1, len(asked))
+
+    def test_behind_a_wall_it_is_not_at_hand(self):
+        self.g.s["pos"] = [100, 99, 0]
+        self.assertTrue(self.p.combat.at_hand((101, 97)))
+        rx, ry = self.g.s["map_radius"]
+        self.g.s["map"] = ["#" * (2 * rx + 1) if y == ry - 1 else "." * (2 * rx + 1) for y in range(2 * ry + 1)]
+        self.assertFalse(self.p.combat.at_hand((101, 97)))
+
     def test_smashed_before_the_door_is_shut(self):
         """Jul 29: it rose beside him, in the room whose door he had just shut."""
         self.p.house.to_den()
