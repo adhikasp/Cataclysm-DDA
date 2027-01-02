@@ -255,6 +255,29 @@ class Household(unittest.TestCase):
         self.assertTrue(self.pilot.water.free_pot())
         self.assertRegex("1 medium tin can > 500mL clean water (hot)", chosen[0])
 
+    def test_a_fire_that_goes_out_ends_the_craft_at_once(self):
+        """On Jul 20 a notice that takes only QUIT was given any key some hundred times, and the pot stayed half boiled."""
+        reply, lines = self.game.reply, []
+        notice = reply(category="POPUP_WAIT", windows=[{"lines": ["You don't have the necessary tools to", "continue crafting!"]}])
+
+        def call(line):
+            lines.append(line)
+            if line == "act ANY_INPUT":
+                return {**notice, "ok": False}
+            return notice if line.startswith("use ") else reply()
+        self.pilot.game.ask = self.pilot.game.do = call
+        self.assertFalse(self.pilot.work.undisturbed("use the pot"))
+        self.assertEqual(["use the pot", "act QUIT"], [n for n in lines if n.startswith(("use", "act"))])
+
+    def test_the_fire_is_lit_again_until_the_water_is_boiled(self):
+        water, x, y = self.pilot.water, *self.game.s["pos"][:2]
+        self.ground([(x, y), ["medium tin can", "gallon jug > 3.75L water", "2 x plastic bottle"]])
+        water.fire.light = lambda *_a: lit.append(1)
+        water.crafts.make = lambda what: made.append(what) or len(made) == 3
+        lit, made = [], []
+        self.assertTrue(water.boil("@1,1", 16))
+        self.assertEqual((3, ["4 clean water"] * 3), (len(lit), made))  # two bottles of half a litre take no more
+
     def test_with_every_bottle_full_the_rest_goes_on_the_ground(self):
         reply, lines = self.game.reply, []
         answers = [reply(category="UILIST", menu="What to do with clean water?"), reply(category="POPUP_WAIT", windows=[
