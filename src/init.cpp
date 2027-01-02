@@ -951,6 +951,7 @@ void DynamicDataLoader::finalize_loaded_data()
     if( !get_option<bool>( "SKIP_VERIFICATION" ) ) {
         check_consistency();
     }
+    release_mapgen_placements();
     finalized = true;
 }
 

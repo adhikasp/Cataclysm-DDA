@@ -256,9 +256,9 @@ vehicle::vehicle( const vproto_id &proto_id )
     } else {
         type = proto_id;
         const vehicle_prototype &proto = *type;
-        // Copy the already made vehicle. The blueprint is created when the json data is loaded
+        // Copy the already made vehicle. The blueprint is created when it is first used
         // and is guaranteed to be valid (has valid parts etc.).
-        *this = *proto.blueprint;
+        *this = proto.get_blueprint();
         // The game language may have changed after the blueprint was created,
         // so translated the prototype name again.
         name = proto.name.translated();

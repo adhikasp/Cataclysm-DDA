@@ -1322,10 +1322,11 @@ std::pair<int, int> Character::weariness_transition_progress() const
     if( threshold == 0 ) {
         return { std::abs( amount ), threshold };
     } else {
+        const float scaling = get_option<float>( "WEARY_THRESH_SCALING" );
         while( amount >= 0 ) {
             amount -= threshold;
             if( threshold > 20 ) {
-                threshold *= get_option<float>( "WEARY_THRESH_SCALING" );
+                threshold *= scaling;
             }
         }
     }
@@ -1345,10 +1346,11 @@ int Character::weariness_level() const
     if( threshold == 0 ) {
         return level;
     } else {
+        const float scaling = get_option<float>( "WEARY_THRESH_SCALING" );
         while( amount >= 0 ) {
             amount -= threshold;
             if( threshold > 20 ) {
-                threshold *= get_option<float>( "WEARY_THRESH_SCALING" );
+                threshold *= scaling;
             }
             ++level;
         }
@@ -1367,10 +1369,11 @@ int Character::weariness_transition_level() const
     if( threshold == 0 ) {
         return std::abs( amount );
     } else {
+        const float scaling = get_option<float>( "WEARY_THRESH_SCALING" );
         while( amount >= 0 ) {
             amount -= threshold;
             if( threshold > 20 ) {
-                threshold *= get_option<float>( "WEARY_THRESH_SCALING" );
+                threshold *= scaling;
             }
         }
     }
@@ -2669,7 +2672,7 @@ void Character::update_wounds( time_duration time_passed )
                 }
             }
 
-            const std::optional<wound_periodic_message> msg = wd.type->get_periodic_message();
+            const std::optional<wound_periodic_message> &msg = wd.type->get_periodic_message();
             if( msg.has_value() && calendar::once_every( msg->rate ) ) {
                 add_msg_if_player( m_bad, string_format( msg->message.translated(), body_part_name( bp_id ) ) );
             }
@@ -3486,9 +3489,17 @@ bool Character::immune_to( const bodypart_id &bp, damage_unit dam ) const
 int Character::get_pain() const
 {
     int p = 0;
-    for( const std::pair<const bodypart_id, bodypart> &bp : get_body() ) {
+    bool feels_known = false;
+    for( const std::pair<const bodypart_id, bodypart> &bp : body ) {
         for( const wound &wd : bp.second.get_wounds() ) {
-            p += wd.get_pain( this );
+            // The same for every wound and costly to find out, so ask once, and only if wounded.
+            if( !feels_known ) {
+                if( has_flag( json_flag_PAIN_IMMUNE ) || has_effect( effect_narcosis ) ) {
+                    return Creature::get_pain();
+                }
+                feels_known = true;
+            }
+            p += static_cast<int>( std::lround( wd.get_pain_scaled() ) );
         }
     }
 

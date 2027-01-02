@@ -328,9 +328,10 @@ oter_id overmap::get_default_terrain( int z ) const
     return settings->default_oter[OVERMAP_DEPTH + z].id();
 }
 
-// underlying bitset default constructs to all 0.
-static map_data_summary impassable_omt{};
-static map_data_summary passable_omt{ ~impassable_omt.passable, true };
+static const map_data_summary &placeholder_for( const oter_id &terrain )
+{
+    return terrain->get_type_id()->default_map_data.obj();
+}
 
 void overmap::init_layers()
 {
@@ -340,8 +341,7 @@ void overmap::init_layers()
         l.terrain.fill( tid );
         l.visible.fill( om_vision_level::unseen );
         l.explored.fill( false );
-        // Verify this isn't copying!
-        l.map_cache.fill( std::shared_ptr<map_data_summary> { std::shared_ptr<void>(), &passable_omt } );
+        l.map_cache.clear();
     }
 }
 
@@ -352,7 +352,8 @@ void overmap::ter_set( const tripoint_om_omt &p, const oter_id &id )
         return;
     }
 
-    oter_id &current_oter = layer[p.z() + OVERMAP_DEPTH].terrain[p.xy()];
+    map_layer &this_layer = layer[p.z() + OVERMAP_DEPTH];
+    const oter_id current_oter = this_layer.terrain[p.xy()];
     const oter_type_str_id &current_type_id = current_oter->get_type_id();
     const oter_type_str_id &incoming_type_id = id->get_type_id();
     const bool current_type_same = current_type_id == incoming_type_id;
@@ -384,8 +385,8 @@ void overmap::ter_set( const tripoint_om_omt &p, const oter_id &id )
         // Don't push another copy.
     }
     // TODO: maaaaybe this can be set after underlying map data has been changed? IDK.
-    set_passable( project_combine( loc, p ), id->get_type_id()->default_map_data );
-    current_oter = id;
+    this_layer.map_cache.erase( p.xy() );
+    this_layer.terrain.set( p.xy(), id );
 }
 
 const oter_id &overmap::ter( const tripoint_om_omt &p ) const
@@ -449,7 +450,7 @@ void overmap::set_seen( const tripoint_om_omt &p, om_vision_level val, bool forc
         return;
     }
 
-    layer[p.z() + OVERMAP_DEPTH].visible[p.xy()] = val;
+    layer[p.z() + OVERMAP_DEPTH].visible.set( p.xy(), val );
 
     add_extra_note( p );
 }
@@ -468,7 +469,7 @@ bool &overmap::explored( const tripoint_om_omt &p )
         nullbool = false;
         return nullbool;
     }
-    return layer[p.z() + OVERMAP_DEPTH].explored[p.xy()];
+    return layer[p.z() + OVERMAP_DEPTH].explored.writable( p.xy() );
 }
 
 bool overmap::is_explored( const tripoint_om_omt &p ) const
@@ -812,14 +813,11 @@ bool overmap::passable( const tripoint_om_ms &p )
     point_om_omt omt_origin;
     tripoint_omt_ms index;
     std::tie( omt_origin, index ) = project_remain<coords::omt>( p );
-    std::shared_ptr<map_data_summary> &ptr = layer[index.z() +
-            OVERMAP_DEPTH].map_cache[omt_origin];
-    if( !ptr ) {
-        // Oh no we aren't populated???
-        // Promote to error later.
-        return false;
-    }
-    if( !ptr->passable[index.y() * 24 + index.x()] ) {
+    const map_layer &this_layer = layer[index.z() + OVERMAP_DEPTH];
+    const auto real = this_layer.map_cache.find( omt_origin );
+    const map_data_summary &summary = real != this_layer.map_cache.end() ? *real->second :
+                                      placeholder_for( this_layer.terrain[omt_origin] );
+    if( !summary.passable[index.y() * 24 + index.x()] ) {
         return false;
     }
     return hordes.entity_at( p ) == nullptr;
@@ -827,14 +825,14 @@ bool overmap::passable( const tripoint_om_ms &p )
 
 std::shared_ptr<map_data_summary> overmap::get_omt_summary( const tripoint_om_omt &p )
 {
-    std::shared_ptr<map_data_summary> &ptr = layer[p.z() +
-            OVERMAP_DEPTH].map_cache[p.xy()];
-    if( !ptr ) {
-        // Oh no we aren't populated???
-        // Promote to error later.
-        return std::shared_ptr<map_data_summary>();
+    const map_layer &this_layer = layer[p.z() + OVERMAP_DEPTH];
+    const auto real = this_layer.map_cache.find( p.xy() );
+    if( real != this_layer.map_cache.end() ) {
+        return real->second;
     }
-    return ptr;
+    // Not owning: the placeholders live as long as the game data. Nothing writes to a placeholder.
+    return std::shared_ptr<map_data_summary>( std::shared_ptr<void>(),
+            const_cast<map_data_summary *>( &placeholder_for( this_layer.terrain[p.xy()] ) ) );
 }
 
 void overmap::set_passable( const tripoint_om_ms &p, bool new_passable )
@@ -842,16 +840,12 @@ void overmap::set_passable( const tripoint_om_ms &p, bool new_passable )
     point_om_omt omt_origin;
     tripoint_omt_ms index;
     std::tie( omt_origin, index ) = project_remain<coords::omt>( p );
-    std::shared_ptr<map_data_summary> &ptr = layer[index.z() +
-            OVERMAP_DEPTH].map_cache[omt_origin];
+    map_layer &this_layer = layer[index.z() + OVERMAP_DEPTH];
+    std::shared_ptr<map_data_summary> &ptr = this_layer.map_cache[omt_origin];
     if( !ptr ) {
-        // Oh no we aren't populated???
-        // Promote to error later.
-        return;
-    }
-    if( ptr->placeholder ) {
         // Copy the placeholder data.
-        ptr = std::make_shared<map_data_summary>( ptr->passable );
+        ptr = std::make_shared<map_data_summary>(
+                  placeholder_for( this_layer.terrain[omt_origin] ).passable );
     }
     ptr->passable[index.y() * 24 + index.x()] = new_passable;
 }
@@ -866,25 +860,12 @@ void overmap::set_passable( const tripoint_abs_omt &p,
     if( overmap_coord != loc ) {
         return;
     }
-    layer[omt_coord.z() + OVERMAP_DEPTH].map_cache[omt_coord.xy()] = std::move( new_passable );
-}
-
-void overmap::set_passable( const tripoint_abs_omt &p,
-                            string_id<map_data_summary> new_passable )
-{
-    point_abs_om overmap_coord;
-    tripoint_om_omt omt_coord;
-    std::tie( overmap_coord, omt_coord ) = project_remain<coords::om>( p );
-    if( overmap_coord != loc ) {
-        return;
+    map_layer &this_layer = layer[omt_coord.z() + OVERMAP_DEPTH];
+    if( !new_passable || new_passable->placeholder ) {
+        this_layer.map_cache.erase( omt_coord.xy() );
+    } else {
+        this_layer.map_cache[omt_coord.xy()] = std::move( new_passable );
     }
-    std::shared_ptr<map_data_summary> &ptr = layer[omt_coord.z() +
-            OVERMAP_DEPTH].map_cache[omt_coord.xy()];
-    // overmap pinky promises to never write to this map_data_summary.
-    // This is enforced by all writes to map_cache[] checking for placeholder == true.
-    // If so, we CoW to a new map_data_summary then edit that.
-    ptr = std::const_pointer_cast<map_data_summary>( map_data_placeholders::get_ptr(
-                new_passable ) );
 }
 
 void overmap::set_passable( const tripoint_abs_omt &p, const std::bitset<24 * 24> &new_passable )
@@ -895,14 +876,8 @@ void overmap::set_passable( const tripoint_abs_omt &p, const std::bitset<24 * 24
     if( overmap_coord != loc ) {
         return;
     }
-    std::shared_ptr<map_data_summary> &ptr = layer[omt_coord.z() +
-            OVERMAP_DEPTH].map_cache[omt_coord.xy()];
-    if( !ptr ) {
-        // Oh no we aren't populated???
-        // Promote to error later.
-        return;
-    }
-    ptr = std::make_shared<map_data_summary>( new_passable );
+    layer[omt_coord.z() + OVERMAP_DEPTH].map_cache[omt_coord.xy()] =
+        std::make_shared<map_data_summary>( new_passable );
 }
 
 bool overmap::inbounds( const tripoint_abs_ms &p )
@@ -969,9 +944,7 @@ void overmap::generate( const std::vector<const overmap *> &neighbor_overmaps,
             for( int j = 0; j < OMAPY; j++ ) {
                 // NOLINTNEXTLINE(modernize-loop-convert)
                 for( int i = 0; i < OMAPX; i++ ) {
-                    set_passable( project_combine( loc, tripoint_om_omt( i, j, z ) ),
-                                  omt_outside_defined_omap->get_type_id()->default_map_data );
-                    layer[z + OVERMAP_DEPTH].terrain[i][j] = omt_outside_defined_omap;
+                    layer[z + OVERMAP_DEPTH].terrain.set( i, j, omt_outside_defined_omap );
                 }
             }
         }

@@ -122,6 +122,28 @@ void load_item_group( const JsonObject &jsobj, const item_group_id &group_id,
  */
 item_group_id load_item_group( const JsonValue &value, const std::string &default_subtype,
                                const std::string &context );
+
+/**
+ * While this exists, the ids of the inlined item groups that @ref load_item_group creates are
+ * appended to a list.  With @p replay the same JSON is being loaded again: the ids are taken
+ * from the list, in order, and nothing is loaded.
+ */
+class inline_group_log
+{
+    public:
+        inline_group_log( std::vector<item_group_id> &ids, bool replay );
+        ~inline_group_log();
+        inline_group_log( const inline_group_log & ) = delete;
+        inline_group_log &operator=( const inline_group_log & ) = delete;
+    private:
+        friend item_group_id load_item_group( const JsonValue &, const std::string &,
+                                              const std::string & );
+        std::vector<item_group_id> &ids;
+        size_t next = 0;
+        bool replay;
+        inline_group_log *outer;
+        static inline_group_log *current;
+};
 } // namespace item_group
 
 /**

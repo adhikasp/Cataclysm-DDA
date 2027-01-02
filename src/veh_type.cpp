@@ -33,6 +33,7 @@
 #include "json.h"
 #include "magic_enchantment.h"
 #include "map.h"
+#include "options.h"
 #include "output.h"
 #include "pocket_type.h"
 #include "requirements.h"
@@ -1510,25 +1511,73 @@ void vehicle_prototype::save_vehicle_as_prototype( const vehicle &veh,
     json.end_object();
 }
 
+const vehicle &vehicle_prototype::get_blueprint() const
+{
+    if( blueprint ) {
+        return *blueprint;
+    }
+    map &here = get_map(); // TODO: Determine if this is good enough.
+
+    // Calling the constructor with empty vproto_id as parameter
+    // makes constructor bypass copying the (non-existing) blueprint.
+    blueprint = make_shared_fast<vehicle>( vproto_id() );
+    vehicle &veh = *blueprint;
+    veh.type = id;
+    veh.name = name.translated();
+
+    veh.suspend_refresh();
+    for( const part_def &pt : parts ) {
+        if( !pt.part.is_valid() ) {
+            continue; // reported in finalize_prototypes
+        }
+
+        const int part_idx = veh.install_part( here, pt.pos, pt.part );
+        if( part_idx < 0 ) {
+            debugmsg( "init_vehicles: '%s' part '%s'(%d) can't be installed to %d,%d",
+                      veh.name, pt.part.c_str(),
+                      veh.part_count(), pt.pos.x(), pt.pos.y() );
+        } else {
+            vehicle_part &vp = veh.part( part_idx );
+            const vpart_info &vpi = vp.info();
+
+            // try variant, if variant invalid default to first one
+            cata_assert( !vpi.variants.empty() );
+            const auto variant_it = vpi.variants.find( pt.variant );
+            if( variant_it == vpi.variants.end() ) {
+                vp.variant = vpi.variants.begin()->first;
+                if( !pt.variant.empty() ) { // only debugmsg if trying to select non-default variant
+                    debugmsg( "veh prototype '%s' uses invalid variant '%s' for "
+                              "part '%s' defaulting to '%s'",
+                              name, pt.variant, vp.info().id.str(), vp.variant );
+                }
+            } else {
+                vp.variant = pt.variant;
+            }
+
+            for( const itype_id &it : pt.tools ) {
+                veh.get_tools( vp ).emplace_back( it, calendar::turn );
+            }
+            if( pt.fuel ) {
+                vp.ammo_set( pt.fuel,
+                             pt.fuel->ammo ? vp.ammo_capacity( pt.fuel->ammo->type ) : vp.item_capacity( pt.fuel ) );
+            }
+        }
+    }
+    veh.enable_refresh();
+
+    return veh;
+}
+
 /**
- *Works through cached vehicle definitions and creates vehicle objects from them.
+ *Works through cached vehicle definitions and checks them.
  */
 void vehicles::finalize_prototypes()
 {
-    map &here = get_map(); // TODO: Determine if this is good enough.
     vehicle_prototype_factory.finalize();
     for( const vehicle_prototype &const_proto : vehicles::get_all_prototypes() ) {
         vehicle_prototype &proto = const_cast<vehicle_prototype &>( const_proto );
         std::unordered_set<point_rel_ms> cargo_spots;
 
-        // Calling the constructor with empty vproto_id as parameter
-        // makes constructor bypass copying the (non-existing) blueprint.
-        proto.blueprint = make_shared_fast<vehicle>( vproto_id() );
-        vehicle &blueprint = *proto.blueprint;
-        blueprint.type = proto.id;
-        blueprint.name = proto.name.translated();
-
-        blueprint.suspend_refresh();
         for( vehicle_prototype::part_def &pt : proto.parts ) {
             if( const vpart_migration *migration = vpart_migration::find_migration( pt.part ) ) {
                 debugmsg( "veh prototype '%s' needs fixing, part '%s' is migrated to '%s'",
@@ -1539,38 +1588,6 @@ void vehicles::finalize_prototypes()
             if( !pt.part.is_valid() ) {
                 debugmsg( "unknown vehicle part %s in %s", pt.part.c_str(), proto.id.str() );
                 continue;
-            }
-
-            const int part_idx = blueprint.install_part( here, pt.pos, pt.part );
-            if( part_idx < 0 ) {
-                debugmsg( "init_vehicles: '%s' part '%s'(%d) can't be installed to %d,%d",
-                          blueprint.name, pt.part.c_str(),
-                          blueprint.part_count(), pt.pos.x(), pt.pos.y() );
-            } else {
-                vehicle_part &vp = blueprint.part( part_idx );
-                const vpart_info &vpi = vp.info();
-
-                // try variant, if variant invalid default to first one
-                cata_assert( !vpi.variants.empty() );
-                const auto variant_it = vpi.variants.find( pt.variant );
-                if( variant_it == vpi.variants.end() ) {
-                    vp.variant = vpi.variants.begin()->first;
-                    if( !pt.variant.empty() ) { // only debugmsg if trying to select non-default variant
-                        debugmsg( "veh prototype '%s' uses invalid variant '%s' for "
-                                  "part '%s' defaulting to '%s'",
-                                  proto.name, pt.variant, vp.info().id.str(), vp.variant );
-                    }
-                } else {
-                    vp.variant = pt.variant;
-                }
-
-                for( const itype_id &it : pt.tools ) {
-                    blueprint.get_tools( vp ).emplace_back( it, calendar::turn );
-                }
-                if( pt.fuel ) {
-                    vp.ammo_set( pt.fuel,
-                                 pt.fuel->ammo ? vp.ammo_capacity( pt.fuel->ammo->type ) : vp.item_capacity( pt.fuel ) );
-                }
             }
 
             std::vector<itype_id> migrated;
@@ -1631,8 +1648,6 @@ void vehicles::finalize_prototypes()
                 cargo_spots.insert( pt.pos );
             }
         }
-        blueprint.enable_refresh();
-
         for( vehicle_item_spawn &i : proto.item_spawns ) {
             if( cargo_spots.count( i.pos ) == 0 ) {
                 debugmsg( "Invalid spawn location (no CARGO vpart) in %s (%d, %d): %d%%",
@@ -1648,6 +1663,13 @@ void vehicles::finalize_prototypes()
                     debugmsg( "unknown item group %s in spawn list of %s", j.c_str(), proto.id.str() );
                 }
             }
+        }
+
+        proto.blueprint.reset();
+        if( !get_option<bool>( "SKIP_VERIFICATION" ) ) {
+            // Reports the parts that can not be installed.
+            proto.get_blueprint();
+            proto.blueprint.reset();
         }
     }
 }

@@ -84,6 +84,8 @@ struct wound_type_progress_timer {
     // timer is dynamic if it is inserted into wound rather than being part of wound initially
     // maybe make it flag instead of bool?
     bool dynamic = false;
+    // has the MAIN_TIMER flag, asked for many times a turn
+    bool is_main = false;
     std::vector<effect_on_condition_id> eocs;
 
     time_duration evaluate_time() const;
@@ -201,11 +203,11 @@ class wound_type
 
         int get_limit() const;
 
-        std::vector<wound_limb_score> get_limb_scores() const;
+        const std::vector<wound_limb_score> &get_limb_scores() const;
 
-        std::vector<wound_mod_values> get_modify_values() const;
+        const std::vector<wound_mod_values> &get_modify_values() const;
 
-        std::optional<wound_periodic_message> get_periodic_message() const;
+        const std::optional<wound_periodic_message> &get_periodic_message() const;
 
         bool can_be_applied( const Character *who, const bp_wounds &pt_wd,
                              const bodypart_id &bp, const dealt_damage_instance &d ) const;

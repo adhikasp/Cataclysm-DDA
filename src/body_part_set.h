@@ -12,9 +12,9 @@ class body_part_set
 {
     private:
 
-        cata::flat_set<bodypart_id> parts;
+        cata::shared_flat_set<bodypart_id> parts;
 
-        explicit body_part_set( const cata::flat_set<bodypart_id> &other ) : parts( other ) {}
+        explicit body_part_set( const cata::shared_flat_set<bodypart_id> &other ) : parts( other ) {}
 
     public:
         body_part_set() = default;
@@ -50,16 +50,21 @@ class body_part_set
             return parts.size();
         }
 
-        cata::flat_set<bodypart_id>::iterator begin() const {
+        cata::shared_flat_set<bodypart_id>::iterator begin() const {
             return parts.begin();
         }
 
-        cata::flat_set<bodypart_id>::iterator end() const {
+        cata::shared_flat_set<bodypart_id>::iterator end() const {
             return parts.end();
         }
 
         void clear() {
             parts.clear();
+        }
+
+        /** Shares the storage with an equal set that the pool has seen before. */
+        void share( cata::shared_vector_pool<bodypart_id> &pool ) {
+            parts.share( pool );
         }
 
         void serialize( JsonOut &s ) const;

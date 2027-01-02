@@ -91,6 +91,17 @@ class field_entry
 
         void initialize_decay();
         void do_decay();
+        // The turn this entry loses intensity by itself; turn_zero if that is not settled yet.
+        time_point next_decay() const {
+            return decay_time;
+        }
+        // Adds turns that were left out for an entry that only ages.  Entries that were added or
+        // changed since then have no decay time yet and keep the age they were given.
+        void catch_up( const time_duration &skipped ) {
+            if( decay_time != calendar::turn_zero || type.obj().half_life <= 0_turns ) {
+                age += skipped;
+            }
+        }
 
         std::vector<field_effect> field_effects() const;
 
@@ -171,7 +182,9 @@ class field
         /**
          * Returns field type that should be drawn.
          */
-        field_type_id displayed_field_type() const;
+        field_type_id displayed_field_type() const {
+            return _displayed_field_type;
+        }
 
         /**
          * Returns the intensity of the drawn tile

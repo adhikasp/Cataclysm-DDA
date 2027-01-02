@@ -800,7 +800,8 @@ static void WinCreate()
 
     ClearScreen();
 
-    if( get_option<bool>( "ENABLE_JOYSTICK" ) ) {
+    // nobody holds a gamepad in front of a hidden game
+    if( get_option<bool>( "ENABLE_JOYSTICK" ) && !painting_unseen() ) {
         gamepad::init();
     }
 
@@ -1153,12 +1154,25 @@ static bool present_gate()
     return true;
 }
 
+// Set while a picture is taken of a game that otherwise paints nothing.
+static bool picture_wanted = false;
+
+bool painting_unseen()
+{
+    if( picture_wanted || !agent::enabled() ) {
+        return false;
+    }
+    const char *const driver = SDL_GetCurrentVideoDriver();
+    return driver != nullptr &&
+           ( std::strcmp( driver, "offscreen" ) == 0 || std::strcmp( driver, "dummy" ) == 0 );
+}
+
 void refresh_display()
 {
     needupdate = false;
     lastupdate = GetTicks();
 
-    if( test_mode ) {
+    if( test_mode || painting_unseen() ) {
         return;
     }
 
@@ -4101,6 +4115,24 @@ void cata_cursesport::curses_drawwindow( const catacurses::window &w )
         RenderSetLogicalSize( renderer, buffer_dims.x, buffer_dims.y );
     }
     WINDOW *const win = w.get<WINDOW>();
+    if( painting_unseen() ) {
+        // The map still has to be remembered. The next picture repaints everything.
+        if( g && w == g->w_terrain && use_tiles ) {
+            color_block_overlay_container color_blocks;
+            std::multimap<point, formatted_text> overlay_strings;
+            tilecontext->draw( point( win->pos.x * fontwidth, win->pos.y * fontheight ), g->ter_view_p,
+                               TERRAIN_WINDOW_TERM_WIDTH * font->width,
+                               TERRAIN_WINDOW_TERM_HEIGHT * font->height,
+                               overlay_strings, color_blocks );
+        }
+        // Counts as drawn, or empty windows underneath would be recorded again over the others.
+        win->draw = false;
+        for( cata_cursesport::curseline &l : win->line ) {
+            l.touched = false;
+        }
+        win->last_render_epoch = curses_render_epoch;
+        return;
+    }
     // Stale against the render epoch after a renderer rebuild: redraw in full.
     const bool force_full = win->last_render_epoch != curses_render_epoch;
     bool update = false;
@@ -7617,6 +7649,24 @@ bool catacurses::supports_256_colors()
 */
 bool save_screenshot( const std::string &file_path )
 {
+    restore_on_out_of_scope<bool> restore_wanted( picture_wanted );
+    if( painting_unseen() ) {
+        // Nothing was painted so far: do all of it now.
+        picture_wanted = true;
+        {
+            display_buffer_draw_scope clear_scope;
+            if( clear_scope.should_draw() ) {
+                ClearScreen();
+            }
+        }
+        cata_cursesport::bump_curses_render_epoch();
+        // Also what lies around and behind the window on top.
+        int width = 0;
+        int height = 0;
+        get_display_buffer_dims( &width, &height );
+        ui_manager::invalidate( rectangle<point>( point::zero, point( width, height ) ), false );
+        ui_manager::redraw();
+    }
     // Capture from the terminal-sized buffer so the screenshot matches the
     // in-game presentation rather than the raw window output.
     display_buffer_draw_scope draw_scope;

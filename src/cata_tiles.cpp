@@ -302,6 +302,7 @@ void tileset::clear()
     overexposed_tile_values.clear();
     memory_tile_values.clear();
     silhouette_tile_values.clear();
+    lazy_source.reset();
     atlas_descriptors.clear();
     default_item_highlight_index.reset();
     renderer_instance_generation_at_upload = 0;
@@ -607,8 +608,10 @@ void cata_tiles::draw( const point &dest, const tripoint_bub_ms &center, int wid
 #endif
 
     has_animated_tiles_ = false;
+    // Nobody sees the frame: only remember what the survivor sees.
+    const bool unseen = painting_unseen() && !is_isometric();
 
-    {
+    if( !unseen ) {
         //set clipping to prevent drawing over stuff we shouldn't
         SDL_Rect clipRect = {dest.x, dest.y, width, height};
         RenderSetClipRect( renderer, &clipRect );
@@ -1056,7 +1059,7 @@ void cata_tiles::draw( const point &dest, const tripoint_bub_ms &center, int wid
 
     const half_open_rectangle<point> light_fill_area = smooth_lighting::lightmap_fill_area(
                 min_visible, max_visible, screen_min, screen_max );
-    const bool lit_this_frame = begin_smooth_lighting( cache, light_fill_area, draw_min_z,
+    const bool lit_this_frame = !unseen && begin_smooth_lighting( cache, light_fill_area, draw_min_z,
                                 center.z() );
     // lit states must not reach the overmap or UI sprites drawn after the map
     on_out_of_scope end_smooth_lighting( [this, lit_this_frame]() {
@@ -1075,6 +1078,27 @@ void cata_tiles::draw( const point &dest, const tripoint_bub_ms &center, int wid
     // are considered visible here to simplify the logic.)
     int cur_zlevel = std::max( center.z() - fov_3d_z_range, -OVERMAP_DEPTH );
     bool draw_aborted = false;
+    if( unseen ) {
+        // The sweep further down remembers this level, the ones below are left to this.
+        for( ; cur_zlevel < center.z(); cur_zlevel++ ) {
+            for( int row = top_any_tile_range.p_min.y; row < top_any_tile_range.p_max.y; row++ ) {
+                for( tile_render_info &p : here.draw_points_cache[cur_zlevel][row] ) {
+                    const tile_render_info::sprite *const var =
+                        std::get_if<tile_render_info::sprite>( &p.var );
+                    if( !var || var->invisible[0] ) {
+                        continue;
+                    }
+                    for( const auto f : {
+                             &cata_tiles::draw_terrain, &cata_tiles::draw_furniture, &cata_tiles::draw_trap,
+                             &cata_tiles::draw_part_con, &cata_tiles::draw_vpart_no_roof, &cata_tiles::draw_vpart_roof
+                         } ) {
+                        ( this->*f )( p.com.pos, var->ll, p.com.height_3d, var->invisible, true );
+                    }
+                }
+            }
+        }
+        draw_aborted = true;
+    }
     const cata_shader::variant_pass *const tint_vp = get_shared_variant_pass();
     const bool shader_tint = tint_vp && tint_vp->tint_available();
     std::optional<int> invalid_silhouette_sprite;
@@ -1485,7 +1509,7 @@ void cata_tiles::draw( const point &dest, const tripoint_bub_ms &center, int wid
                                                      direction::NORTH ) );
                 }
             }
-            if( !var->invisible[0] ) {
+            if( !unseen && !var->invisible[0] ) {
                 here.memory_cache_ter_set_dirty( p.com.pos, false );
             }
         }
@@ -1541,6 +1565,18 @@ void cata_tiles::draw( const point &dest, const tripoint_bub_ms &center, int wid
                 draw_vpart_no_roof( p, lighting, height_3d, invisible, true );
                 draw_vpart_roof( p, lighting, height_3d, invisible, true );
                 here.memory_cache_dec_set_dirty( p, false );
+            }
+        }
+    }
+    if( unseen ) {
+        // Only now, as the sweep remembered what drawing the map otherwise does.
+        for( int row = top_any_tile_range.p_min.y; row < top_any_tile_range.p_max.y; row ++ ) {
+            for( const tile_render_info &p : here.draw_points_cache[center.z()][row] ) {
+                const tile_render_info::sprite *const
+                var = std::get_if<tile_render_info::sprite>( &p.var );
+                if( var && !var->invisible[0] ) {
+                    here.memory_cache_ter_set_dirty( p.com.pos, false );
+                }
             }
         }
     }
@@ -3182,7 +3218,7 @@ bool cata_tiles::draw_sprite_at(
     }
 
     const int sprite_index = spritelist[sprite_num];
-    const texture *sprite_tex = tileset_ptr->get_tile( sprite_index );
+    const texture *sprite_tex = nullptr;
 
     const cata_shader::variant_kind variant =
         compute_variant_kind( rp.ll, rp.use_night_vision_tiles );
@@ -3240,6 +3276,9 @@ bool cata_tiles::draw_sprite_at(
                 sprite_tex = ptr;
             }
         }
+    }
+    if( !sprite_tex ) {
+        sprite_tex = tileset_ptr->get_tile( sprite_index );
     }
 
     int width = 0;

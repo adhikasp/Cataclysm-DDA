@@ -39,6 +39,7 @@ void submap::clear_fields( const point_sm_ms &p )
     field &f = get_field( p );
     field_count -= f.field_count();
     f.clear();
+    wake_fields();
 }
 
 static const std::string COSMETICS_GRAFFITI( "GRAFFITI" );
@@ -391,6 +392,7 @@ void submap::update_lum_rem( const point_sm_ms &p, const item &i )
 void submap::merge_submaps( submap *copy_from, bool copy_from_is_overlay )
 {
     this->field_count = 0;
+    wake_fields();
 
     for( int x = 0; x < SEEX; x++ ) {
         for( int y = 0; y < SEEY; y++ ) {

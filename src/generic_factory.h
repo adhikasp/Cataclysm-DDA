@@ -418,6 +418,8 @@ class generic_factory
         virtual void finalize() {
             DynamicDataLoader::get_instance().load_deferred( deferred );
             abstracts.clear();
+            // Growing doubles the capacity, and some of these types are big.
+            list.shrink_to_fit();
 
             inc_version();
             for( size_t i = 0; i < list.size(); i++ ) {
@@ -1114,19 +1116,19 @@ struct handler {
     static constexpr bool is_container = false;
 };
 
-template<typename T>
-struct handler<cata::flat_set<T>> {
-    void clear( cata::flat_set<T> &container ) const {
+template<typename T, typename Compare, typename Data>
+struct handler<cata::flat_set<T, Compare, Data>> {
+    void clear( cata::flat_set<T, Compare, Data> &container ) const {
         container.clear();
     }
-    bool insert( cata::flat_set<T> &container, const T &data ) const {
+    bool insert( cata::flat_set<T, Compare, Data> &container, const T &data ) const {
         container.insert( data );
         return true;
     }
-    bool relative( cata::flat_set<T> &, const T & ) const {
+    bool relative( cata::flat_set<T, Compare, Data> &, const T & ) const {
         return false;
     }
-    bool erase( cata::flat_set<T> &container, const T &data ) const {
+    bool erase( cata::flat_set<T, Compare, Data> &container, const T &data ) const {
         if( container.erase( data ) < 1 ) {
             debugmsg( "Did not remove %s in delete", data_string( data ) );
             return false;
@@ -1249,6 +1251,42 @@ struct handler<std::vector<T>> {
     }
     template<typename P>
     bool erase_if( std::vector<T> &container, const P &predicate ) const {
+        const auto iter = std::find_if( container.begin(), container.end(), predicate );
+        if( iter != container.end() ) {
+            container.erase( iter );
+        } else {
+            return false;
+        }
+        return true;
+    }
+    static constexpr bool is_container = true;
+};
+
+template<typename T>
+struct handler<cata::shared_vector<T>> {
+    void clear( cata::shared_vector<T> &container ) const {
+        container.clear();
+    }
+    bool insert( cata::shared_vector<T> &container, const T &data ) const {
+        container.push_back( data );
+        return true;
+    }
+    bool relative( cata::shared_vector<T> &, const T & ) const {
+        return false;
+    }
+    template<typename E>
+    bool erase( cata::shared_vector<T> &container, const E &data ) const {
+        const auto pred = [&data]( const T & e ) {
+            return e == data;
+        };
+        if( !erase_if( container, pred ) ) {
+            debugmsg( "Did not remove %s in delete", data_string( data ) );
+            return false;
+        }
+        return true;
+    }
+    template<typename P>
+    bool erase_if( cata::shared_vector<T> &container, const P &predicate ) const {
         const auto iter = std::find_if( container.begin(), container.end(), predicate );
         if( iter != container.end() ) {
             container.erase( iter );

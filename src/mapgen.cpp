@@ -555,6 +555,14 @@ class mapgen_basic_container
                 mapgen_function_ptr.first->finalize_parameters();
             }
         }
+        void release_placements() {
+            for( auto &mapgen_function_ptr : weights_ ) {
+                mapgen_function_ptr.first->release_placements();
+            }
+            for( const std::shared_ptr<mapgen_function> &ptr : mapgens_to_recalc_ ) {
+                ptr->release_placements();
+            }
+        }
         void check_consistency() const {
             for( const auto &mapgen_function_ptr : weights_ ) {
                 mapgen_function_ptr.first->check();
@@ -614,6 +622,11 @@ class mapgen_factory
         void finalize_parameters() {
             for( std::pair<const std::string, mapgen_basic_container> &omw : mapgens_ ) {
                 omw.second.finalize_parameters();
+            }
+        }
+        void release_placements() {
+            for( std::pair<const std::string, mapgen_basic_container> &omw : mapgens_ ) {
+                omw.second.release_placements();
             }
         }
         void check_consistency() const {
@@ -708,6 +721,22 @@ const update_mapgen &string_id<update_mapgen>::obj() const
         return null_mapgen;
     }
     return it->second;
+}
+
+void release_mapgen_placements()
+{
+    oter_mapgen.release_placements();
+    for( auto &pr : nested_mapgens ) {
+        for( const std::pair<std::shared_ptr<mapgen_function_json_nested>, int> &ptr :
+             pr.second.funcs() ) {
+            ptr.first->release_json_placements();
+        }
+    }
+    for( auto &pr : update_mapgens ) {
+        for( const auto &ptr : pr.second.funcs() ) {
+            ptr->release_json_placements();
+        }
+    }
 }
 
 /*
@@ -988,7 +1017,7 @@ mapgen_function_json_base::mapgen_function_json_base(
     , is_ready( false )
     , mapgensize( SEEX * 2, SEEY * 2 )
     , total_size( mapgensize )
-    , objects( m_offset, mapgensize, total_size )
+    , objects_( m_offset, mapgensize, total_size )
 {
 }
 
@@ -1010,7 +1039,7 @@ mapgen_function_json::mapgen_function_json( JsonObject &&jsobj,
     m_offset.z() = 0;
     total_size.x() = grid_total.x() * mapgensize.x();
     total_size.y() = grid_total.y() * mapgensize.y();
-    objects = jmapgen_objects( m_offset, mapgensize, total_size );
+    objects_ = jmapgen_objects( m_offset, mapgensize, total_size );
 }
 
 mapgen_function_json_nested::mapgen_function_json_nested(
@@ -1205,7 +1234,7 @@ void mapgen_function_json_base::setup_setmap( const JsonArray &parray )
                             static_cast<jmapgen_setmap_op>( tmpop + setmap_optype ), tmp_i,
                             tmp_chance, tmp_repeat, string_val );
 
-        setmap_points.push_back( tmp );
+        setmap_points_.push_back( tmp );
         tmpval.clear();
     }
 
@@ -1213,7 +1242,7 @@ void mapgen_function_json_base::setup_setmap( const JsonArray &parray )
 
 void mapgen_function_json_base::finalize_parameters_common()
 {
-    objects.merge_parameters_into( parameters, context_ );
+    objects_.merge_parameters_into( parameters, context_ );
 }
 
 mapgen_arguments mapgen_function_json_base::get_args(
@@ -2354,6 +2383,9 @@ class jmapgen_liquid_item : public jmapgen_piece
         }
         void apply( const mapgendata &dat, const jmapgen_int &x, const jmapgen_int &y, const jmapgen_int &z,
                     const std::string &/*context*/ ) const override {
+            if( dat.count_terrain_only ) {
+                return;
+            }
             if( one_in( chance.get() ) ) {
                 itype_id chosen_id = liquid.get( dat );
                 if( chosen_id.is_null() ) {
@@ -2408,6 +2440,9 @@ class jmapgen_corpse : public jmapgen_piece
 
         void apply( const mapgendata &dat, const jmapgen_int &x, const jmapgen_int &y, const jmapgen_int &z,
                     const std::string &/*context*/ ) const override {
+            if( dat.count_terrain_only ) {
+                return;
+            }
             const std::vector<mtype_id> monster_group =
                 MonsterGroupManager::GetMonstersFromGroup( group, true );
             if( monster_group.empty() ) {
@@ -2455,6 +2490,9 @@ class jmapgen_item_group : public jmapgen_piece
         }
         void apply( const mapgendata &dat, const jmapgen_int &x, const jmapgen_int &y, const jmapgen_int &z,
                     const std::string &/*context*/ ) const override {
+            if( dat.count_terrain_only ) {
+                return;
+            }
             dat.m.place_items( group_id, chance.get(), point_bub_ms( x.val, y.val ), point_bub_ms( x.valmax,
                                y.valmax ),
                                dat.zlevel() + z.get(), true,
@@ -2502,6 +2540,9 @@ class jmapgen_loot : public jmapgen_piece
 
         void apply( const mapgendata &dat, const jmapgen_int &x, const jmapgen_int &y, const jmapgen_int &z,
                     const std::string &/*context*/ ) const override {
+            if( dat.count_terrain_only ) {
+                return;
+            }
             if( rng( 0, 99 ) < chance ) {
                 const Item_spawn_data *const isd = &result_group;
                 std::vector<item> spawn;
@@ -2537,6 +2578,9 @@ class jmapgen_monster_group : public jmapgen_piece
         }
         void apply( const mapgendata &dat, const jmapgen_int &x, const jmapgen_int &y, const jmapgen_int &z,
                     const std::string &/*context*/ ) const override {
+            if( dat.count_terrain_only ) {
+                return;
+            }
             mongroup_id chosen_id = id.get( dat );
             if( chosen_id.is_null() ) {
                 return;
@@ -2629,6 +2673,9 @@ class jmapgen_monster : public jmapgen_piece
 
         void apply( const mapgendata &dat, const jmapgen_int &x, const jmapgen_int &y, const jmapgen_int &z,
                     const std::string &/*context*/ ) const override {
+            if( dat.count_terrain_only ) {
+                return;
+            }
 
             int raw_odds = chance.get();
 
@@ -2858,6 +2905,9 @@ class jmapgen_spawn_item : public jmapgen_piece
         }
         void apply( const mapgendata &dat, const jmapgen_int &x, const jmapgen_int &y, const jmapgen_int &z,
                     const std::string &/*context*/ ) const override {
+            if( dat.count_terrain_only ) {
+                return;
+            }
             itype_id chosen_id = type.get( dat );
             if( chosen_id.is_null() ) {
                 return;
@@ -3977,6 +4027,11 @@ jmapgen_objects::jmapgen_objects( const tripoint_rel_ms &offset, const point_rel
     , total_size( tot_size )
 {}
 
+void jmapgen_objects::release()
+{
+    objects = {};
+}
+
 bool jmapgen_objects::check_bounds( const jmapgen_place &place, const JsonObject &jso )
 {
     return common_check_bounds( place.x, place.y, place.z, mapgensize, jso );
@@ -3985,7 +4040,7 @@ bool jmapgen_objects::check_bounds( const jmapgen_place &place, const JsonObject
 void jmapgen_objects::add( const jmapgen_place &place,
                            const shared_ptr_fast<const jmapgen_piece> &piece )
 {
-    objects.emplace_back( place, piece );
+    objects.add( place, piece );
 }
 
 template<typename PieceType>
@@ -4512,6 +4567,7 @@ mapgen_palette mapgen_palette::load_internal( const JsonObject &jo, std::string_
         []( const shared_ptr_fast<const jmapgen_piece> &placing ) {
             return placing->is_nop();
         } ), p.second.end() );
+        p.second.shrink_to_fit();
     }
     return new_pal;
 }
@@ -4638,6 +4694,8 @@ void mapgen_function_json_base::setup_common()
     }
     JsonObject jo = jsobj;
     mapgen_defer::defer = false;
+    inline_item_groups.clear();
+    const item_group::inline_group_log log( inline_item_groups, false );
     if( !setup_common( jo ) ) {
         jo.throw_error( "format: no terrain map" );
     }
@@ -4648,9 +4706,39 @@ void mapgen_function_json_base::setup_common()
     }
 }
 
+void mapgen_function_json_base::release_json_placements()
+{
+    if( !is_ready || released ) {
+        return;
+    }
+    setmap_points_ = {};
+    objects_.release();
+    released = true;
+}
+
+void mapgen_function_json_base::reload_placements()
+{
+    JsonObject jo = jsobj;
+    // The members that are not about placements have been read and checked the first time.
+    jo.allow_omitted_members();
+    // These include the parameters of nested mapgens by now.
+    mapgen_parameters merged_parameters = std::move( parameters );
+    released = false;
+    reloading = true;
+    {
+        // The item groups inside this mapgen still exist, just refer to them again.
+        item_group::inline_group_log log( inline_item_groups, true );
+        setup_common( jo );
+    }
+    reloading = false;
+    parameters = std::move( merged_parameters );
+    // Math expressions of the placements are parsed at the end of loading.
+    finalize_conditions();
+}
+
 bool mapgen_function_json_base::setup_common( const JsonObject &jo )
 {
-    bool fallback_terrain_exists = setup_internal( jo );
+    bool fallback_terrain_exists = reloading || setup_internal( jo );
     JsonArray parray;
     JsonArray sparray;
     JsonObject pjo;
@@ -4736,7 +4824,7 @@ bool mapgen_function_json_base::setup_common( const JsonObject &jo )
             if( has_placing ) {
                 jmapgen_place where( p );
                 for( auto &what : fpi->second ) {
-                    objects.add( where, what );
+                    objects_.add( where, what );
                 }
             }
         }
@@ -4754,39 +4842,39 @@ bool mapgen_function_json_base::setup_common( const JsonObject &jo )
         setup_setmap( jo.get_array( "set" ) );
     }
 
-    objects.load_objects<jmapgen_remove_all>( jo, "place_remove_all", context_ );
-    objects.load_objects<jmapgen_spawn_item>( jo, "place_item", context_ );
-    objects.load_objects<jmapgen_field>( jo, "place_fields", context_ );
-    objects.load_objects<jmapgen_npc>( jo, "place_npcs", context_ );
-    objects.load_objects<jmapgen_sign>( jo, "place_signs", context_ );
-    objects.load_objects<jmapgen_vending_machine>( jo, "place_vendingmachines", context_ );
-    objects.load_objects<jmapgen_toilet>( jo, "place_toilets", context_ );
-    objects.load_objects<jmapgen_liquid_item>( jo, "place_liquids", context_ );
-    objects.load_objects<jmapgen_corpse>( jo, "place_corpses", context_ );
-    objects.load_objects<jmapgen_gaspump>( jo, "place_gaspumps", context_ );
-    objects.load_objects<jmapgen_item_group>( jo, "place_items", context_ );
-    objects.load_objects<jmapgen_loot>( jo, "place_loot", context_ );
-    objects.load_objects<jmapgen_monster_group>( jo, "place_monsters", context_ );
-    objects.load_objects<jmapgen_vehicle>( jo, "place_vehicles", context_ );
-    objects.load_objects<jmapgen_remove_vehicles>( jo, "remove_vehicles", context_ );
-    objects.load_objects<jmapgen_remove_npcs>( jo, "remove_npcs", context_ );
-    objects.load_objects<jmapgen_trap>( jo, "place_traps", context_ );
-    objects.load_objects<jmapgen_furniture>( jo, "place_furniture", context_ );
-    objects.load_objects<jmapgen_terrain>( jo, "place_terrain", context_ );
-    objects.load_objects<jmapgen_monster>( jo, "place_monster", context_ );
-    objects.load_objects<jmapgen_make_rubble>( jo, "place_rubble", context_ );
-    objects.load_objects<jmapgen_computer>( jo, "place_computers", context_ );
-    objects.load_objects<jmapgen_nested>( jo, "place_nested", context_ );
-    objects.load_objects<jmapgen_graffiti>( jo, "place_graffiti", context_ );
-    objects.load_objects<jmapgen_zone>( jo, "place_zones", context_ );
-    objects.load_objects<jmapgen_ter_furn_transform>( jo, "place_ter_furn_transforms", context_ );
-    objects.load_objects<jmapgen_variable>( jo, "place_variables", context_ );
+    objects_.load_objects<jmapgen_remove_all>( jo, "place_remove_all", context_ );
+    objects_.load_objects<jmapgen_spawn_item>( jo, "place_item", context_ );
+    objects_.load_objects<jmapgen_field>( jo, "place_fields", context_ );
+    objects_.load_objects<jmapgen_npc>( jo, "place_npcs", context_ );
+    objects_.load_objects<jmapgen_sign>( jo, "place_signs", context_ );
+    objects_.load_objects<jmapgen_vending_machine>( jo, "place_vendingmachines", context_ );
+    objects_.load_objects<jmapgen_toilet>( jo, "place_toilets", context_ );
+    objects_.load_objects<jmapgen_liquid_item>( jo, "place_liquids", context_ );
+    objects_.load_objects<jmapgen_corpse>( jo, "place_corpses", context_ );
+    objects_.load_objects<jmapgen_gaspump>( jo, "place_gaspumps", context_ );
+    objects_.load_objects<jmapgen_item_group>( jo, "place_items", context_ );
+    objects_.load_objects<jmapgen_loot>( jo, "place_loot", context_ );
+    objects_.load_objects<jmapgen_monster_group>( jo, "place_monsters", context_ );
+    objects_.load_objects<jmapgen_vehicle>( jo, "place_vehicles", context_ );
+    objects_.load_objects<jmapgen_remove_vehicles>( jo, "remove_vehicles", context_ );
+    objects_.load_objects<jmapgen_remove_npcs>( jo, "remove_npcs", context_ );
+    objects_.load_objects<jmapgen_trap>( jo, "place_traps", context_ );
+    objects_.load_objects<jmapgen_furniture>( jo, "place_furniture", context_ );
+    objects_.load_objects<jmapgen_terrain>( jo, "place_terrain", context_ );
+    objects_.load_objects<jmapgen_monster>( jo, "place_monster", context_ );
+    objects_.load_objects<jmapgen_make_rubble>( jo, "place_rubble", context_ );
+    objects_.load_objects<jmapgen_computer>( jo, "place_computers", context_ );
+    objects_.load_objects<jmapgen_nested>( jo, "place_nested", context_ );
+    objects_.load_objects<jmapgen_graffiti>( jo, "place_graffiti", context_ );
+    objects_.load_objects<jmapgen_zone>( jo, "place_zones", context_ );
+    objects_.load_objects<jmapgen_ter_furn_transform>( jo, "place_ter_furn_transforms", context_ );
+    objects_.load_objects<jmapgen_variable>( jo, "place_variables", context_ );
     // Needs to be last as it affects other placed items
-    objects.load_objects<jmapgen_faction>( jo, "faction_owner", context_ );
+    objects_.load_objects<jmapgen_faction>( jo, "faction_owner", context_ );
 
-    objects.finalize();
+    objects_.finalize();
 
-    std::stable_sort( setmap_points.begin(), setmap_points.end(), compare_phases );
+    std::stable_sort( setmap_points_.begin(), setmap_points_.end(), compare_phases );
 
     if( !mapgen_defer::defer ) {
         is_ready = true; // skip setup attempts from any additional pointers
@@ -4906,7 +4994,7 @@ void mapgen_function_json_base::check_common() const
                   "ALLOW_TERRAIN_UNDER_ITEMS and ERASE_ITEMS_BEFORE_PLACING_TERRAIN "
                   "cannot be used together.", context_ );
     }
-    for( const jmapgen_setmap &setmap : setmap_points ) {
+    for( const jmapgen_setmap &setmap : setmap_points() ) {
         if( setmap.op != JMAPGEN_SETMAP_FURN &&
             setmap.op != JMAPGEN_SETMAP_LINE_FURN &&
             setmap.op != JMAPGEN_SETMAP_SQUARE_FURN ) {
@@ -4918,16 +5006,16 @@ void mapgen_function_json_base::check_common() const
         }
     }
 
-    objects.check( context_, parameters );
+    objects().check( context_, parameters );
 
     // Collect parent explicit terrain (this level only, no nesting)
     terrain_coord_map parent_terrain;
-    objects.collect_terrain_data( parent_terrain, parameters, 0 );
+    objects().collect_terrain_data( parent_terrain, parameters, 0 );
     collect_setmap_terrain( parent_terrain );
 
     // Collect setmap furniture at z=0
     std::set<point_rel_ms> setmap_furn;
-    for( const jmapgen_setmap &sm : setmap_points ) {
+    for( const jmapgen_setmap &sm : setmap_points() ) {
         if( sm.phase() == mapgen_phase::furniture &&
             sm.z.val <= 0 && sm.z.valmax >= 0 ) {
             for_each_setmap_point( sm, [&]( const point_rel_ms & p ) {
@@ -4936,14 +5024,14 @@ void mapgen_function_json_base::check_common() const
         }
     }
 
-    objects.check_nested_overlaps( context_, parameters, setmap_furn,
+    objects().check_nested_overlaps( context_, parameters, setmap_furn,
                                    parent_terrain, get_fill_ter() );
 }
 
 void mapgen_function_json_base::add_placement_coords_to( std::unordered_set<point_rel_ms> &result )
 const
 {
-    objects.add_placement_coords_to( result );
+    objects().add_placement_coords_to( result );
 }
 
 std::unordered_set<point_rel_ms> nested_mapgen::all_placement_coords() const
@@ -4965,10 +5053,89 @@ void update_mapgen::add( std::unique_ptr<update_mapgen_function_json> &&p )
     funcs_.push_back( std::move( p ) );
 }
 
+void jmapgen_placement_list::add( const jmapgen_place &place, const piece_ptr &piece )
+{
+    loading.emplace_back( place, piece );
+}
+
+jmapgen_placement_list::placement jmapgen_placement_list::get( size_t index ) const
+{
+    if( index >= packed.size() ) {
+        const std::pair<jmapgen_place, piece_ptr> &entry = loading[index - packed.size()];
+        return { entry.first, entry.second };
+    }
+    const packed_placement &entry = packed[index];
+    if( entry.ref & is_uncommon ) {
+        const std::pair<jmapgen_place, uint32_t> &full = uncommon[entry.ref & ~is_uncommon];
+        return { full.first, pieces[full.second] };
+    }
+    return { jmapgen_place( tripoint_rel_ms{ int{ entry.x }, int{ entry.y }, 0 } ), pieces[entry.ref] };
+}
+
+void jmapgen_placement_list::finalize()
+{
+    std::vector<std::pair<jmapgen_place, piece_ptr>> all;
+    all.reserve( size() );
+    for( const placement &entry : *this ) {
+        all.emplace_back( entry.first, entry.second );
+    }
+    std::stable_sort( all.begin(), all.end(), compare_phases );
+
+    *this = jmapgen_placement_list();
+    packed.reserve( all.size() );
+    std::unordered_map<const jmapgen_piece *, uint32_t> known_pieces;
+    const auto fits = []( const jmapgen_int & v ) {
+        return v.val == v.valmax && v.val >= std::numeric_limits<int16_t>::min() &&
+               v.val <= std::numeric_limits<int16_t>::max();
+    };
+    const auto is_exactly = []( const jmapgen_int & v, int expected ) {
+        return v.val == expected && v.valmax == expected;
+    };
+    for( const std::pair<jmapgen_place, piece_ptr> &entry : all ) {
+        const jmapgen_place &where = entry.first;
+        const auto known = known_pieces.emplace( entry.second.get(),
+                           static_cast<uint32_t>( pieces.size() ) );
+        if( known.second ) {
+            pieces.push_back( entry.second );
+        }
+        const uint32_t piece = known.first->second;
+        if( fits( where.x ) && fits( where.y ) && is_exactly( where.z, 0 ) &&
+            is_exactly( where.repeat, 1 ) ) {
+            packed.push_back( { static_cast<int16_t>( where.x.val ),
+                                static_cast<int16_t>( where.y.val ), piece } );
+        } else {
+            packed.push_back( { 0, 0, is_uncommon | static_cast<uint32_t>( uncommon.size() ) } );
+            uncommon.emplace_back( where, piece );
+        }
+    }
+    pieces.shrink_to_fit();
+    uncommon.shrink_to_fit();
+}
+
+std::pair<jmapgen_placement_list::const_iterator, jmapgen_placement_list::const_iterator>
+jmapgen_placement_list::at_phase( mapgen_phase phase ) const
+{
+    // First index whose phase is not before (or, if past_equal, is after) the wanted one.
+    const auto boundary = [this, phase]( bool past_equal ) {
+        size_t low = 0;
+        size_t high = size();
+        while( low < high ) {
+            const size_t middle = low + ( high - low ) / 2;
+            const mapgen_phase found = get( middle ).second->phase();
+            if( found < phase || ( past_equal && found == phase ) ) {
+                low = middle + 1;
+            } else {
+                high = middle;
+            }
+        }
+        return const_iterator( *this, low );
+    };
+    return { boundary( false ), boundary( true ) };
+}
+
 void jmapgen_objects::finalize()
 {
-    std::stable_sort( objects.begin(), objects.end(), compare_phases );
-    objects.shrink_to_fit();
+    objects.finalize();
 }
 
 void jmapgen_objects::check( const std::string &context, const mapgen_parameters &parameters ) const
@@ -5161,10 +5328,10 @@ bool mapgen_function_json_base::has_unguarded_terrain_for_furniture( int depth_l
     if( has_furniture_clearing_flags() ) {
         return false;
     }
-    if( objects.has_terrain_placements( parameters ) ) {
+    if( objects().has_terrain_placements( parameters ) ) {
         return true;
     }
-    return objects.any_nested_has_unguarded_terrain_for_furniture( parameters, depth_limit );
+    return objects().any_nested_has_unguarded_terrain_for_furniture( parameters, depth_limit );
 }
 
 bool jmapgen_objects::any_nested_has_unguarded_terrain_for_furniture(
@@ -5233,7 +5400,7 @@ void mapgen_function_json_base::collect_terrain_coords(
     if( depth_limit <= 0 || has_furniture_clearing_flags() ) {
         return;
     }
-    objects.collect_terrain_coords( coords, parameters, depth_limit );
+    objects().collect_terrain_coords( coords, parameters, depth_limit );
 }
 
 void jmapgen_objects::collect_terrain_coords(
@@ -5313,13 +5480,13 @@ void mapgen_function_json_base::collect_terrain_data(
     if( depth_limit <= 0 || has_furniture_clearing_flags() ) {
         return;
     }
-    objects.collect_terrain_data( data, parameters, depth_limit );
+    objects().collect_terrain_data( data, parameters, depth_limit );
     collect_setmap_terrain( data );
 }
 
 void mapgen_function_json_base::collect_setmap_terrain( terrain_coord_map &data ) const
 {
-    for( const jmapgen_setmap &sm : setmap_points ) {
+    for( const jmapgen_setmap &sm : setmap_points() ) {
         if( sm.phase() != mapgen_phase::terrain ) {
             continue;
         }
@@ -5443,7 +5610,7 @@ void mapgen_function_json_base::collect_furniture_coords(
     if( depth_limit <= 0 ) {
         return;
     }
-    objects.collect_furniture_coords( coords, parameters, depth_limit );
+    objects().collect_furniture_coords( coords, parameters, depth_limit );
 }
 
 void jmapgen_objects::collect_furniture_coords(
@@ -5702,7 +5869,7 @@ void jmapgen_objects::check_nested_overlaps(
     // Phase 2: sibling nested mapgens whose furniture/terrain overlap.
 
     struct sibling_info {
-        const jmapgen_place *where;
+        jmapgen_place where;
         std::string nest_id_str;
         point_rel_ms nest_size;
         std::set<point_rel_ms> furniture;
@@ -5749,7 +5916,7 @@ void jmapgen_objects::check_nested_overlaps(
                         const mapgen_function_json_nested &variant = *variant_pair.first;
 
                         sibling_info info;
-                        info.where = &where;
+                        info.where = where;
                         info.nest_id_str = nest_id.str();
                         info.nest_size = variant.get_mapgensize();
                         info.reliably_clears = variant.reliably_clears_furniture();
@@ -5786,8 +5953,8 @@ void jmapgen_objects::check_nested_overlaps(
                     furn_sib.furniture.empty() ) {
                     return;
                 }
-                const jmapgen_place &fw = *furn_sib.where;
-                const jmapgen_place &tw = *ter_sib.where;
+                const jmapgen_place &fw = furn_sib.where;
+                const jmapgen_place &tw = ter_sib.where;
                 for( const point_rel_ms &tc : ter_sib.terrain ) {
                     for( int tnx = tw.x.val; tnx <= tw.x.valmax; ++tnx ) {
                         for( int tny = tw.y.val; tny <= tw.y.valmax; ++tny ) {
@@ -6243,14 +6410,14 @@ ret_val<void> jmapgen_setmap::has_vehicle_collision( const mapgendata &dat,
 ret_val<void> mapgen_function_json_base::has_vehicle_collision(
     const mapgendata &dat, const tripoint_rel_ms &offset ) const
 {
-    for( const jmapgen_setmap &elem : setmap_points ) {
+    for( const jmapgen_setmap &elem : setmap_points() ) {
         const ret_val<void> has_vehicle_collision = elem.has_vehicle_collision( dat, offset );
         if( !has_vehicle_collision.success() ) {
             return has_vehicle_collision;
         }
     }
 
-    return objects.has_vehicle_collision( dat, offset );
+    return objects().has_vehicle_collision( dat, offset );
 }
 
 static ret_val<void> apply_mapgen_in_phases(
@@ -6358,7 +6525,7 @@ void mapgen_function_json::generate( mapgendata &md )
         }
     }
 
-    apply_mapgen_in_phases( md_with_params, setmap_points, objects, tripoint_rel_ms::zero,
+    apply_mapgen_in_phases( md_with_params, setmap_points(), objects(), tripoint_rel_ms::zero,
                             context_ );
 
     m->rotate( rot );
@@ -6390,7 +6557,7 @@ void mapgen_function_json_nested::nest( const mapgendata &md, const tripoint_rel
     std::string context = context_;
     context += " in ";
     context += outer_context;
-    apply_mapgen_in_phases( md_with_params, setmap_points, objects, offset, context );
+    apply_mapgen_in_phases( md_with_params, setmap_points(), objects(), offset, context );
 }
 
 /*
@@ -6408,10 +6575,10 @@ void jmapgen_objects::apply( const mapgendata &dat, mapgen_phase phase,
 {
     bool terrain_resolved = false;
 
-    auto range_at_phase = std::equal_range( objects.begin(), objects.end(), phase, compare_phases );
+    const auto range_at_phase = objects.at_phase( phase );
 
     for( auto it = range_at_phase.first; it != range_at_phase.second; ++it ) {
-        const jmapgen_obj &obj = *it;
+        const jmapgen_obj obj = *it;
         jmapgen_place where = obj.first;
         where.offset( tripoint_rel_ms( -offset.raw() ) );
         const jmapgen_piece &what = *obj.second;
@@ -7673,7 +7840,7 @@ ret_val<void> update_mapgen_function_json::update_map( const mapgendata &md,
 
     rotation_guard rot( md_with_params );
 
-    return apply_mapgen_in_phases( md_with_params, setmap_points, objects, offset, context_,
+    return apply_mapgen_in_phases( md_with_params, setmap_points(), objects(), offset, context_,
                                    verify );
 }
 
@@ -7815,17 +7982,26 @@ std::pair<std::map<ter_id, int>, std::map<furn_id, int>> get_changed_ids_from_up
     mapgendata base_fake_md( *tmp_map.cast_to_map(), mapgendata::dummy_settings );
     mapgendata fake_md( base_fake_md, mapgen_args );
     fake_md.skip = { mapgen_phase::zones };
+    fake_md.count_terrain_only = true;
 
     if( update_function->second.funcs()[0]->update_map( fake_md ).success() ) {
-        for( int z = -OVERMAP_DEPTH; z <= OVERMAP_DEPTH; z++ ) {
-            for( const tripoint_omt_ms &pos : tmp_map.points_on_zlevel( z ) ) {
-                const ter_id &ter_at_pos = tmp_map.ter( pos );
-                if( ter_at_pos != base_ter ) {
-                    terrains[ter_at_pos] += 1;
-                }
-                if( tmp_map.has_furn( pos ) ) {
-                    const furn_id &furn_at_pos = tmp_map.furn( pos );
-                    furnitures[furn_at_pos] += 1;
+        const furn_id no_furniture = furn_str_id::NULL_ID();
+        for( const std::unique_ptr<submap> &sm : tmp_map.all_submaps() ) {
+            if( sm->is_uniform() && sm->get_ter( point_sm_ms::zero ) == base_ter ) {
+                // most levels: nothing was built on them
+                continue;
+            }
+            for( int x = 0; x < SEEX; x++ ) {
+                for( int y = 0; y < SEEY; y++ ) {
+                    const point_sm_ms pos( x, y );
+                    const ter_id ter_at_pos = sm->get_ter( pos );
+                    if( ter_at_pos != base_ter ) {
+                        terrains[ter_at_pos] += 1;
+                    }
+                    const furn_id furn_at_pos = sm->get_furn( pos );
+                    if( furn_at_pos != no_furniture ) {
+                        furnitures[furn_at_pos] += 1;
+                    }
                 }
             }
         }

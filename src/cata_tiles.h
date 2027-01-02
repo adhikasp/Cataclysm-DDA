@@ -31,6 +31,7 @@
 #include "cuboid_rectangle.h"
 #include "mapdata.h"
 #include "options.h"
+#include "lazy_sprites.h"
 #include "pimpl.h"
 #include "point.h"
 #include "sdl_geometry.h"
@@ -417,12 +418,16 @@ class tileset
         // multiplier for pixel-doubling tilesets
         float tile_pixelscale = 1.0f;
 
-        std::vector<texture> tile_values;
-        std::vector<texture> shadow_tile_values;
-        std::vector<texture> night_tile_values;
-        std::vector<texture> overexposed_tile_values;
-        std::vector<texture> memory_tile_values;
-        std::vector<texture> silhouette_tile_values;
+        // mutable: with lazy_source set, a getter fills in an empty slot
+        mutable std::vector<texture> tile_values;
+        mutable std::vector<texture> shadow_tile_values;
+        mutable std::vector<texture> night_tile_values;
+        mutable std::vector<texture> overexposed_tile_values;
+        mutable std::vector<texture> memory_tile_values;
+        mutable std::vector<texture> silhouette_tile_values;
+        // Where sprites come from when they are made on first use (software
+        // renderer only), else null.
+        std::unique_ptr<lazy_sprites> lazy_source;
 
         // Descriptors recorded during JSON parsing; replayed by upload_atlases.
         std::vector<atlas_replay_descriptor> atlas_descriptors;
@@ -452,9 +457,16 @@ class tileset
         std::array<std::unordered_map<std::string, season_tile_value>, season_type::NUM_SEASONS>
         tile_ids_by_season;
 
-        static const texture *get_if_available( const size_t index,
-                                                const decltype( shadow_tile_values ) &tiles ) {
-            return index < tiles.size() ? & tiles[index] : nullptr;
+        const texture *get_if_available( const size_t index, std::vector<texture> &tiles,
+                                         const sprite_look look ) const {
+            if( index >= tiles.size() ) {
+                return nullptr;
+            }
+            texture &found = tiles[index];
+            if( lazy_source && !found.get_texture_ptr() ) {
+                found = lazy_source->make( index, look );
+            }
+            return &found;
         }
 
         friend class tileset_cache;
@@ -496,22 +508,22 @@ class tileset
         }
 
         const texture *get_tile( const size_t index ) const {
-            return get_if_available( index, tile_values );
+            return get_if_available( index, tile_values, sprite_look::normal );
         }
         const texture *get_night_tile( const size_t index ) const {
-            return get_if_available( index, night_tile_values );
+            return get_if_available( index, night_tile_values, sprite_look::night );
         }
         const texture *get_shadow_tile( const size_t index ) const {
-            return get_if_available( index, shadow_tile_values );
+            return get_if_available( index, shadow_tile_values, sprite_look::shadow );
         }
         const texture *get_overexposed_tile( const size_t index ) const {
-            return get_if_available( index, overexposed_tile_values );
+            return get_if_available( index, overexposed_tile_values, sprite_look::overexposed );
         }
         const texture *get_memory_tile( const size_t index ) const {
-            return get_if_available( index, memory_tile_values );
+            return get_if_available( index, memory_tile_values, sprite_look::memory );
         }
         const texture *get_silhouette_tile( const size_t index ) const {
-            return get_if_available( index, silhouette_tile_values );
+            return get_if_available( index, silhouette_tile_values, sprite_look::silhouette );
         }
 
         const std::unordered_set<std::string> &get_duplicate_ids() const {
@@ -569,6 +581,7 @@ class tileset
             overexposed_tile_values.clear();
             memory_tile_values.clear();
             silhouette_tile_values.clear();
+            lazy_source.reset();
         }
 
         tile_type &create_tile_type( const std::string &id, tile_type &&new_tile_type );

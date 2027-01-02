@@ -28,6 +28,10 @@ To start in half the time, set `SKIP_VERIFICATION` to `true` in
 `user/config/options.json` there: the game then does not check all its data
 again at every start. Leave it off after changing data files.
 
+For many games or long waits, `tools/agent/build-tuned` builds the game in
+`build-pgo`, tuned with a recording of how agents play (clang, lld; 23
+minutes on 12 threads with `--record`). It needs about a third less CPU than a plain build.
+
 `cdda-agent -` reads commands from stdin and stops at the first one that fails
 or is cut short. `--json` prints the raw replies.
 
@@ -66,6 +70,8 @@ or is cut short. `--json` prints the raw replies.
 | `type TEXT` | Type text into a text field |
 | `shot PATH` | Save a screenshot as PNG, or as JPG if PATH ends so |
 | `film DIR`, `film off` | From now on save a picture to DIR every 20 s of game time (2 s with enemies in view, 5 min asleep), also in the middle of long activities, and a line with the state to `DIR/frames.jsonl`. Use `cdda-agent film` to make a video of it |
+| `clone SEED DIR` | Start a second game that goes on from this very moment, with its saves and socket in DIR. Use `cdda-agent clone DIR [SEED]` for it, see below |
+| `squeeze` | Give all memory of the game to the swap, in the background. What is used comes back by itself. `start` sets `CDDA_SQUEEZE=1`, which does it once as soon as a game is loaded; `CDDA_SQUEEZE=0` keeps everything in memory |
 
 A TILE is `DX DY`, an offset from the character (`+x` is east, `+y` is south), or
 `@X,Y`, a fixed place on the map as in `pos`. Only `@X,Y` stays right after a walk.
@@ -99,6 +105,23 @@ Good to know when playing:
   much nearer.
 - To fight, walk into the enemy. Never in the open against several: they hold
   and crush, breath runs out, and without breath the weapon drops.
+
+## Many games at once: `cdda-agent clone DIR [SEED]`
+
+To try the same situation many times, load it once and clone it. A clone is a game of
+its own that goes on from this very moment, with a copy of the saves in DIR:
+
+```sh
+cdda-agent clone /tmp/try1 1
+cdda-agent clone /tmp/try2 2
+CDDA_AGENT_DIR=/tmp/try1 cdda-agent auto fight
+CDDA_AGENT_DIR=/tmp/try1 cdda-agent stop
+```
+
+It loads nothing, and the rules, which are most of the memory, exist once for all clones.
+A clone with a SEED has its own luck. Without one it starts with the luck of the game it
+came from: the same commands lead to the same result. The first game is not changed, so
+it can wait in the situation as a template. Nothing deletes DIR.
 
 ## Many turns at once: `cdda-agent auto SKILL`
 

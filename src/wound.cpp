@@ -5,6 +5,7 @@
 #include <map>
 #include <memory>
 #include <set>
+#include <unordered_map>
 #include <unordered_set>
 
 #include "bodypart.h"
@@ -43,7 +44,7 @@ static const wound_flag_id json_flag_DELETE_WOUND( "DELETE_WOUND" );
 static const wound_timer_flag_id json_flag_BANDAGED( "BANDAGED" );
 static const wound_timer_flag_id json_flag_CLEANED( "CLEANED" );
 
-static std::map<wound_type_progress_timer_id, wound_type_progress_timer> wound_timers_all;
+static std::unordered_map<wound_type_progress_timer_id, wound_type_progress_timer> wound_timers_all;
 
 void wound_type::load( const JsonObject &jo, const std::string_view & )
 {
@@ -439,7 +440,6 @@ void wound_fix::finalize()
     }
     pending_requirements.clear();
     requirements->consolidate();
-    requirement_data::finalize();
 
     for( const wound_type_id &fid : wounds_removed ) {
         const_cast<wound_type &>( *fid ).fixes.emplace( id );
@@ -503,6 +503,7 @@ void wound_type_progress_timer::deserialize( const JsonObject &jo, const std::st
     optional( jo, false, "flags", flags );
     optional( jo, false, "provides_flags", provides_flags );
     dynamic = is_dynamic;
+    is_main = has_flag( json_flag_MAIN_TIMER );
 
     // collision-free IDs for unnamed timers
     if( id.empty() || id == "none" || id == "null" ) {
@@ -693,17 +694,17 @@ int wound_type::get_limit() const
     return limit;
 }
 
-std::vector<wound_limb_score> wound_type::get_limb_scores() const
+const std::vector<wound_limb_score> &wound_type::get_limb_scores() const
 {
     return limb_scores;
 }
 
-std::vector<wound_mod_values> wound_type::get_modify_values() const
+const std::vector<wound_mod_values> &wound_type::get_modify_values() const
 {
     return mod_values;
 }
 
-std::optional<wound_periodic_message> wound_type::get_periodic_message() const
+const std::optional<wound_periodic_message> &wound_type::get_periodic_message() const
 {
     return periodic_message;
 }
@@ -872,12 +873,16 @@ void wound::deserialize( const JsonObject &jsin )
 
 float wound::healing_percentage() const
 {
-    const time_duration heal_time = get_healing_time();
+    const wound_progress_timer *const main = get_main_timer();
+    if( main == nullptr ) {
+        return 0.f;
+    }
+    const time_duration heal_time = main->duration;
     if( heal_time == calendar::INDEFINITELY_LONG_DURATION || heal_time <= 0_seconds ) {
         return 0.f;
     }
 
-    return get_healing_progress() / to_seconds<float>( heal_time );
+    return main->progress / to_seconds<float>( heal_time );
 }
 
 void wound::mod_pain( const int mod )
@@ -948,7 +953,7 @@ const wound_progress_timer *wound::get_main_timer() const
     const auto it = std::find_if( progress_timer.begin(), progress_timer.end(),
     []( const prog_timer_instance & wpt ) {
         const wound_type_progress_timer *t = get_progress_timer( wpt.first );
-        return t != nullptr && t->has_flag( json_flag_MAIN_TIMER );
+        return t != nullptr && t->is_main;
     } );
     return it != progress_timer.end() ? &it->second : nullptr;
 }

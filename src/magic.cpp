@@ -1548,7 +1548,7 @@ void spell::create_field( const tripoint_bub_ms &at, Creature &caster ) const
         map &here = get_map();
         field_entry *field = here.get_field( at, *type->field );
         if( field ) {
-            field->set_field_intensity( field->get_field_intensity() + intensity );
+            here.mod_field_intensity( at, *type->field, intensity );
         } else {
             here.add_field( at, *type->field, intensity, -duration_turns( caster ) );
         }

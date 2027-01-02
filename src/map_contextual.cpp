@@ -1036,6 +1036,7 @@ time_duration map::set_field_age( const tripoint_bub_ms &p, const field_type_id 
                                   const time_duration &age, const bool isoffset )
 {
     if( field_entry *const field_ptr = get_field( p, type ) ) {
+        unsafe_get_submap_at( p )->wake_fields();
         return field_ptr->set_field_age( ( isoffset ? field_ptr->get_field_age() : 0_turns ) + age );
     }
     return -1_turns;
@@ -1078,8 +1079,11 @@ int map::get_field_intensity( const tripoint_bub_ms &p, const field_type_id &typ
 bool map::has_field_at( const tripoint_bub_ms &p, bool check_bounds ) const
 {
     const tripoint_bub_sm sm = coords::project_to<coords::sm>( p );
-    return ( !check_bounds || inbounds( p ) ) &&
-           get_cache( p.z() ).field_cache[sm.x() + sm.y() * MAPSIZE];
+    if( check_bounds && !inbounds( p ) ) {
+        return false;
+    }
+    const level_cache *const ch = get_cache_lazy( p.z() );
+    return ch && ch->field_cache[sm.x() + sm.y() * MAPSIZE];
 }
 
 bool map::has_field_at( const tripoint_bub_ms &p, const field_type_id &type ) const
@@ -1251,6 +1255,7 @@ void map::delete_field( const tripoint_bub_ms &p, const field_type_id &field_to_
     for( auto it = curfield.begin(); it != curfield.end(); it++ ) {
         if( it->second.get_field_type() == field_to_remove ) {
             --current_submap->field_count;
+            current_submap->wake_fields();
             curfield.remove_field( it );
             set_lightmap_cache_dirty( p.z() );
             get_cache( p.z() ).field_revision = next_cache_generation();
@@ -1276,6 +1281,9 @@ void map::clear_fields( const tripoint_bub_ms &p )
 
 void map::on_field_modified( const tripoint_bub_ms &p, const field_type &fd_type )
 {
+    if( submap *const changed = unsafe_get_submap_at( p ) ) {
+        changed->wake_fields();
+    }
     invalidate_max_populated_zlev( p.z() );
     set_lightmap_cache_dirty( p.z() );
     get_cache( p.z() ).field_revision = next_cache_generation();
@@ -1843,6 +1851,9 @@ void map::rad_scorch( const tripoint_bub_ms &p, const time_duration &time_since_
 void map::decay_cosmetic_fields( const tripoint_bub_ms &p,
                                  const time_duration &time_since_last_actualize )
 {
+    if( submap *const sm = unsafe_get_submap_at( p ) ) {
+        sm->wake_fields();
+    }
     for( auto &pr : field_at( p ) ) {
         field_entry &fd = pr.second;
         const time_duration hl = fd.get_field_type().obj().half_life;

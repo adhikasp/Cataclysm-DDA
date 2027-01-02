@@ -1,0 +1,74 @@
+#!/bin/bash
+# Build the game tuned for how the agents play it, in build-pgo: about a third less CPU than a plain build.
+#
+#   tools/agent/build-tuned            build with the recorded profile (clang and lld)
+#   tools/agent/build-tuned --record   record a new profile first (23 min in all on 12 threads), best after big changes
+#
+# --record plays a copy of the game that runs in $CDDA_AGENT_DIR (default ~/.local/share/cdda-agent),
+# which must not be running; its saves are not changed. An old profile stays usable: changed functions
+# are only tuned less. Extra CMake options go in $CMAKE_ARGS.
+set -euo pipefail
+ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+PROFILE=$ROOT/build-pgo/agent.profdata
+BASE="-O2 -march=native -g0 -DNDEBUG"
+
+build() { # DIR COMPILER_FLAGS LINKER_FLAGS
+    # shellcheck disable=SC2086
+    cmake -S "$ROOT" -B "$ROOT/$1" -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+        -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+        -DCMAKE_C_FLAGS_RELWITHDEBINFO="$BASE $2" -DCMAKE_CXX_FLAGS_RELWITHDEBINFO="$BASE $2" \
+        -DCMAKE_EXE_LINKER_FLAGS="-fuse-ld=lld $3" \
+        -DTILES=ON -DUSE_SDL3=ON -DSOUND=OFF -DLOCALIZE=OFF -DCURSES=OFF -DBACKTRACE=OFF \
+        -DDYNAMIC_LINKING=ON -DTESTS=OFF -DUSE_HOME_DIR=OFF -DUSE_PREFIX_DATA_DIR=OFF \
+        ${CMAKE_ARGS:-} > /dev/null
+    nice ninja -C "$ROOT/$1" cataclysm-tiles
+}
+
+record() {
+    local from=${CDDA_AGENT_DIR:-$HOME/.local/share/cdda-agent} tmp
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' RETURN
+    cp -r --reflink=auto "$from/user" "$tmp/user"
+    build build-pgo-gen "-fprofile-generate" "-fprofile-generate"
+    # a game that is killed writes no profile, so this one ends by itself on SIGUSR1
+    printf '%s\n' '#include <signal.h>' '#include <stdlib.h>' 'static void h(int s){ exit(0); }' \
+        '__attribute__((constructor)) static void i(void){ signal(SIGUSR1,h); }' > "$tmp/end.c"
+    clang -shared -fPIC -o "$tmp/end.so" "$tmp/end.c"
+    for quiet in 20 1; do
+        play "$tmp" "$quiet"
+    done
+    mkdir -p "$ROOT/build-pgo"
+    llvm-profdata merge -o "$PROFILE" "$tmp"/*.profraw
+}
+
+play() { # DIR QUIET
+    local agent=$ROOT/tools/agent/cdda-agent pid
+    export CDDA_AGENT_DIR=$1
+    a() { timeout 120 "$agent" "$@" > /dev/null 2>&1 || true; }
+    CDDA_QUIET=$2 CDDA_SQUEEZE=0 LD_PRELOAD=$1/end.so LLVM_PROFILE_FILE=$1/$2.profraw \
+        "$agent" start --bin "$ROOT/build-pgo-gen/src/cataclysm-tiles" -- --world "${WORLD:-$(ls "$1/user/save" | head -1)}"
+    pid=$(cat "$1/pid")
+    for _ in 1 2 3; do
+        for c in state "look 30" inv gear "overmap 12" messages screen "goto @3,0" "goto @-3,0" "goto @0,3"; do
+            # shellcheck disable=SC2086
+            a $c
+        done
+        for menu in inventory map craft; do a act $menu; a key ESC ESC; done
+        a act pause 20
+        a shot "$1/shot.png"
+    done
+    a act wait
+    a pick "3 hours"
+    for _ in $(seq 25); do a key I; done # goes on when something disturbs the wait
+    a save
+    kill -USR1 "$pid"
+    for _ in $(seq 300); do [ -d "/proc/$pid" ] || break; sleep .1; done
+}
+
+[ "${1:-}" = --record ] && record
+if [ ! -f "$PROFILE" ]; then
+    echo "no profile yet, run $0 --record" >&2
+    exit 1
+fi
+build build-pgo "-flto=thin -fprofile-use=$PROFILE -Wno-profile-instr-unprofiled -Wno-profile-instr-out-of-date -Wno-backend-plugin" \
+    "-flto=thin -Wl,--thinlto-jobs=6 -Wl,--thinlto-cache-dir=$ROOT/build-pgo/lto-cache -Wl,--gc-sections -Wl,--icf=safe"

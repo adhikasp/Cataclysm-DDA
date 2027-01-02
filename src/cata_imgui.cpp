@@ -264,6 +264,10 @@ RGBTuple color_loader<RGBTuple>::from_rgb( const int r, const int g, const int b
 #include "sdltiles.h"
 #include "sdl_wrappers.h"
 #include "font_loader.h"
+#include "mmap_file.h"
+#include <filesystem>
+#include <map>
+#include <memory>
 #include <imgui/imgui_impl_sdl3.h>
 #include <imgui/imgui_impl_sdlrenderer3.h>
 
@@ -361,6 +365,21 @@ void cataimgui::client::destroy_backend_device_objects() const
 #endif
 
 
+// Font files mapped instead of read: they are tens of megabytes, of which only the glyphs
+// that get drawn are needed.
+static std::shared_ptr<const mmap_file> font_file( const std::string &path )
+{
+    // ImGui needs the data for as long as its context exists, which may be past the destruction
+    // of statics, so this is never destroyed
+    static std::map<std::string, std::shared_ptr<const mmap_file>> &files =
+                *new std::map<std::string, std::shared_ptr<const mmap_file>>();
+    std::shared_ptr<const mmap_file> &file = files[path];
+    if( !file ) {
+        file = mmap_file::map_file( std::filesystem::u8path( path ) );
+    }
+    return file;
+}
+
 // Load all fonts that exist in typefaces list
 // - typefaces is a list of paths.
 static void load_font( ImGuiIO &io, const std::vector<font_config> &typefaces,
@@ -388,7 +407,15 @@ static void load_font( ImGuiIO &io, const std::vector<font_config> &typefaces,
         }
         config.MergeMode = !first;
         config.FontLoaderFlags = it->imgui_config();
-        if( io.Fonts->AddFontFromFileTTF( it->path.c_str(), font_size, &config ) != nullptr ) {
+        const std::shared_ptr<const mmap_file> file = font_file( it->path );
+        if( !file ) {
+            printf( "Font file '%s' cannot be read.\n", it->path.c_str() );
+            continue;
+        }
+        config.FontDataOwnedByAtlas = false;
+        // ImGui takes the data as non-const for historical reasons, it does not write to it
+        if( io.Fonts->AddFontFromMemoryTTF( const_cast<void *>( file->base() ),
+                                            static_cast<int>( file->len() ), font_size, &config ) != nullptr ) {
             first = false;
         }
     }
@@ -619,7 +646,7 @@ void cataimgui::client::end_frame()
     ImGui::Render();
     // A watcher write can land after the outer-boundary drain passed but before
     // this paint. The draw list is finalized; skip only the backend paint.
-    if( !renderer_should_abort_frame() && unbind_sprite_shader() ) {
+    if( !painting_unseen() && !renderer_should_abort_frame() && unbind_sprite_shader() ) {
         ImGui_ImplSDLRenderer3_RenderDrawData( ImGui::GetDrawData(), sdl_renderer.get() );
     }
     ImGuiIO &io = ImGui::GetIO();

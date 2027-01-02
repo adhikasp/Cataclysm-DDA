@@ -528,9 +528,7 @@ void overmap::unserialize( const JsonObject &jsobj )
                         }
                     }
                     count--;
-                    set_passable( project_combine( loc, tripoint_om_omt( i, j, z - OVERMAP_HEIGHT ) ),
-                                  tmp_otid->get_type_id()->default_map_data );
-                    layer[z].terrain[i][j] = tmp_otid;
+                    layer[z].terrain.set( i, j, tmp_otid );
                 }
             }
         }
@@ -870,7 +868,7 @@ void overmap::unserialize_omap( const JsonValue &jsin, const cata_path &json_pat
                         }
                     }
                     count--;
-                    layer[z + OVERMAP_DEPTH].terrain[i][j] = tmp_otid;
+                    layer[z + OVERMAP_DEPTH].terrain.set( i, j, tmp_otid );
                     if( tmp_otid == oter_lake_shore || tmp_otid == oter_lake_surface ) {
                         lake_points.emplace_back( i, j, z );
                     }
@@ -914,7 +912,7 @@ void overmap::unserialize_omap( const JsonValue &jsin, const cata_path &json_pat
                 ter_set( tripoint_om_omt( p.xy(), z ), oter_lake_water_cube );
             }
             ter_set( tripoint_om_omt( p.xy(), lake_depth ), oter_lake_bed );
-            layer[p.z() + OVERMAP_DEPTH].terrain[p.x()][p.y()] = oter_lake_surface;
+            layer[p.z() + OVERMAP_DEPTH].terrain.set( p.xy(), oter_lake_surface );
         }
     }
     std::unordered_set<tripoint_om_omt> ocean_set;
@@ -944,7 +942,7 @@ void overmap::unserialize_omap( const JsonValue &jsin, const cata_path &json_pat
                 ter_set( tripoint_om_omt( p.xy(), z ), oter_ocean_water_cube );
             }
             ter_set( tripoint_om_omt( p.xy(), ocean_depth ), oter_ocean_bed );
-            layer[p.z() + OVERMAP_DEPTH].terrain[p.x()][p.y()] = oter_ocean_surface;
+            layer[p.z() + OVERMAP_DEPTH].terrain.set( p.xy(), oter_ocean_surface );
         }
     }
     std::unordered_set<tripoint_om_omt> forest_set;
@@ -970,14 +968,14 @@ void overmap::unserialize_omap( const JsonValue &jsin, const cata_path &json_pat
     }
 }
 
-template<typename MdArray>
-static void unserialize_array_from_compacted_sequence( JsonArray &ja, MdArray &array )
+template<typename Grid>
+static void unserialize_array_from_compacted_sequence( JsonArray &ja, Grid &array )
 {
     int count = 0;
-    using Value = typename MdArray::value_type;
+    using Value = typename Grid::value_type;
     Value value = Value();
-    for( size_t j = 0; j < MdArray::size_y; ++j ) {
-        for( size_t i = 0; i < MdArray::size_x; ++i ) {
+    for( size_t j = 0; j < Grid::size_y; ++j ) {
+        for( size_t i = 0; i < Grid::size_x; ++i ) {
             if( count == 0 ) {
                 JsonArray sequence = ja.next_array();
                 sequence.read_next( value );
@@ -987,7 +985,7 @@ static void unserialize_array_from_compacted_sequence( JsonArray &ja, MdArray &a
                 }
             }
             count--;
-            array[i][j] = value;
+            array.set( i, j, value );
         }
     }
 }
@@ -1009,13 +1007,13 @@ void overmap::unserialize_view( const JsonObject &jsobj )
             for( int z = 0; z < OVERMAP_LAYERS; ++z ) {
                 JsonArray visible_by_z_json = visible_json.next_array();
                 if( savegame_loading_version < 34 ) {
-                    cata::mdarray<bool, point_om_omt> old_vision;
+                    cata::uniform_grid<bool, point_om_omt> old_vision;
                     unserialize_array_from_compacted_sequence( visible_by_z_json, old_vision );
                     for( int y = 0; y < OMAPY; ++y ) {
                         for( int x = 0; x < OMAPX; ++x ) {
                             point_om_omt idx( x, y );
-                            layer[z].visible[idx] = old_vision[idx] ? om_vision_level::full :
-                                                    om_vision_level::unseen;
+                            layer[z].visible.set( idx, old_vision[idx] ? om_vision_level::full :
+                                                  om_vision_level::unseen );
                         }
                     }
                 } else {
@@ -1086,15 +1084,15 @@ void overmap::unserialize_view( const JsonObject &jsobj )
         }
     }
 }
-template<typename MdArray>
-static void serialize_enum_array_to_compacted_sequence( JsonOut &json, const MdArray &array )
+template<typename Grid>
+static void serialize_enum_array_to_compacted_sequence( JsonOut &json, const Grid &array )
 {
-    using enum_type = typename MdArray::value_type;
+    using enum_type = typename Grid::value_type;
     int count = 0;
     enum_type lastval = enum_traits<enum_type>::last;
-    for( size_t j = 0; j < MdArray::size_y; ++j ) {
-        for( size_t i = 0; i < MdArray::size_x; ++i ) {
-            const enum_type value = array[i][j];
+    for( size_t j = 0; j < Grid::size_y; ++j ) {
+        for( size_t i = 0; i < Grid::size_x; ++i ) {
+            const enum_type value = array.at( i, j );
             if( value == lastval ) {
                 ++count;
                 continue;
@@ -1113,17 +1111,17 @@ static void serialize_enum_array_to_compacted_sequence( JsonOut &json, const MdA
     json.end_array();
 }
 
-template<typename MdArray>
-static void serialize_array_to_compacted_sequence( JsonOut &json, const MdArray &array )
+template<typename Grid>
+static void serialize_array_to_compacted_sequence( JsonOut &json, const Grid &array )
 {
-    static_assert( std::is_same_v<typename MdArray::value_type, bool>,
+    static_assert( std::is_same_v<typename Grid::value_type, bool>,
                    "This implementation assumes bool, in that the initial value of lastval has "
                    "to not be a valid value of the content" );
     int count = 0;
     int lastval = -1;
-    for( size_t j = 0; j < MdArray::size_y; ++j ) {
-        for( size_t i = 0; i < MdArray::size_x; ++i ) {
-            const int value = array[i][j];
+    for( size_t j = 0; j < Grid::size_y; ++j ) {
+        for( size_t i = 0; i < Grid::size_x; ++i ) {
+            const int value = array.at( i, j );
             if( value != lastval ) {
                 if( count ) {
                     json.write( count );
@@ -1285,7 +1283,7 @@ void overmap::serialize( std::ostream &fout ) const
         for( int j = 0; j < OMAPY; j++ ) {
             // NOLINTNEXTLINE(modernize-loop-convert)
             for( int i = 0; i < OMAPX; i++ ) {
-                oter_id t = layer_terrain[i][j];
+                oter_id t = layer_terrain.at( i, j );
                 if( t != last_tertype ) {
                     if( count ) {
                         json.write( count );
@@ -1316,13 +1314,13 @@ void overmap::serialize( std::ostream &fout ) const
         for( tripoint_om_omt entry_location{ 0, 0, z - OVERMAP_HEIGHT };
              entry_location.y() < 180; entry_location.y()++ ) {
             for( entry_location.x() = 0; entry_location.x() < 180; entry_location.x()++ ) {
-                std::shared_ptr<map_data_summary> summary = layer[z].map_cache[ entry_location.xy() ];
-                // We don't serialize placeholders, we regenerate them from the ter for their location.
-                if( summary->placeholder ) {
+                // Places without real map data use the placeholder of their terrain.
+                const auto summary = layer[z].map_cache.find( entry_location.xy() );
+                if( summary == layer[z].map_cache.end() ) {
                     continue;
                 }
                 json.write( entry_location );
-                json.write( base64_encode_bitset( summary->passable ) );
+                json.write( base64_encode_bitset( summary->second->passable ) );
             }
         }
     }

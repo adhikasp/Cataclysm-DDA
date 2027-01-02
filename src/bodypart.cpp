@@ -1376,7 +1376,7 @@ bool bodypart::is_within_wound_limit_for_bp( wound_type_id wound_id ) const
         return true;
     }
 
-    const std::vector present_wounds = get_wounds();
+    const std::vector<wound> &present_wounds = get_wounds();
     const int amount = std::count_if( present_wounds.begin(),
     present_wounds.end(), [wound_id]( const wound & wd ) {
         return wd.type == wound_id;

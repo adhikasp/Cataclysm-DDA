@@ -73,7 +73,9 @@ bool map::has_floor_gap_flag( const ter_t &terrain ) const
 void map::set_transparency_cache_dirty( const int zlev )
 {
     if( inbounds_z( zlev ) ) {
-        get_cache( zlev ).transparency_cache_dirty.set();
+        if( level_cache *ch = cache_to_mark( zlev ) ) {
+            ch->transparency_cache_dirty.set();
+        }
         scene_build_pending = true;
         set_lightmap_cache_dirty_below( zlev );
         bump_geometry_revision( zlev );
@@ -84,7 +86,9 @@ void map::set_transparency_cache_dirty( const tripoint_bub_ms &p, bool field )
 {
     if( inbounds( p ) ) {
         const tripoint_bub_sm smp = coords::project_to<coords::sm>( p );
-        get_cache( smp.z() ).transparency_cache_dirty.set( smp.x() * MAPSIZE + smp.y() );
+        if( level_cache *ch = cache_to_mark( smp.z() ) ) {
+            ch->transparency_cache_dirty.set( smp.x() * MAPSIZE + smp.y() );
+        }
         scene_build_pending = true;
         set_lightmap_cache_dirty_below( smp.z() );
         if( !field ) {
@@ -97,7 +101,9 @@ void map::set_transparency_cache_dirty( const tripoint_bub_ms &p, bool field )
 void map::set_outside_cache_dirty( const int zlev )
 {
     if( inbounds_z( zlev ) ) {
-        get_cache( zlev ).outside_cache_dirty = true;
+        if( level_cache *ch = cache_to_mark( zlev ) ) {
+            ch->outside_cache_dirty = true;
+        }
         scene_build_pending = true;
         set_lightmap_cache_dirty_below( zlev );
     }
@@ -106,7 +112,9 @@ void map::set_outside_cache_dirty( const int zlev )
 void map::set_floor_cache_dirty( const int zlev )
 {
     if( inbounds_z( zlev ) ) {
-        get_cache( zlev ).floor_cache_dirty = true;
+        if( level_cache *ch = cache_to_mark( zlev ) ) {
+            ch->floor_cache_dirty = true;
+        }
         scene_build_pending = true;
         set_lightmap_cache_dirty_below( zlev );
         bump_geometry_revision( zlev );
@@ -116,8 +124,10 @@ void map::set_floor_cache_dirty( const int zlev )
 void map::bump_geometry_revision( const int zlev )
 {
     if( inbounds_z( zlev ) ) {
-        get_cache( zlev ).geometry_revision = next_cache_generation();
-        last_scene_change = get_cache( zlev ).geometry_revision;
+        last_scene_change = next_cache_generation();
+        if( level_cache *ch = cache_to_mark( zlev ) ) {
+            ch->geometry_revision = last_scene_change;
+        }
     }
 }
 

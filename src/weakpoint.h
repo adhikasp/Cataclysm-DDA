@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "calendar.h"
+#include "shared_vector.h"
 #include "translation.h"
 #include "type_id.h"
 
@@ -191,7 +192,8 @@ struct weakpoints {
     weakpoints_id id;
     std::vector<std::pair<weakpoints_id, mod_id>> src;
     // List of weakpoints. Each weakpoint should have a unique id.
-    std::vector<weakpoint> weakpoint_list;
+    // Shared between all the monsters that use the same sets.
+    cata::shared_vector<weakpoint> weakpoint_list;
     // Default weakpoint to return.
     weakpoint default_weakpoint;
     // TODO: make private

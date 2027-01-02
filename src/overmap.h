@@ -38,6 +38,7 @@
 #include "mapgendata.h"
 #include "mdarray.h"
 #include "memory_fast.h"
+#include "uniform_grid.h"
 #include "mongroup.h"
 #include "omdata.h"
 #include "output.h"
@@ -216,10 +217,12 @@ struct enum_traits<om_vision_level> {
 };
 
 struct map_layer {
-    cata::mdarray<oter_id, point_om_omt> terrain;
-    cata::mdarray<om_vision_level, point_om_omt> visible;
-    cata::mdarray<bool, point_om_omt> explored;
-    cata::mdarray<std::shared_ptr<map_data_summary>, point_om_omt> map_cache;
+    cata::uniform_grid<oter_id, point_om_omt> terrain;
+    cata::uniform_grid<om_vision_level, point_om_omt> visible;
+    cata::uniform_grid<bool, point_om_omt> explored;
+    // Passability of the places that have real map data. Every other place uses the placeholder
+    // that belongs to its terrain, which is not stored.
+    std::unordered_map<point_om_omt, std::shared_ptr<map_data_summary>> map_cache;
     std::vector<om_note> notes;
     std::vector<om_map_extra> extras;
 };
@@ -551,7 +554,6 @@ class overmap
         void set_passable( const tripoint_abs_omt &p, const std::bitset<24 * 24> &new_passable );
     private:
         void set_passable( const tripoint_abs_omt &p, std::shared_ptr<map_data_summary> new_passable );
-        void set_passable( const tripoint_abs_omt &p, string_id<map_data_summary> new_passable );
         std::optional<tripoint_om_ms> find_open_space_in_submap( const tripoint_om_ms &submap_origin,
                 point_rel_ms &cursor );
     public:

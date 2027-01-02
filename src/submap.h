@@ -308,6 +308,14 @@ class submap
         active_item_cache active_items;
 
         int field_count = 0;
+        // While every field here only ages towards a known moment, map::process_fields leaves the
+        // submap alone until fields_idle_until and adds the turns since fields_idle_since then.
+        // Whatever changes a field has to call wake_fields().
+        time_point fields_idle_since = calendar::turn_zero; // NOLINT(cata-serialize)
+        time_point fields_idle_until = calendar::turn_zero; // NOLINT(cata-serialize)
+        void wake_fields() {
+            fields_idle_until = calendar::turn_zero;
+        }
         time_point last_touched = calendar::turn_zero;
         bool reverted = false; // NOLINT(cata-serialize)
         // This tracks that a submap was edited outside of mapgen, and that it should be

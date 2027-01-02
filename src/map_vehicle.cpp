@@ -1143,7 +1143,12 @@ optional_vpart_position map::veh_at( const tripoint_abs_ms &p ) const
 
 optional_vpart_position map::veh_at( const tripoint_bub_ms &p ) const
 {
-    if( !inbounds( p ) || !const_cast<map *>( this )->get_cache( p.z() ).get_veh_in_active_range() ) {
+    if( !inbounds( p ) ) {
+        return optional_vpart_position( std::nullopt );
+    }
+    // a level without a cache has no vehicles
+    const level_cache *const ch = get_cache_lazy( p.z() );
+    if( !ch || !ch->get_veh_in_active_range() ) {
         return optional_vpart_position( std::nullopt );
     }
 
@@ -1158,13 +1163,13 @@ optional_vpart_position map::veh_at( const tripoint_bub_ms &p ) const
 const vehicle *map::veh_at_internal( const tripoint_bub_ms &p, int &part_num ) const
 {
     // This function is called A LOT. Move as much out of here as possible.
-    const level_cache &ch = get_cache( p.z() );
-    if( !ch.get_veh_in_active_range() || !ch.get_veh_exists_at( p ) ) {
+    const level_cache *const cache = get_cache_lazy( p.z() );
+    if( !cache || !cache->get_veh_in_active_range() || !cache->get_veh_exists_at( p ) ) {
         part_num = -1;
         return nullptr; // Clear cache indicates no vehicle. This should optimize a great deal.
     }
 
-    std::pair<vehicle *, int> ret = ch.get_veh_cached_parts( p );
+    std::pair<vehicle *, int> ret = cache->get_veh_cached_parts( p );
     if( ret.first ) {
         part_num = ret.second;
         return ret.first;

@@ -157,6 +157,9 @@ class mapgendata
 
         std::vector<mapgen_phase> skip;
 
+        /** Only terrain and furniture will be looked at: don't make items and monsters. */
+        bool count_terrain_only = false;
+
         /**
          * Creates a copy of this mapgen data, but stores a different @ref terrain_type.
          * Useful when you want to create a base map (e.g. forest/field/river), that gets

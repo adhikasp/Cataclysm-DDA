@@ -43,12 +43,12 @@
 void map::set_seen_cache_dirty( const tripoint_bub_ms &change_location )
 {
     if( inbounds( change_location ) ) {
-        level_cache &cache = get_cache( change_location.z() );
-        if( cache.seen_cache_dirty ) {
+        level_cache *cache = cache_to_mark( change_location.z() );
+        if( !cache || cache->seen_cache_dirty ) {
             return;
         }
         if( cast_reached( change_location ) ) {
-            cache.seen_cache_dirty = true;
+            cache->seen_cache_dirty = true;
         }
     }
 }
@@ -56,14 +56,19 @@ void map::set_seen_cache_dirty( const tripoint_bub_ms &change_location )
 void map::set_seen_cache_dirty( const int zlevel )
 {
     if( inbounds_z( zlevel ) ) {
-        level_cache &cache = get_cache( zlevel );
-        cache.seen_cache_dirty = true;
+        if( level_cache *cache = cache_to_mark( zlevel ) ) {
+            cache->seen_cache_dirty = true;
+        }
     }
 }
 
 bool map::cast_reached( const tripoint_bub_ms &p ) const
 {
-    const level_cache &ch = get_cache_ref( p.z() );
+    const level_cache *cache = get_cache_lazy( p.z() );
+    if( !cache ) {
+        return false;
+    }
+    const level_cache &ch = *cache;
     return ch.seen_cache[p.x()][p.y()] > 0.0f || ch.camera_cache[p.x()][p.y()] > 0.0f ||
            ch.ledge_hidden[p.x()][p.y()];
 }
@@ -71,7 +76,9 @@ bool map::cast_reached( const tripoint_bub_ms &p ) const
 void map::set_lightmap_cache_dirty( const int zlev )
 {
     if( inbounds_z( zlev ) ) {
-        get_cache( zlev ).lightmap_dirty = true;
+        if( level_cache *ch = cache_to_mark( zlev ) ) {
+            ch->lightmap_dirty = true;
+        }
     }
 }
 
@@ -79,7 +86,9 @@ void map::set_lightmap_cache_dirty_below( const int zlev )
 {
     for( int z = zlev; z >= -OVERMAP_DEPTH; z-- ) {
         if( inbounds_z( z ) ) {
-            get_cache( z ).lightmap_dirty = true;
+            if( level_cache *ch = cache_to_mark( z ) ) {
+                ch->lightmap_dirty = true;
+            }
         }
     }
 }

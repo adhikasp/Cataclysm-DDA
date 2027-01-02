@@ -1161,12 +1161,44 @@ static item_group_id get_unique_group_id()
     }
 }
 
+item_group::inline_group_log *item_group::inline_group_log::current = nullptr;
+
+item_group::inline_group_log::inline_group_log( std::vector<item_group_id> &ids, bool replay ) :
+    ids( ids ), replay( replay ), outer( current )
+{
+    current = this;
+}
+
+item_group::inline_group_log::~inline_group_log()
+{
+    current = outer;
+}
+
 item_group_id item_group::load_item_group( const JsonValue &value,
         const std::string &default_subtype, const std::string &context )
 {
     if( value.test_string() ) {
         return item_group_id( value.get_string() );
-    } else if( value.test_object() ) {
+    }
+
+    inline_group_log *const log = inline_group_log::current;
+    if( log && ( value.test_object() || value.test_array() ) ) {
+        if( log->replay && log->next < log->ids.size() ) {
+            return log->ids[log->next++];
+        }
+        // Groups inside of this one belong to it, only the outermost is logged.
+        inline_group_log::current = nullptr;
+        const on_out_of_scope restore( [log]() {
+            inline_group_log::current = log;
+        } );
+        const item_group_id group = load_item_group( value, default_subtype, context );
+        if( !log->replay ) {
+            log->ids.push_back( group );
+        }
+        return group;
+    }
+
+    if( value.test_object() ) {
         item_group_id group = get_unique_group_id();
 
         JsonObject jo = value.get_object();

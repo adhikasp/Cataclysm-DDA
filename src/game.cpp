@@ -1093,7 +1093,7 @@ vehicle *game::place_vehicle_nearby(
 
     std::vector<std::string> search_types = omt_search_types;
     if( search_types.empty() ) {
-        const vehicle &veh = *id->blueprint;
+        const vehicle &veh = id->get_blueprint();
         std::vector<std::string> water_types = { "river", "lake", "ocean" };
         std::vector<std::string> land_types = { "road", "field" };
         if( veh.max_ground_velocity( here ) == 0 && veh.can_float( here ) ) {

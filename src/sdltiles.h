@@ -53,6 +53,12 @@ extern int fontwidth;
 void load_tileset();
 void rescale_tileset( int size );
 bool save_screenshot( const std::string &file_path );
+/**
+ * True while the game runs hidden for an agent and no picture is being taken.
+ * What is drawn then reaches nobody: windows, map memory and menus are kept up
+ * to date, but no pixel is painted.
+ */
+bool painting_unseen();
 void toggle_fullscreen_window();
 
 struct window_dimensions {

@@ -717,7 +717,9 @@ public:
 	{
 		const skipfield_type adaptive_size = static_cast<skipfield_type>(((sizeof(colony) + sizeof(group)) * 2) / sizeof(aligned_element_struct));
 		const skipfield_type max_block_capacity = block_capacity_default_max(); // Necessary to check against in situations with > 64bit pointer sizes and small sizeof(T)
-		return std::max(static_cast<skipfield_type>(8), std::min(adaptive_size, max_block_capacity));
+		// CDDA: most tiles with items hold one or two, and an item is big.
+		const skipfield_type smallest = sizeof(element_type) > 128 ? 3 : 8;
+		return std::max(smallest, std::min(adaptive_size, max_block_capacity));
 	}
 
 

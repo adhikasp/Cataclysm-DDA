@@ -25,6 +25,7 @@
 #include "enums.h" // point
 #include "explosion.h"
 #include "flat_set.h"
+#include "shared_vector.h"
 #include "flexbuffer_json.h"
 #include "game_constants.h"
 #include "global_vars.h"
@@ -394,7 +395,7 @@ struct armor_portion_data {
     static constexpr units::volume volume_per_encumbrance = 250_ml; // NOLINT(cata-serialize)
 
     // descriptors used to infer encumbrance
-    std::vector<encumbrance_modifier> encumber_modifiers;
+    cata::shared_vector<encumbrance_modifier> encumber_modifiers;
 
     // How much this piece encumbers the player.
     int encumber = 0;
@@ -430,15 +431,15 @@ struct armor_portion_data {
      * What materials this portion is made of, for armor purposes.
      * Includes material portion and thickness.
      */
-    std::vector<part_material> materials;
+    cata::shared_vector<part_material> materials;
 
     // Where does this cover if any
     std::optional<body_part_set> covers;
 
-    std::set<sub_bodypart_id> sub_coverage;
+    cata::shared_flat_set<sub_bodypart_id> sub_coverage;
 
     // What layer does it cover if any
-    std::set<layer_level> layers;
+    cata::shared_flat_set<layer_level> layers;
 
     // these are pre-calc values to save us time later
 

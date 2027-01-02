@@ -5588,12 +5588,9 @@ units::temperature_delta Character::floor_item_warmth( const tripoint_bub_ms &po
 
     const auto warm = [&item_warmth]( const auto & stack ) {
         for( const item &elem : stack ) {
-            if( !elem.is_armor() ) {
-                continue;
-            }
             // Items that are big enough and covers the torso are used to keep warm.
             // Smaller items don't do as good a job
-            if( elem.volume() > 250_ml &&
+            if( elem.is_armor() && elem.volume() > 250_ml &&
                 ( elem.covers( body_part_torso ) || elem.covers( body_part_leg_l ) ||
                   elem.covers( body_part_leg_r ) ) ) {
                 item_warmth += 0.12_C_delta * elem.get_warmth() * ( elem.volume() / 2500_ml );

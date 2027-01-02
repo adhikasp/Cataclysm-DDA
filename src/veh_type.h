@@ -517,8 +517,7 @@ struct vehicle_item_spawn {
 };
 
 /**
- * Prototype of a vehicle. The blueprint member is filled in during the finalizing, before that it
- * is a nullptr. Creating a new vehicle copies the blueprint vehicle.
+ * Prototype of a vehicle. Creating a new vehicle copies the blueprint vehicle.
  */
 struct vehicle_prototype {
     public:
@@ -558,11 +557,18 @@ struct vehicle_prototype {
         std::vector<zone_def> zone_defs;
         std::vector<std::pair<vproto_id, mod_id>> src;
 
-        shared_ptr_fast<vehicle> blueprint;
+        /**
+         * The vehicle that new ones are copied from.  Built when it is first needed: few of the
+         * prototypes are used in one session.
+         */
+        const vehicle &get_blueprint() const;
 
         void load( const JsonObject &jo, std::string_view src );
         static void save_vehicle_as_prototype( const vehicle &veh, JsonOut &json );
     private:
+        mutable shared_ptr_fast<vehicle> blueprint;
+        friend void vehicles::finalize_prototypes();
+
         bool was_loaded = false; // used by generic_factory
         friend class generic_factory<vehicle_prototype>;
         friend struct mod_tracker;

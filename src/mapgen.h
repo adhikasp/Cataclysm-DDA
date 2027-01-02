@@ -3,6 +3,8 @@
 #define CATA_SRC_MAPGEN_H
 
 #include <cstddef>
+#include <cstdint>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <set>
@@ -56,6 +58,8 @@ class mapgen_function
         virtual void setup() { } // throws
         virtual void finalize_parameters() { }
         virtual void check() const { }
+        /** Frees what can be read again from the JSON data when it is needed. */
+        virtual void release_placements() { }
         virtual void check_consistent_with( const oter_t & ) const { }
         virtual bool expects_predecessor() const {
             return false;
@@ -379,6 +383,82 @@ class mapgen_palette
 
 using terrain_coord_map = std::map<point_rel_ms, std::set<ter_str_id>>;
 
+/**
+ * List of where to place something and what to place.
+ *
+ * There are millions of these, nearly all for a single cell with a piece shared by many cells.
+ * Once loaded they are packed to 8 bytes each, and unpacked one at a time while iterating.
+ */
+class jmapgen_placement_list
+{
+    public:
+        using piece_ptr = shared_ptr_fast<const jmapgen_piece>;
+        struct placement {
+            jmapgen_place first;
+            const piece_ptr &second;
+        };
+        class const_iterator
+        {
+            public:
+                using iterator_category = std::input_iterator_tag;
+                using value_type = placement;
+                using difference_type = std::ptrdiff_t;
+                using pointer = const placement *;
+                using reference = placement;
+
+                const_iterator( const jmapgen_placement_list &list, size_t index )
+                    : list( &list ), index( index ) {}
+                placement operator*() const {
+                    return list->get( index );
+                }
+                const_iterator &operator++() {
+                    ++index;
+                    return *this;
+                }
+                bool operator==( const const_iterator &rhs ) const {
+                    return index == rhs.index;
+                }
+                bool operator!=( const const_iterator &rhs ) const {
+                    return index != rhs.index;
+                }
+            private:
+                const jmapgen_placement_list *list;
+                size_t index;
+        };
+
+        void add( const jmapgen_place &place, const piece_ptr &piece );
+        /** Sorts by phase, keeping the order within a phase, and packs. */
+        void finalize();
+
+        size_t size() const {
+            return packed.size() + loading.size();
+        }
+        placement get( size_t index ) const;
+        const_iterator begin() const {
+            return const_iterator( *this, 0 );
+        }
+        const_iterator end() const {
+            return const_iterator( *this, size() );
+        }
+        /** Everything to be placed in the given phase. Only valid after finalize(). */
+        std::pair<const_iterator, const_iterator> at_phase( mapgen_phase phase ) const;
+    private:
+        struct packed_placement {
+            int16_t x;
+            int16_t y;
+            // Index into pieces, or into uncommon if the highest bit is set.
+            uint32_t ref;
+        };
+        static constexpr uint32_t is_uncommon = uint32_t{ 1 } << 31;
+
+        // What has been added since the last finalize().
+        std::vector<std::pair<jmapgen_place, piece_ptr>> loading;
+        std::vector<packed_placement> packed;
+        std::vector<piece_ptr> pieces;
+        // Ranges, other z-levels and repeats, with an index into pieces.
+        std::vector<std::pair<jmapgen_place, uint32_t>> uncommon;
+};
+
 struct jmapgen_objects {
 
         jmapgen_objects( const tripoint_rel_ms &offset, const point_rel_ms &mapsize,
@@ -405,6 +485,8 @@ struct jmapgen_objects {
                            const std::string &context );
 
         void finalize();
+        /** Drops the placements but keeps the bounds, which can differ from those of the mapgen. */
+        void release();
         void check( const std::string &context, const mapgen_parameters & ) const;
 
         void merge_parameters_into( mapgen_parameters &, const std::string &outer_context ) const;
@@ -443,8 +525,8 @@ struct jmapgen_objects {
         /**
          * Combination of where to place something and what to place.
          */
-        using jmapgen_obj = std::pair<jmapgen_place, shared_ptr_fast<const jmapgen_piece> >;
-        std::vector<jmapgen_obj> objects;
+        using jmapgen_obj = jmapgen_placement_list::placement;
+        jmapgen_placement_list objects;
         tripoint_rel_ms m_offset;
         point_rel_ms mapgensize;
         point_rel_ms total_size;
@@ -484,11 +566,28 @@ class mapgen_function_json_base
 
         // For static sibling overlap checks
         const jmapgen_objects &jmapgen_objects_for_check() const {
-            return objects;
+            return objects();
         }
+
+        /**
+         * Frees the placements, which take most of the memory of a mapgen.  Few of the
+         * thousands of mapgens are ever used in one session; those read them again from
+         * the JSON data on their first use.
+         */
+        void release_json_placements();
 
     private:
         JsonObject jsobj;
+        // The item groups that were defined inside this mapgen, in the order of loading.
+        std::vector<item_group_id> inline_item_groups;
+        bool released = false;
+        bool reloading = false;
+        void reload_placements();
+        void ensure_placements() const {
+            if( released ) {
+                const_cast<mapgen_function_json_base *>( this )->reload_placements();
+            }
+        }
     protected:
         mapgen_function_json_base( JsonObject &&jsobj, const std::string &context );
         virtual ~mapgen_function_json_base();
@@ -512,9 +611,18 @@ class mapgen_function_json_base
         point_rel_ms mapgensize;
         tripoint_rel_ms m_offset;
         point_rel_ms total_size;
-        std::vector<jmapgen_setmap> setmap_points;
+        // Only for loading, everything else has to use the functions below.
+        std::vector<jmapgen_setmap> setmap_points_;
+        jmapgen_objects objects_;
 
-        jmapgen_objects objects;
+        const std::vector<jmapgen_setmap> &setmap_points() const {
+            ensure_placements();
+            return setmap_points_;
+        }
+        const jmapgen_objects &objects() const {
+            ensure_placements();
+            return objects_;
+        }
 
         mapgen_parameters parameters;
 };
@@ -525,6 +633,9 @@ class mapgen_function_json : public mapgen_function_json_base, public virtual ma
         void setup() override;
         void finalize_parameters() override;
         void check() const override;
+        void release_placements() override {
+            release_json_placements();
+        }
         void check_consistent_with( const oter_t & ) const override;
         bool expects_predecessor() const override;
         void generate( mapgendata & ) override;
@@ -655,7 +766,9 @@ bool has_update_mapgen_for( const update_mapgen_id & );
 /*
  * Sets the above after init, and initializes mapgen_function_json instances as well
  */
-void calculate_mapgen_weights(); // throws
+void calculate_mapgen_weights();
+/** Frees the placements of all mapgens, see mapgen_function_json_base::release_json_placements */
+void release_mapgen_placements(); // throws
 
 void check_mapgen_definitions();
 

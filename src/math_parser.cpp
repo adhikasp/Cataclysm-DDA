@@ -500,8 +500,8 @@ class math_exp::math_exp_impl
 
             op_ctxt( op_t op_, std::string_view pos_ ): op( op_ ), pos( pos_ ) {};
         };
-        std::stack<op_ctxt> ops;
-        std::stack<thingie> output;
+        std::stack<op_ctxt, std::vector<op_ctxt>> ops;
+        std::stack<thingie, std::vector<thingie>> output;
         struct arity_t {
             enum class type_t {
                 func = 0,
@@ -522,7 +522,7 @@ class math_exp::math_exp_impl
                 return type == type_t::func || type == type_t::array;
             }
         };
-        std::stack<arity_t> arity;
+        std::stack<arity_t, std::vector<arity_t>> arity;
         thingie tree{ 0.0 };
         std::string_view parse_position;
         parse_state state;
@@ -625,7 +625,10 @@ void math_exp::math_exp_impl::_parse( std::string_view str )
     if( output.size() != 1 ) {
         throw math::internal_error( "Invalid expression.  That's all we know.  Blame andrei." );
     }
-    output.pop();
+    // Only needed for parsing, and there are tens of thousands of expressions.
+    ops = {};
+    output = {};
+    arity = {};
 }
 
 void math_exp::math_exp_impl::parse_string( std::string_view token )

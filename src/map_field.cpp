@@ -262,11 +262,17 @@ void map::gas_spread_to( field_entry &cur, maptile &dst, const tripoint_bub_ms &
         cur.set_field_intensity( current_intensity - 1 );
         f->set_field_age( f->get_field_age() + age_fraction );
         cur.set_field_age( current_age - age_fraction );
+        if( submap *const sm = unsafe_get_submap_at( p ) ) {
+            sm->wake_fields();
+        }
         // Or, just create a new field.
     } else if( add_field( p, current_type, 1, 0_turns ) ) {
         f = dst.find_field( current_type );
         if( f != nullptr ) {
             f->set_field_age( age_fraction );
+            if( submap *const sm = unsafe_get_submap_at( p ) ) {
+                sm->wake_fields();
+            }
         } else {
             debugmsg( "While spreading the gas, field was added but doesn't exist." );
         }
@@ -448,6 +454,27 @@ If you need to insert a new field behavior per unit time add a case statement in
 void map::process_fields_in_submap( submap *const current_submap,
                                     const tripoint_bub_sm &submap )
 {
+    // The longest a submap with only ageing fields is left alone.
+    constexpr time_duration max_idle = 60_turns;
+    const time_point now = calendar::turn;
+    const time_point idle_since = current_submap->fields_idle_since;
+    if( now < current_submap->fields_idle_until && now >= idle_since ) {
+        return;
+    }
+    const time_duration skipped = idle_since == calendar::turn_zero || now <= idle_since ? 0_turns :
+                                  std::min( now - idle_since - 1_turns, max_idle );
+    bool all_idle = true;
+    time_point idle_until = now + max_idle;
+    const auto note_idle = [&]( const field_entry & cur, const int prev_intensity ) {
+        if( !cur.is_field_alive() || cur.get_field_intensity() != prev_intensity ||
+            cur.get_field_age() <= 0_turns || cur.get_field_type() == fd_fire ) {
+            all_idle = false;
+        } else if( cur.get_field_type()->half_life > 0_turns ) {
+            all_idle = all_idle && cur.next_decay() > now;
+            idle_until = std::min( idle_until, cur.next_decay() );
+        }
+    };
+
     const oter_id &om_ter = overmap_buffer.ter( coords::project_to<coords::omt>(
                                 abs_sub + rebase_rel( submap ) ) );
     Character &player_character = get_player_character();
@@ -501,12 +528,19 @@ void map::process_fields_in_submap( submap *const current_submap,
                     continue;
                 }
 
+                if( skipped > 0_turns && cur.get_field_age() > 0_turns ) {
+                    cur.catch_up( skipped );
+                }
+
                 // Don't process "newborn" fields. This gives the player time to run if they need to.
                 if( cur.get_field_age() == 0_turns ) {
                     cur.do_decay();
                     if( !cur.is_field_alive() || cur.get_field_intensity() != prev_intensity ) {
                         on_field_modified( p, *pd.cur_fd_type );
                     }
+                    // What it does by itself only shows from its next turn on.
+                    all_idle = all_idle && pd.cur_fd_type->get_processors().empty();
+                    note_idle( cur, prev_intensity );
                     ++it;
                     continue;
                 }
@@ -520,6 +554,10 @@ void map::process_fields_in_submap( submap *const current_submap,
                                         ( settled ? 1 : 0 );
                 if( processors.size() > harmless ) {
                     agent::quiet.busy_fields = true;
+                    all_idle = false;
+                } else if( pd.cur_fd_type->underwater_age_speedup != 0_turns &&
+                           map_tile.get_ter_t().has_flag( ter_furn_flag::TFLAG_SWIMMABLE ) ) {
+                    all_idle = false;
                 }
                 for( const FieldProcessorPtr &proc : processors ) {
                     proc( p, cur, pd );
@@ -529,10 +567,13 @@ void map::process_fields_in_submap( submap *const current_submap,
                 if( !cur.is_field_alive() || cur.get_field_intensity() != prev_intensity ) {
                     on_field_modified( p, *pd.cur_fd_type );
                 }
+                note_idle( cur, prev_intensity );
                 ++it;
             }
         }
     }
+    current_submap->fields_idle_since = all_idle ? now : calendar::turn_zero;
+    current_submap->fields_idle_until = all_idle ? idle_until : calendar::turn_zero;
     sblk.commit_modifications();
 }
 

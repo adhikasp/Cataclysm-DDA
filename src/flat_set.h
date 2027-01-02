@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <vector>
 
+#include "shared_vector.h"
+
 namespace cata
 {
 
@@ -178,6 +180,12 @@ class flat_set : private Compare, Data
             sort_data();
         }
 
+        /** Only with @ref shared_vector as storage: share it with an equal set from the pool. */
+        template<typename Pool>
+        void share( Pool &pool ) {
+            pool.share( static_cast<Data &>( *this ) );
+        }
+
         using Data::clear;
         using Data::erase;
         size_type erase( const value_type &value ) {
@@ -215,6 +223,10 @@ class flat_set : private Compare, Data
             Data::erase( new_end, end() );
         }
 };
+
+/** For sets that are stored many times with the same contents, see @ref shared_vector. */
+template<typename T>
+using shared_flat_set = flat_set<T, transparent_less_than, shared_vector<T>>;
 
 } // namespace cata
 

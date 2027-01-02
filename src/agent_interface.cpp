@@ -6,10 +6,13 @@
 #include <chrono>
 #include <climits>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <deque>
 #include <fstream>
+#include <future>
+#include <iostream>
 #include <map>
 #include <memory>
 #include <optional>
@@ -29,8 +32,11 @@
 #endif
 #include <fcntl.h>
 #include <poll.h>
+#include <spawn.h>
+#include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/un.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include "action.h"
@@ -52,6 +58,7 @@
 #include "effect.h"
 #include "fault.h"
 #include "field.h"
+#include "filesystem.h"
 #include "game.h"
 #include "inventory.h"
 #include "input.h"
@@ -75,11 +82,13 @@
 #include "overmap.h"
 #include "overmap_ui.h"
 #include "overmapbuffer.h"
+#include "path_info.h"
 #include "pathfinding.h"
 #include "player_activity.h"
 #include "recipe.h"
 #include "recipe_dictionary.h"
 #include "requirements.h"
+#include "rng.h"
 #include "sdltiles.h"
 #include "skill.h"
 #include "string_formatter.h"
@@ -2627,6 +2636,100 @@ void continue_find( running_command &cmd )
     }
 }
 
+// Hands all memory of the game to the swap, which here is compressed memory.  What is used comes back
+// by itself, page by page; most of the rules and the map that were loaded never are.
+void squeeze_memory()
+{
+#if defined(MADV_PAGEOUT)
+    std::ifstream maps( "/proc/self/maps" );
+    std::string line;
+    while( std::getline( maps, line ) ) {
+        unsigned long long from = 0;
+        unsigned long long to = 0;
+        unsigned long long inode = 1;
+        std::array<char, 5> access{};
+        if( std::sscanf( line.c_str(), "%llx-%llx %4s %*s %*s %llu", &from, &to, access.data(),
+                         &inode ) == 4 && inode == 0 && std::strcmp( access.data(), "rw-p" ) == 0 &&
+            line.find( "[stack" ) == std::string::npos ) {
+            // NOLINTNEXTLINE(performance-no-int-to-ptr)
+            madvise( reinterpret_cast<void *>( from ), to - from, MADV_PAGEOUT );
+        }
+    }
+#endif
+}
+
+// Runs besides the game.
+std::future<void> squeezing;
+
+bool copy_user_dir( const std::string &to )
+{
+    std::string from = PATH_INFO::user_dir() + ".";
+    std::string target = to;
+    std::array<char *, 6> args = { {
+            const_cast<char *>( "cp" ), const_cast<char *>( "-a" ),
+            const_cast<char *>( "--reflink=auto" ), from.data(), target.data(), nullptr
+        }
+    };
+    pid_t pid = 0;
+    int status = 0;
+    return posix_spawnp( &pid, "cp", nullptr, nullptr, args.data(), environ ) == 0 &&
+           waitpid( pid, &status, 0 ) == pid && status == 0;
+}
+
+// A second game that goes on from this very moment, with its own socket and saves in dir.
+// It costs no loading, and shares all memory with this one that neither changes.
+// Returns what went wrong, in this game; the other one answers nothing.
+std::string clone_game( unsigned int seed, const std::string &dir )
+{
+    const std::string socket_path = dir + "/agent.sock";
+    if( socket_path.size() >= sizeof( sockaddr_un::sun_path ) ) {
+        return "the path of the directory is too long";
+    }
+    if( !assure_dir_exist( dir + "/user" ) || !copy_user_dir( dir + "/user" ) ) {
+        return "could not copy the saves to " + dir;
+    }
+    if( squeezing.valid() ) {
+        squeezing.get();
+    }
+    std::cout.flush();
+    std::cerr.flush();
+    std::fflush( nullptr );
+    const pid_t between = fork();
+    if( between < 0 ) {
+        return string_format( "could not clone: %s", std::strerror( errno ) );
+    }
+    if( between > 0 ) {
+        int status = 0;
+        waitpid( between, &status, 0 );
+        return status == 0 ? "" : "could not clone";
+    }
+    setsid();
+    const pid_t child = fork();
+    if( child != 0 ) {
+        _exit( child < 0 );
+    }
+    close_client();
+    close( listen_fd );
+    listen_fd = -1;
+    const int log = open( ( dir + "/game.log" ).c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644 );
+    if( log >= 0 ) {
+        dup2( log, STDOUT_FILENO );
+        dup2( log, STDERR_FILENO );
+        close( log );
+    }
+    PATH_INFO::init_user_dir( dir + "/user/" );
+    PATH_INFO::set_standard_filenames();
+    deinitDebug();
+    setupDebug( DebugOutput::file );
+    film = filming();
+    if( seed != 0 ) {
+        rng_set_engine_seed( seed );
+    }
+    std::ofstream( dir + "/pid" ) << std::to_string( getpid() );
+    init( socket_path );
+    return "";
+}
+
 wait_result start_command( const std::string &line )
 {
     const std::vector<std::string> words = split( line );
@@ -2636,6 +2739,16 @@ wait_result start_command( const std::string &line )
         const tripoint_abs_ms at = get_avatar().pos_abs();
         const tripoint_rel_ms far( MAPSIZE_X / 2, MAPSIZE_Y / 2, 0 );
         get_avatar().prepare_map_memory_region( at - far, at + far );
+        // Once the game is loaded, most of what it read is not needed for long.
+        static bool squeeze_when_loaded = []() {
+            const char *const wanted = std::getenv( "CDDA_SQUEEZE" );
+            return wanted != nullptr && std::strcmp( wanted, "1" ) == 0;
+        }
+        ();
+        if( squeeze_when_loaded ) {
+            squeeze_when_loaded = false;
+            squeezing = std::async( std::launch::async, squeeze_memory );
+        }
     }
     const auto number = [&words]( size_t i, int fallback ) {
         return words.size() > i ? std::stoi( words[i] ) : fallback;
@@ -2748,6 +2861,28 @@ wait_result start_command( const std::string &line )
         }
         reply( []( JsonOut & json ) {
             json.member( "note", film.dir.empty() ? "no longer filming" : "filming to " + film.dir );
+        } );
+    } else if( name == "squeeze" && words.size() == 1 ) {
+        squeezing = std::async( std::launch::async, squeeze_memory );
+        reply( []( JsonOut & json ) {
+            json.member( "note", "putting away all memory that is not in use" );
+        } );
+    } else if( name == "clone" && words.size() >= 3 ) {
+        if( !in_game() ) {
+            reply_error( "load a game first" );
+            return wait_result::idle;
+        }
+        const std::string dir = rest_of_line( line, 2 );
+        const std::string problem = clone_game( number( 1, 0 ), dir );
+        if( client_fd < 0 ) {
+            return wait_result::idle; // this is the clone
+        }
+        if( !problem.empty() ) {
+            reply_error( problem );
+            return wait_result::idle;
+        }
+        reply( [&dir]( JsonOut & json ) {
+            json.member( "note", "cloned to " + dir );
         } );
     } else if( name == "act" && words.size() >= 2 ) {
         if( !context ) {

@@ -2075,6 +2075,10 @@ void json_talk_topic::load( const JsonObject &jo, std::string_view src )
     if( responses.empty() ) {
         jo.throw_error_at( "responses", "no responses for talk topic defined" );
     }
+    // These are big, and there are thousands of topics.
+    responses.shrink_to_fit();
+    repeat_responses.shrink_to_fit();
+    speaker_effects.shrink_to_fit();
     replace_built_in_responses = jo.get_bool( "replace_built_in_responses",
                                  replace_built_in_responses );
 }

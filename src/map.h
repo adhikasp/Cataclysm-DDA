@@ -2184,6 +2184,8 @@ class map
         int my_MAPSIZE;
         int my_HALF_MAPSIZE;
         bool zlevels;
+        // map made to look at what mapgen does, and then dropped
+        bool throwaway = false;
 
         /**
          * Absolute coordinates of first submap (get_submap_at(0,0))
@@ -2442,11 +2444,22 @@ class map
             std::unique_ptr<level_cache, level_cache_free> &cache = caches[zlev + OVERMAP_DEPTH];
             if( !cache ) {
                 cache = alloc_cache();
+                if( throwaway ) {
+                    // markings made before this existed were dropped, see cache_to_mark
+                    cache->floor_cache_dirty = true;
+                    cache->seen_cache_dirty = true;
+                }
             }
             return *cache;
         }
 
         static std::unique_ptr<level_cache, level_cache_free> alloc_cache();
+
+        // The cache of a level that something is about to mark outdated. On a
+        // throwaway map nobody may ever read it, so null if it was not built.
+        level_cache *cache_to_mark( int zlev ) const {
+            return throwaway ? get_cache_lazy( zlev ) : &get_cache( zlev );
+        }
 
         level_cache *get_cache_lazy( int zlev ) const {
             return caches[zlev + OVERMAP_DEPTH].get();
@@ -2634,6 +2647,11 @@ class tinymap : private map
         friend class editmap_ui;
     protected:
         tinymap( int mapsize, bool zlev ) : map( mapsize, zlev ) {};
+
+        // see map::cache_to_mark
+        void set_throwaway() {
+            throwaway = true;
+        }
 
         // This operation cannot be used with tinymap due to a lack of zlevel support, but are carried through for use by smallmap.
         void cut_down_tree( tripoint_omt_ms p, point_rel_ms dir ) {
@@ -2903,6 +2921,10 @@ class small_fake_map : public smallmap
     public:
         explicit small_fake_map( const ter_id &ter_type = ter_str_id( "t_dirt" ).id() );
         ~small_fake_map() override;
+        // every submap of every level, in no useful order
+        const std::vector<std::unique_ptr<submap>> &all_submaps() const {
+            return temp_submaps_;
+        }
 };
 
 #endif // CATA_SRC_MAP_H

@@ -985,6 +985,28 @@ void Item_factory::finalize_post( itype &obj )
     }
 }
 
+namespace
+{
+struct part_material_hash {
+    size_t operator()( const part_material &m ) const {
+        return std::hash<material_id>()( m.id ) * 31 + m.cover;
+    }
+};
+struct part_material_equal {
+    bool operator()( const part_material &l, const part_material &r ) const {
+        return l == r && l.ignore_sheet_thickness == r.ignore_sheet_thickness;
+    }
+};
+// Lists of armor portions seen while finalizing, so that equal ones are stored once.
+struct {
+    cata::shared_vector_pool<encumbrance_modifier> modifiers;
+    cata::shared_vector_pool<part_material, part_material_hash, part_material_equal> materials;
+    cata::shared_vector_pool<sub_bodypart_id> sub_parts;
+    cata::shared_vector_pool<layer_level> layers;
+    cata::shared_vector_pool<bodypart_id> parts;
+} armor_pools;
+} // namespace
+
 void Item_factory::finalize_post_armor( itype &obj )
 {
     // Collect all explicitly-covered BPs across all armor portions
@@ -1073,7 +1095,7 @@ void Item_factory::finalize_post_armor( itype &obj )
                 }
             }
         }
-        data.sub_coverage.merge( similar_sbp );
+        data.sub_coverage.insert( similar_sbp.begin(), similar_sbp.end() );
         // We populated substitutes
         // Handle incomplete matches (ie defined sub coverage without parent coverage)
         if( !data.sub_coverage.empty() ) {
@@ -1605,6 +1627,23 @@ void Item_factory::finalize_post_armor( itype &obj )
             }
         }
     }
+
+    // There are tens of thousands of these with the same few contents, and they never change
+    // after this.
+    for( std::vector<armor_portion_data> *portions : {
+             &obj.armor->data, &obj.armor->sub_data
+         } ) {
+        for( armor_portion_data &armor_data : *portions ) {
+            armor_pools.modifiers.share( armor_data.encumber_modifiers );
+            armor_pools.materials.share( armor_data.materials );
+            armor_data.sub_coverage.share( armor_pools.sub_parts );
+            armor_data.layers.share( armor_pools.layers );
+            if( armor_data.covers ) {
+                armor_data.covers->share( armor_pools.parts );
+            }
+        }
+        portions->shrink_to_fit();
+    }
 }
 
 void Item_factory::finalize()
@@ -1643,6 +1682,8 @@ void Item_factory::finalize()
             it->get().recipes.push_back( p.first );
         }
     }
+
+    armor_pools = {};
 }
 void item_blacklist_t::clear()
 {
@@ -4147,6 +4188,7 @@ void Item_factory::add_special_pockets( itype &def )
         cable_pocket.rigid = false;
         def.pockets.emplace_back( cable_pocket );
     }
+    def.pockets.shrink_to_fit();
 }
 
 namespace

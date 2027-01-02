@@ -1754,6 +1754,7 @@ deduped_requirement_data::deduped_requirement_data( const requirement_data &in,
 
     // Make sure the tools are not duplicated.
     requirement_data::alter_tool_comp_vector tools_unique;
+    tools_unique.reserve( in.get_tools().size() );
     for( auto tools : in.get_tools() ) {
         std::sort( tools.begin(), tools.end() );
         tools.erase( std::unique( tools.begin(), tools.end() ), tools.end() );
@@ -1832,6 +1833,7 @@ deduped_requirement_data::deduped_requirement_data( const requirement_data &in,
             return;
         }
     }
+    alternatives_.shrink_to_fit();
 }
 
 bool deduped_requirement_data::can_make_with_inventory(

@@ -736,7 +736,7 @@ std::vector<layer_level> item::get_layer( sub_bodypart_id sbp ) const
                 // if the item has additional pockets and is on the torso it should also be strapped
                 if( ( sbp == sub_body_part_torso_upper || sbp == sub_body_part_torso_lower ) &&
                     contents.has_additional_pockets() ) {
-                    std::set<layer_level> with_belted = data.layers;
+                    cata::shared_flat_set<layer_level> with_belted = data.layers;
                     with_belted.insert( layer_level::BELTED );
                     return std::vector<layer_level>( with_belted.begin(), with_belted.end() );
                 } else {
@@ -1394,6 +1394,9 @@ const islot_armor *item::find_armor_data() const
     // Currently the only way to make a non-armor item into armor is to install a gun mod.
     // The gunmods are stored in the items contents, as are the contents of a container, and the
     // tools in a tool belt (a container actually), or the ammo in a quiver (container again).
+    if( !type->gun ) {
+        return nullptr;
+    }
     for( const item *mod : gunmods() ) {
         if( mod->type->armor ) {
             return &*mod->type->armor;

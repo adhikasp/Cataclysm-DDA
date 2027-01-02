@@ -98,6 +98,8 @@ void faults::reset()
 void faults::finalize()
 {
     fault_factory.finalize();
+    // the fixes copy from these, so the lists in them have to be written out first
+    requirement_data::finalize();
     fault_fixes_factory.finalize();
 
     for( const fault &f : fault_factory.get_all() ) {
@@ -379,7 +381,6 @@ void fault_fix::finalize()
     }
     pending_requirements.clear();
     requirements->consolidate();
-    requirement_data::finalize();
 
     for( const fault_id &fid : faults_removed ) {
         const_cast<fault &>( *fid ).fixes.emplace( id );

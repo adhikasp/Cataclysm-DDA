@@ -22,6 +22,7 @@
 #include <utility>
 #include <vector>
 
+#include "cached_options.h"
 #include "cata_assert.h"
 #include "cata_path.h"
 #include "cata_scope_helpers.h"
@@ -305,17 +306,39 @@ void tileset_cache::loader::create_textures_from_tile_atlas( const SDL_Surface_P
     }
 }
 
+// Size of a sprite sheet. A PNG says it in its first bytes, so the picture
+// needs no decoding; anything else is loaded in full.
+static point read_image_size( const cata_path &img_path )
+{
+    std::ifstream file( img_path.get_unrelative_path(), std::ifstream::in | std::ifstream::binary );
+    std::array<char, 24> head = {};
+    static const std::string png_start( "\x89PNG\r\n\x1a\n\0\0\0\rIHDR", 16 );
+    if( file.read( head.data(), head.size() ) &&
+        std::equal( png_start.begin(), png_start.end(), head.begin() ) ) {
+        const auto number_at = [&head]( const size_t at ) {
+            uint32_t v = 0;
+            for( size_t i = at; i < at + 4; ++i ) {
+                v = v << 8 | static_cast<unsigned char>( head[i] );
+            }
+            return static_cast<int>( v );
+        };
+        return point( number_at( 16 ), number_at( 20 ) );
+    }
+    const SDL_Surface_Ptr image = load_image( img_path.generic_u8string().c_str() );
+    cata_assert( image );
+    return point( image->w, image->h );
+}
+
 void tileset_cache::loader::read_image_dimensions( const cata_path &img_path,
         const int kr, const int kg, const int kb )
 {
     cata_assert( sprite_width > 0 );
     cata_assert( sprite_height > 0 );
-    const SDL_Surface_Ptr tile_atlas = load_image( img_path.generic_u8string().c_str() );
-    cata_assert( tile_atlas );
-    tile_atlas_width = tile_atlas->w;
+    const point image_size = read_image_size( img_path );
+    tile_atlas_width = image_size.x;
 
-    const int expected_tilecount = ( tile_atlas->w / sprite_width ) *
-                                   ( tile_atlas->h / sprite_height );
+    const int expected_tilecount = ( image_size.x / sprite_width ) *
+                                   ( image_size.y / sprite_height );
 
     atlas_replay_descriptor desc;
     desc.image_path_u8 = from_u8string( img_path.get_unrelative_path().u8string() );
@@ -1088,7 +1111,17 @@ atlas_upload_interrupt tileset_cache::loader::upload_atlases( tileset &ts,
     targets.memory = &cand_memory;
     targets.silhouette = &cand_silhouette;
 
+    // The software renderer wants a texture per sprite, so make those on first use. The tests
+    // use that renderer in place of a real one, to check how whole atlases are handled.
+    std::unique_ptr<lazy_sprites> lazy;
+    if( IsRendererSoftware( renderer ) && !test_mode ) {
+        lazy = std::make_unique<lazy_sprites>( renderer, descriptors, memory_map_mode );
+    }
+
     for( const atlas_replay_descriptor &desc : descriptors ) {
+        if( lazy ) {
+            break;
+        }
         if( poll ) {
             const atlas_upload_interrupt interrupt = poll();
             if( interrupt != atlas_upload_interrupt::none ) {
@@ -1139,6 +1172,7 @@ atlas_upload_interrupt tileset_cache::loader::upload_atlases( tileset &ts,
     ts.overexposed_tile_values = std::move( cand_overexposed );
     ts.memory_tile_values = std::move( cand_memory );
     ts.silhouette_tile_values = std::move( cand_silhouette );
+    ts.lazy_source = std::move( lazy );
 
     ts.set_upload_generations( renderer_instance_generation, gpu_textures_generation );
     ts.set_memory_map_mode_at_upload( memory_map_mode );

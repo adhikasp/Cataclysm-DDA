@@ -2,11 +2,13 @@
 #include "monstergenerator.h" // IWYU pragma: associated
 
 #include <algorithm>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
 #include <unordered_set>
 #include <utility>
+#include <vector>
 
 #include "cached_options.h"
 #include "calendar.h"
@@ -33,6 +35,7 @@
 #include "options.h"
 #include "pathfinding.h"
 #include "rng.h"
+#include "shared_vector.h"
 #include "shearing.h"
 #include "string_formatter.h"
 #include "type_id.h"
@@ -350,9 +353,53 @@ static void build_behavior_tree( mtype &type )
     }
 }
 
+// What the weakpoint sets of a monster, less the deleted ones, came to.
+using known_weakpoint_lists =
+    std::map<std::pair<std::vector<weakpoints_id>, std::set<std::string>>, cata::shared_vector<weakpoint>>;
+
+static void finalize_weakpoints( weakpoints &result, const std::vector<weakpoints_id> &sets,
+                                 weakpoints &own, const std::set<std::string> &deleted,
+                                 known_weakpoint_lists &known )
+{
+    result.clear();
+    // Most monsters use one of a few combinations of sets.  They share one list.
+    const bool only_sets = own.weakpoint_list.empty();
+    const auto key = std::make_pair( sets, deleted );
+    if( only_sets ) {
+        const auto same = known.find( key );
+        if( same != known.end() ) {
+            result.weakpoint_list = same->second;
+            return;
+        }
+    }
+    for( const weakpoints_id &wpset : sets ) {
+        result.add_from_set( wpset, true );
+    }
+    if( !only_sets ) {
+        own.finalize();
+        result.add_from_set( own, true );
+    }
+    for( const std::string &wp_del : deleted ) {
+        for( auto iter = result.weakpoint_list.begin();
+             iter != result.weakpoint_list.end(); ) {
+            if( iter->id == wp_del ) {
+                iter = result.weakpoint_list.erase( iter );
+            } else {
+                iter++;
+            }
+        }
+    }
+    result.finalize();
+    result.weakpoint_list.shrink_to_fit();
+    if( only_sets ) {
+        known.emplace( key, result.weakpoint_list );
+    }
+}
+
 void MonsterGenerator::finalize_mtypes()
 {
     mon_templates->finalize();
+    known_weakpoint_lists known_weakpoints;
     std::vector<mtype> extra_mtypes;
     for( const mtype &elem : mon_templates->get_all() ) {
         mtype &mon = const_cast<mtype &>( elem );
@@ -451,25 +498,8 @@ void MonsterGenerator::finalize_mtypes()
 
         mon.mdeath_effect.has_effect = mon.mdeath_effect.sp.is_valid();
 
-        mon.weakpoints.clear();
-        for( const weakpoints_id &wpset : mon.weakpoints_deferred ) {
-            mon.weakpoints.add_from_set( wpset, true );
-        }
-        if( !mon.weakpoints_deferred_inline.weakpoint_list.empty() ) {
-            mon.weakpoints_deferred_inline.finalize();
-            mon.weakpoints.add_from_set( mon.weakpoints_deferred_inline, true );
-        }
-        for( const std::string &wp_del : mon.weakpoints_deferred_deleted ) {
-            for( auto iter = mon.weakpoints.weakpoint_list.begin();
-                 iter != mon.weakpoints.weakpoint_list.end(); ) {
-                if( iter->id == wp_del ) {
-                    iter = mon.weakpoints.weakpoint_list.erase( iter );
-                } else {
-                    iter++;
-                }
-            }
-        }
-        mon.weakpoints.finalize();
+        finalize_weakpoints( mon.weakpoints, mon.weakpoints_deferred, mon.weakpoints_deferred_inline,
+                             mon.weakpoints_deferred_deleted, known_weakpoints );
 
         // check lastly to make extra fake monsters.
         if( mon.has_flag( mon_flag_GEN_DORMANT ) ) {
