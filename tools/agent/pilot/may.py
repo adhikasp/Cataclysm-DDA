@@ -32,8 +32,8 @@ WALKS = May.HOUSE | May.YARD | May.NEAR | May.BACK | May.OUT
 
 WORDS = {May.HANDS: "handle things", May.CRAFT: "make or read", May.SLEEP: "sleep", May.FIGHT: "shoot", May.HOUSE: "the house",
          May.YARD: "the house and yard", May.NEAR: "a few steps", May.BACK: "toward home", May.OUT: "anywhere"}
-KINDS = {May.HANDS: r"(take|drop|wear|takeoff|wield|haul|reload) |act (grab|insert|unload)\b",
-         May.CRAFT: r"(make|read|build|apart) |act (read|butcher)\b",
+KINDS = {May.HANDS: r"(take|drop|wear|takeoff|wield|haul|reload) |act (grab|insert|unload|butcher)\b",
+         May.CRAFT: r"(make|read|build|apart) |act read\b|pick (Quick|Full) butchery",
          May.SLEEP: r"act sleep\b",
          May.FIGHT: r"act (fire|FIRE|throw_wielded|autoattack)\b",
          May.OUT: r"act control_vehicle\b"}

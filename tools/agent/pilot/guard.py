@@ -129,7 +129,7 @@ class Guard(Part):
             return
         if self.walking.away(s):
             self.body.rest(20, 4, False)  # the noise brings the next one, and a winded man is held and bitten
-        elif self.body.bars(s["stamina"]) >= 2.5:
+        elif self.body.bars(s["stamina"]) >= 2.5 and not self.foes.at_large(s):  # with the others on their way the dead can wait
             self.combat.pulp(self.NEAR)
 
     def go_on(self, s, stood):

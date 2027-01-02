@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from .around import legs, nearest_on, stretch
 from .days import before_a_step
 from .loose import LOAD
-from .part import Fenced, Part, Stop
+from .part import Fenced, Interrupted, Part, Stop
 from .skills import skill
 
 
@@ -778,10 +778,13 @@ class Walking(Part):
         with self.guard.on_the_way():
             self.tile_by_tile(pos, beside)
 
+    FADES = re.compile(r"\((.+) at @-?\d+,-?\d+ lies in the way, and fades by itself")
+    FADING = 40  # minutes: the blood of one acidic dog lay in the door of the den for fourteen
+
     def tile_by_tile(self, pos, beside=0):
         x, y, z = pos
-        smoke, been = 0, {}
-        for _ in range(60):
+        smoke, puddle, been = 0, 0, {}
+        for _ in range(60 + self.FADING):
             s = self.game.state()
             if self.unfinished(s):
                 s = self.game.state()
@@ -797,7 +800,10 @@ class Walking(Part):
                 s = self.game.state()
             if self.foes.hostiles(s, 15):
                 self.combat.delayed(s, f"to @{x},{y}" + (" (home)" if [x, y, z] == list(self.notes.base_tile() or ()) else ""))
+                self.house.closed = None
                 if self.combat.fight() != "alone":
+                    if self.house.shut_off(self.game.state(), x, y):
+                        raise Interrupted("got away behind a door, and where he was going lies on its other side")
                     continue
             # the road leads straight up to one seen ahead: around it while it is far off
             if pz == z == 0 and max(abs(x - px), abs(y - py)) > 20 and self.foes.hostiles(s, self.AHEAD) and self.steps_home(s, pos):
@@ -811,6 +817,13 @@ class Walking(Part):
                 r = self.game.do(f"goto @{x},{y}" + (f" {beside}" if beside else ""))
                 if "may not go there" in r.get("error", ""):  # by what he is at, and that does not change while he waits
                     raise Stop("no way there: " + r["error"])
+                if (fading := self.FADES.search(r.get("error", ""))) and puddle < self.FADING and not self.away(s):
+                    if not puddle:
+                        self.game.say(f"waits for the {fading[1]} on the only way to be gone")
+                    puddle += 1
+                    been[px, py] -= 1
+                    self.game.do("act pause 60")
+                    continue
                 if not r["ok"] and self.refuge.refused:  # no smoke, and no other way either: waiting here clears nothing
                     raise Fenced(self.refuge.refused)
             if (not r or not r["ok"]) and far != (0, 0):

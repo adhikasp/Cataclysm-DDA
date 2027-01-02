@@ -502,13 +502,29 @@ class Combat(Part):
             with self.refuge.leave() if self.at_hand(at) else nullcontext():
                 r = self.game.do(f"goto @{at[0]},{at[1]} {how}".strip())
             if r["ok"] and "stopped" not in r and not self.beset():
-                self.game.ask("act smash")
+                first = len(self.game.messages)
+                self.game.messages += self.game.ask("act smash").get("messages", [])
                 self.work.activity("act pause")
+                if any("acid-filled" in m for m in self.game.messages[first:]):
+                    self.dismember()
             failed[at] = failed.get(at, 0) + (1 if r["ok"] or not self.refuge.refused else 3)  # asked again it is refused again
         if failed:  # by another look: eight tiles were once told of as done, and seven of those bodies could still rise
             x, y = self.game.ask("state")["pos"][:2]
             left = {at for _n, at in self.whole(max(max(abs(a - x), abs(b - y)) for a, b in failed))} & set(failed)
             self.game.say(f"pulped the corpses on {len(failed) - len(left)} tiles" + f", on {len(left)} they are still whole" * bool(left))
+
+    def dismember(self):
+        """Take apart the bodies underfoot that cannot be smashed, as those full of acid: that needs no light either.
+        An acidic dog left "still whole" in the den's door got up in the night and stood there in the morning."""
+        look = self.game.ask("look 0 corpse of")
+        for name in [m[1] for i in look["items"] for n in i["names"]
+                     for m in re.finditer(r"(?<!pulped )corpse of an? ([^,(>]+?) *(?=[,(>]|$)", n)]:
+            r = self.game.ask("act butcher")
+            if "Dismember" not in str(r.get("menu", "")):  # more than one body lies here
+                r = self.game.ask(f"pick {name}")
+            if "Dismember" not in str(r.get("menu", "")) or not self.work.activity("pick Dismember corpse"):
+                self.game.close()
+                return
 
     def at_hand(self, at, steps=2):
         """Whether @p at is no more than so many steps off, and not merely behind the wall."""

@@ -629,6 +629,7 @@ class House(Part):
                                                     for c in self.foes.hostiles(s, 2)):
             if not self.shut(*door):
                 self.combat.sheltered = before
+                self.refuge.hidden()
                 return True
         return False
 

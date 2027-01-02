@@ -78,6 +78,13 @@ class Refuge(Part):
         kcal = sum(worth.get(plain_name(n), 0) * int((re.match(r"\W*(\d+) x ", n) or [0, 1])[1]) for n in names if "rotten" not in n)
         return kcal, self.water.counted([{"names": names}])
 
+    def hidden(self):
+        """He has just fled into the den and shut it: whatever leave he had was given before they came. Let out for a meal at
+        10:16, he fled from a soldier and a biter at 10:22, and the same leave took him out to them again seven seconds later."""
+        if self.house.in_den(self.game.state()):
+            self.errand = self.notes.trips["let_out"] = -99
+            self.errands.over()
+
     def kept_in(self, s):
         """The same, where the house is a refuge at all: not on the way, nor with an enemy in the room already."""
         home = self.notes.base_tile()
@@ -139,7 +146,8 @@ class Refuge(Part):
         try:
             yield
         finally:
-            self.notes.trips["let_out"] = before  # one such thing may be part of another
+            if self.notes.trips["let_out"] != -99:  # a flight back into the den ended the older leave too
+                self.notes.trips["let_out"] = before  # one such thing may be part of another
 
     def out_for_water(self):
         with self.leave():
@@ -164,6 +172,29 @@ class Refuge(Part):
     def sit_out(self, hours=12):
         """Badly hurt: stay in the den until that is over, for so many hours at most."""
         self.machine.run(self.machine.made([Recovering()]), self.sky.hours(self.game.state()) + float(hours))
+
+
+class Hiding(State):
+    """They are after him and he is at home, but not in the den: there first, whatever else is wanted. Behind the front door he once
+    went on to the day's questions, counted the water for them, and they came in by the holes in the wall."""
+    may = INSIDE
+    SEEN, AGAIN = .25, .1  # hours since they were seen; until another try
+
+    def start(self):
+        self.tried = -99
+
+    def wanted(self, now):
+        den, at = self.notes.den_tile(), now.s["pos"]
+        if now.away or not den or den[2] != at[2] or max(abs(den[i] - at[i]) for i in (0, 1)) > 30 or self.house.in_den(now.s) or \
+                0 <= now.hours - self.refuge.errand < self.refuge.ERRAND or 0 <= now.hours - self.tried < self.AGAIN or \
+                not self.foes.at_large(now.s, self.SEEN) or \
+                any(max(abs(x - den[0]), abs(y - den[1])) <= 2 for x, y in self.house.gaps):  # its door is gone: no hiding place
+            return None
+        return f"{self.foes.who_is_about()} was seen minutes ago"
+
+    def act(self, now):
+        self.tried = now.hours
+        self.house.to_den()
 
 
 class Threshold(State):

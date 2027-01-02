@@ -30,6 +30,36 @@ class Fence(unittest.TestCase):
         p.machine.run([laden], p.machine.now().hours + .3)
         self.assertIn("drop all but", " ".join(self.g.asked))
 
+    def puddle(self, minutes):
+        """@return whether he got from the den to the store with acid in the door for so many minutes, and how often he waited."""
+        waited = []
+
+        class Puddle(Game):
+            def __call__(self, line):
+                if line.startswith("act pause 60"):
+                    waited.append(line)
+                if line.startswith("goto @100,100") and len(waited) < minutes:
+                    return self.reply(ok=False, error="no way there that you know of (acid splatter at @99,98 lies in the way, "
+                                                      "and fades by itself)")
+                return super().__call__(line)
+
+        self.g = Puddle(pos=[99, 97, 0])
+        p = pilot(self.g)
+        try:
+            p.walking.walk_to([100, 100, 0])
+        except Stop:
+            return False, len(waited)
+        return p.game.state()["pos"] == [100, 100, 0], len(waited)
+
+    def test_acid_in_the_door_is_waited_out(self):
+        """Aug 7: the blood of an acidic dog lay in the door of the den for fourteen minutes, and after eight he called for help."""
+        self.assertEqual((True, 14), self.puddle(14))
+
+    def test_but_not_for_ever(self):
+        came, waited = self.puddle(1000)
+        self.assertFalse(came)
+        self.assertLess(waited, 60)
+
     def walks(self):
         return [line for line in self.g.asked if line.startswith(("goto", "travel"))]
 
