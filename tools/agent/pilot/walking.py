@@ -5,6 +5,7 @@ import re
 from contextlib import contextmanager
 
 from .around import legs, nearest_on, stretch
+from .days import before_a_step
 from .loose import LOAD
 from .part import Part, Stop
 from .skills import skill
@@ -20,6 +21,7 @@ class Walking(Part):
     LINKS = "chain link fence"
 
     def start(self):
+        self.settling = False  # while he picks up what is his, see unfinished()
         self.climbs = None  # whether he steps over wire, once that was asked
         self.hurried = False  # whether he runs for now, see hurry()
         self.refused = ""  # why the last walk was not possible
@@ -46,6 +48,18 @@ class Walking(Part):
         self.refused = r.get("error", "") or r.get("stopped", "")
         return r["ok"] and r["pos"] != s["pos"]
 
+    def unfinished(self, s):
+        """Before each leg of a walk: nothing of his is left behind here. @return whether that took him anywhere."""
+        if self.settling or not self.away(s) or not self.loose.near(s):
+            return False
+        self.settling = True
+        try:
+            self.machine.run(self.machine.made(before_a_step()), self.sky.hours(s) + 1)
+        finally:
+            self.settling = False
+        return self.game.state()["pos"] != s["pos"]
+
+    AHEAD = 30  # metres: an enemy this near is walked around, not toward
     REMEMBER = 1 / 6  # of an hour: later they are somewhere else
 
     def about(self, s, foes):
@@ -153,6 +167,8 @@ class Walking(Part):
             goal = [p // size + int(d) for p, d in zip(self.game.state()["pos"], target.split())]
         for _ in range(150):
             s = self.game.state()
+            if self.unfinished(s):
+                s = self.game.state()
             foes = self.foes.hostiles(s, 20)
             if foes and not self.guard.known(foes):
                 if min(c["dist"] for c in foes) > 6:  # there is still time to leave
@@ -605,6 +621,8 @@ class Walking(Part):
         smoke, been = 0, {}
         for _ in range(60):
             s = self.game.state()
+            if self.unfinished(s):
+                s = self.game.state()
             px, py, pz = s["pos"]
             if (px, py, pz) == (x, y, z):
                 return
@@ -620,6 +638,9 @@ class Walking(Part):
                 self.combat.delayed(s, f"to @{x},{y}" + (" (home)" if [x, y, z] == list(self.notes.base_tile() or ()) else ""))
                 if self.combat.fight() != "alone":
                     continue
+            # the road leads straight up to one seen ahead: around it while it is far off
+            if pz == z == 0 and max(abs(x - px), abs(y - py)) > 20 and self.foes.hostiles(s, self.AHEAD) and self.steps_home(s, pos):
+                continue
             if pz != z and (pz < 0 or max(abs(x - px), abs(y - py)) <= 24):
                 self.climb(s, z)
                 continue

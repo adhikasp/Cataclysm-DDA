@@ -59,6 +59,16 @@ class Home(unittest.TestCase):
         self.g.s["pos"] = [200, 200, 0]
         self.assertEqual((200, 300), self.home()[0])
 
+    def test_the_road_is_left_for_one_seen_far_ahead(self):
+        """He followed the road up to the fat zombie that he had seen 18 m ahead."""
+        self.g.enemy(dist=18, dx=0, dy=18, name="fat zombie")
+        self.p.combat.fight = lambda *_a: self.fail("he walked up to it")
+        self.g.asked.clear()
+        self.p.walking.steps_home = lambda *_a: self.g.asked.append("around") or self.g.s.update(pos=[200, 300, 0]) or True
+        self.p.walking.walk_to([200, 300, 0])
+        self.assertIn("around", self.g.asked)
+        self.assertFalse([a for a in self.g.asked if a.startswith("travel")])
+
     def test_one_that_moved_is_not_counted_twice(self):
         self.g.enemy(dist=9, dx=0, dy=9, name="axe murderer")
         foes = self.p.foes.hostiles(self.g.reply())

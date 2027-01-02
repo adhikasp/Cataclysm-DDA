@@ -228,6 +228,18 @@ class AFight(unittest.TestCase):
             self.turn({"dist": 7, "dx": 7}, wielding="Glock carry pistol")
             self.assertEqual([] if weapons else ["backpack"], down)  # not the bag that it is in
 
+    def test_on_a_walk_the_pack_with_the_rifle_stays_on(self):
+        down = []
+        self.p.gear.lighten = lambda: down.append("assault pack") or []
+        ask = self.p.game.ask
+        for inside, passing in (("M4 carbine+1", True), ("M4 carbine+1", False), ("crowbar", True)):
+            down.clear()
+            self.p.guard.passing = passing
+            self.p.game.ask = lambda line, *a, **k: {"ok": True, "inventory": [f"++ assault pack > 2 items [5.9 of 66.2 L]: {inside}"]} \
+                if line == "inv" else ask(line, *a, **k)
+            self.turn({"dist": 7, "dx": 7})
+            self.assertEqual([] if passing and "M4" in inside else ["assault pack"], down)
+
     def test_held_on_the_way_out_he_shoots_himself_free(self):
         self.p.guns.at_hand = lambda: [(2, "Glock carry pistol")]
         self.p.guns.aims = lambda: ({"Regular": (100, 60, "Good: 60%")}, "zombie")

@@ -3,6 +3,7 @@
 It is written down the moment it happens and struck off when it is settled, so nothing is forgotten however the work
 ended. What lies near is settled by the day's loop, what lies far is a trip to choose like any other.
 """
+import json
 import re
 from collections import Counter
 
@@ -26,6 +27,13 @@ class Loose(Part):
         s = self.game.state()
         self.open.append({"kind": kind, "what": list(what), "at": list(at or s["pos"]), "to": to, "holds": list(holds),
                           "since": self.sky.hours(s), "tries": 0})
+        self.keep()
+
+    def keep(self):
+        """Written down at once: a skill that is cut short forgot the pack with the rifle it had just put down."""
+        new = self.notes.trips_file.with_suffix(".new")
+        new.write_text(json.dumps(self.notes.trips))
+        new.replace(self.notes.trips_file)  # whole or not at all: this may be cut short as well
 
     def carried(self):
         """How many he has of each thing, by name without its marks for wear and contents."""
@@ -55,6 +63,7 @@ class Loose(Part):
         if names and names != ["something"] and e["tries"] < self.TRIES:
             return False
         self.open.remove(e)
+        self.keep()
         return True
 
     def done(self, kind, name, at=None):
@@ -64,6 +73,7 @@ class Loose(Part):
                 e["what"].remove(name)
                 if not e["what"]:
                     self.open.remove(e)
+                self.keep()
                 return
 
     def worn_again(self):
@@ -91,6 +101,7 @@ class Loose(Part):
         if e not in self.open:
             return True
         e["tries"] += 1
+        self.keep()
         x, y, z = e["at"]
         if self.game.state()["pos"] != e["at"]:
             self.work.undisturbed(f"goto @{x},{y}")
