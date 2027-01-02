@@ -339,7 +339,7 @@ class Water(Part):
         """How much water stands at the store, or within @p radius of where he is. On the way: what stood there last."""
         if not radius:
             s = self.game.state()  # counting is no reason to walk home, five steps from a full tub, nor to leave a shut room
-            if self.walking.away(s) or self.house.shut_in(s) or self.foes.at_large(s):
+            if self.walking.away(s) or self.house.shut_in(s) or self.foes.at_large(s) or self.refuge.open_night(s):
                 return self.stock if self.stock is not None else self.notes.trips.get("stock", 0)
             base = self.notes.base_tile()
             if base and self.machine.refused(f"goto @{base[0]},{base[1]}"):  # a report is told from where he stands

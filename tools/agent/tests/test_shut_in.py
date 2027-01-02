@@ -179,6 +179,45 @@ class Blow(unittest.TestCase):
         self.assertNotIn("no harm", self.text(88, harm=12))
 
 
+class OpenNight(unittest.TestCase):
+    """Aug 14: parched, in unmanageable pain and with a hole in the wall he walked to a store without water every five minutes."""
+    def setUp(self):
+        self.g = Noisy(thirst="Parched", pain="Unmanageable pain")
+        self.p = pilot(self.g)
+        self.p.notes.den_file.write_text("[100, 90, 0]")
+        self.g.s["pos"] = [100, 90, 0]
+        self.g.minutes = 27 * 60  # three at night
+        self.p.notes.trips.update(breach=[90, 90], stock=0, portions=1)
+
+    def why(self):
+        return self.p.refuge.behind_door(self.p.game.state())
+
+    def test_stays_behind_his_door_until_it_is_light(self):
+        self.assertIn("stands open in the dark", self.why())
+        self.assertFalse(self.p.notes.at_base())
+        self.g.minutes = 34 * 60
+        self.assertIsNone(self.why())
+
+    def test_goes_for_what_does_stand_there(self):
+        self.p.notes.trips["stock"] = 1
+        self.assertIsNone(self.why())
+
+    def test_goes_in_a_whole_house_and_in_good_health_and_for_cloth(self):
+        del self.p.notes.trips["breach"]
+        self.assertIsNone(self.why())
+        self.p.notes.trips["breach"] = [90, 90]
+        self.p.body.bleeding = lambda s: True
+        self.assertIsNone(self.why())
+        self.p.body.bleeding = lambda s: False
+        self.g.s["pain"] = ""
+        self.assertIsNone(self.why())
+
+    def test_counting_the_water_leads_nowhere(self):
+        self.g.s["pos"] = [104, 90, 0]
+        self.p.house.home = lambda: self.fail("walked to count it")
+        self.assertEqual(0, self.p.water.litres())
+
+
 class Fled(unittest.TestCase):
     """Aug 7: let out for a meal at 10:16, he fled from a soldier at 10:22, and was led out to them again to count the water."""
     def setUp(self):

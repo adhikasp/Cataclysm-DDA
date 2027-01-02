@@ -207,7 +207,8 @@ class House(Part):
             s = self.game.state()
         if self.ajar(s, door):
             why = self.shut(x, y, "open")
-            self.game.say(f"the door of the den stood open: {why or 'shut'}")
+            if why or self.clapped:  # else there was nothing to shut, and only the map was behind
+                self.game.say(f"the door of the den stood open: {why or 'shut'}")
         s = self.game.state()
         if s["pos"] != bed and not self.foes.hostiles(s, 2):
             self.walking.steps_to(s, bed, 5)

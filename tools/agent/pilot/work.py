@@ -26,6 +26,8 @@ class Work(Part):
                 break
         return done
 
+    KNOWN = re.compile("dangerously dehydrated|at risk of starving", re.I)  # he knows, and waits all the same
+
     def long_work(self, line, other, until):
         self.body.in_need = self.kitchen.too_full = False
         self.missing = ""
@@ -94,8 +96,9 @@ class Work(Part):
                 if self.house.storm_at_work():
                     self.game.ask("act YES")
                     return False
-                # never IGNORE: it silences this kind of warning, attacks too, until the activity ends
-                r = self.game.ask("act NO")
+                # IGNORE silences this kind of warning until the activity ends, so never for noise or an attack. But thirst and hunger
+                # are told every turn, and a rest of half an hour was over after the 300th time: five minutes
+                r = self.game.ask("act IGNORE" if waiting and self.KNOWN.search(asked) else "act NO")
             elif where == "DIRECTION" and no_vessel:  # every bottle is full: onto the ground where he stands
                 r = self.game.ask("act pause")
                 self.game.say("no bottle was left for it: poured on the ground")
