@@ -117,6 +117,7 @@ class Work(Part):
     def wait(self, minutes):
         """Let so much time pass, half an hour or an hour; answers whether any did. Without a watch the game offers
         heartbeats in place of minutes, and the list is another one: for weeks a rest was no rest."""
+        self.house.own_door()
         since = self.game.state()["since_start"]
         end = since + 60 * minutes - 60
         hour = minutes >= 60

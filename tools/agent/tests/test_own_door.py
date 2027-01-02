@@ -1,0 +1,65 @@
+"""Aug 5: he went from the store back to bed, and the den's door stayed open behind him for eleven hours. In the dark it is not
+seen from the bed, so no open door was found."""
+import unittest
+
+from .fake import Game, pilot
+
+SHUT = ["." * 41] * 22 + ["." * 20 + "+" + "." * 20] + ["." * 41] * 18  # two steps south of the bed
+DOOR = (100, 102)
+
+
+class Dark(Game):
+    """A door is seen from beside it only; the map around him is drawn from what he knows."""
+    open = True
+
+    def __call__(self, line):
+        beside = max(abs(self.s["pos"][0] - DOOR[0]), abs(self.s["pos"][1] - DOOR[1])) == 1
+        if line == "act close" and beside:
+            self.open = False
+        self.draw()
+        before = self.s["pos"][:2]
+        r = super().__call__(line)
+        if line.startswith("goto") and " 0 1 " in line + " ":  # one step of the way
+            self.s["pos"][:2] = [a + (b > a) - (b < a) for a, b in zip(before, self.s["pos"])]
+        dx, dy = self.draw()
+        name = "open wood door" if self.open else "closed wood door"
+        if line.startswith("look") and max(abs(dx), abs(dy)) <= 1 and (line.split()[-1] in name or line == "look 2"):
+            return {**r, "features": [{"dx": dx, "dy": dy, "name": name}]}
+        return r
+
+    def draw(self):
+        dx, dy = DOOR[0] - self.s["pos"][0], DOOR[1] - self.s["pos"][1]
+        door = "@" if (dx, dy) == (0, 0) else "'" if self.open else "+"
+        self.s["map"] = ["." * (20 + dx) + door + "." * (20 - dx) if i == 20 + dy else "." * 41 for i in range(41)]
+        return dx, dy
+
+
+class OwnDoor(unittest.TestCase):
+    def setUp(self):
+        self.g = Dark(map=SHUT)
+        self.g.s["pos"] = [100, 100, 0]
+        self.p = pilot(self.g)
+        self.p.notes.den_file.write_text("[100, 100, 0]")
+        self.p.notes.base_file.write_text("[100, 105, 0]")
+
+    def test_shut_when_he_comes_back_to_bed(self):
+        self.g.s["pos"] = [100, 105, 0]
+        self.p.house.to_den()
+        self.assertFalse(self.g.open)
+        self.assertEqual([100, 100, 0], self.g.s["pos"])
+
+    def test_shut_before_time_passes(self):
+        self.p.work.wait(30)
+        self.assertFalse(self.g.open)
+        self.assertLess(self.g.asked.index("act close"), self.g.asked.index("act wait"))
+        self.assertEqual([100, 100, 0], self.g.s["pos"])
+
+    def test_a_shut_one_is_left_alone(self):
+        self.g.open = False
+        self.p.work.wait(30)
+        self.assertNotIn("act close", self.g.asked)
+        self.assertEqual([100, 100, 0], self.g.s["pos"])
+
+
+if __name__ == "__main__":
+    unittest.main()
