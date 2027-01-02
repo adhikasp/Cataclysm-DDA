@@ -441,6 +441,20 @@ class AFight(unittest.TestCase):
         self.assertEqual("wait", fight.choose(t))
         self.assertEqual(["wait", "wait"], fight.orders)
 
+    def test_told_to_strike_he_goes_on_until_it_gets_worse(self):
+        """Aug 6: "hit" was the answer, it held for one blow, and then the rule spent the last two rounds."""
+        fight, t = self.turn({"dist": 1, "dx": 1}, hp={**self.g.s["hp"], "torso": "|||"})
+        fight.moves, fight.asked_hp, blow = ["wait"] * 5, 5, next(k for k in t.options if k.startswith("hit"))
+        self.p.mind.handback = lambda *_a: [blow, 1]
+        self.assertEqual(blow, fight.choose(t))
+        fight.rules = lambda _t: iter(["draw_side_gun"])
+        t.options["draw_side_gun"] = ""
+        fight.moves.append(blow)
+        self.assertEqual(blow, fight.choose(t))
+        t.near.append(t.near[0])  # one more beside him
+        self.assertEqual("draw_side_gun", fight.choose(t))
+        self.assertIsNone(fight.told)
+
 
 HORROR = {"name": "hulking horror", "dist": 24, "dx": 20, "dy": -24, "pace": 1.96}
 DOG = {"name": "howling dog", "dist": 2, "dx": 2, "dy": 0, "pace": 1.6}

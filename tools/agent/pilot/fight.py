@@ -47,6 +47,7 @@ class Fight(Part):
         self.waded = 0  # how often he went for dry land from what only swims
         self.met = {}  # name: (the move, x, y, pace) where each kind was last seen, for when it is out of sight
         self.orders = []  # the next moves, as answered by whoever watches
+        self.told = None  # (health, worst limb, how many beside him) when whoever watches said to strike: holds until one is worse
         self.asked, self.asked_hp = -9, None  # the move of the last such question, and the health then
         self.asked_limb = self.body.worst_limb(self.game.state())
         self.asked_odds = 0  # ask about the odds again only when they got worse than this
@@ -299,7 +300,6 @@ class Fight(Part):
     def rules(self, t):
         """What the rule would do, most urgent first: the first one that is not None counts."""
         o, odds, afar = t.options, t.odds, self.guns.AFAR.search(t.foes[0]["name"])
-        hits = [k for k in o if k.startswith("hit")]
 
         def can(key, when=True):
             return key if key in o and when else None
@@ -328,10 +328,24 @@ class Fight(Part):
         if t.futile or odds > 1 and t.stance != "fight" or t.swarm and self.moves[-3:] != [t.away] * 3 or t.breath < 2 and not t.near:
             yield t.away
         yield can("carry_on", t.foes[0]["dist"] > 8 and (odds <= 1 or self.foes.shied_from(t.foes)))
-        # the weakest of those that feel it: the hatchet went on the vest of the weakest, a point a blow, and the other two bit him
-        yield min(hits, default=None, key=lambda k: (self.foes.glances(t.near[int(k[4:]) - 1]), self.body.bars(t.near[int(k[4:]) - 1]["health"])))
+        yield self.best_hit(t)
         yield can("stab")
         yield from (k for k in ("wait", "approach", t.away, *o) if k in o)
+
+    def best_hit(self, t):
+        """The weakest of those that feel it: the hatchet went on the vest of the weakest, a point a blow, and the other two bit him."""
+        return min((k for k in t.options if k.startswith("hit")), default=None, key=lambda k: (
+            self.foes.glances(t.near[int(k[4:]) - 1]), self.body.bars(t.near[int(k[4:]) - 1]["health"])))
+
+    def still_told(self, t, rule):
+        """The blow that stands for what whoever watches decided, as long as it has not got worse since, or None. The answer "hit" once
+        held for a single blow; the rule then drew the gun, and the last two rounds were gone."""
+        if not self.told or rule in ("break_free", "shut_door"):
+            return None
+        hp, limb, near = self.told
+        if self.body.worst_hp(t.s) <= hp - 1 or self.body.worst_limb(t.s) <= limb - 1 or len(t.near) > near or t.futile:
+            self.told = None
+        return self.told and self.best_hit(t)
 
     def choose(self, t):
         """The model picks, by the side of the rule; whoever watches when that is not good enough. @return the move, or None to look again."""
@@ -345,6 +359,7 @@ class Fight(Part):
             self.asked_hp = self.body.worst_hp(t.s)
         if self.orders and self.orders[0] in t.every:
             return self.orders.pop(0)
+        choice = self.still_told(t, rule) or choice
         if why := self.doubt(t, rule):
             picked, times = self.mind.handback("fight", why, {**t.every, "go": "look again: played by hand meanwhile"}, text, rule)
             self.asked, self.asked_hp = len(self.moves), self.body.worst_hp(self.game.state())
@@ -353,6 +368,7 @@ class Fight(Part):
                 return None
             if picked in t.every:  # else there was nobody to ask
                 choice, self.orders = picked, [picked] * (times - 1)
+                self.told = (self.asked_hp, self.body.worst_limb(t.s), len(t.near)) if picked.startswith("hit") else None
         return choice
 
     def tell(self, t):
@@ -408,7 +424,7 @@ class Fight(Part):
                 not {"shut_door", "indoors", "narrow_place"} & set(t.options):
             self.asked_odds = odds
             return f"they are {odds:.1f} times as strong and there is no way out"
-        if d.said and d.said.split("_")[0] != rule.split("_")[0] and d.sure < d.UNSURE and \
+        if not self.told and d.said and d.said.split("_")[0] != rule.split("_")[0] and d.sure < d.UNSURE and \
                 (odds > .8 and (t.near or odds > 1.3) or hp < 2.5):
             return f"unclear: the rule says {rule}, the model {d.said} but only {d.sure:.0%} sure, the enemies are {odds:.1f} times as strong as you"
         if len(self.moves) in (60, 120, 200, 300):
