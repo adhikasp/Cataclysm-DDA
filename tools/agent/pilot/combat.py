@@ -204,6 +204,11 @@ class Combat(Part):
                 self.foes.shrugged[foe["name"]] = max(0, self.foes.shrugged.get(foe["name"], 0) + (1 if "no damage" in m else -1))
         return not any("No hostile creature in reach" in m for m in self.game.messages[before:])
 
+    def just_sheltered(self, s, badly=False):
+        """Whether he came in from a fight a while ago: in and out again is no plan. Hurt or out of rounds (@p badly) it is the
+        best one there is, and only a door that he shut in these minutes is no way out."""
+        return 0 <= self.sky.hours(s) - self.sheltered < (.05 if badly else .5)
+
     def blow_seconds(self, s):
         """How long one blow takes with what is in hand: with hurt arms and in pain four times as long as in health."""
         held = self.guns.plain(s["wielding"])
