@@ -72,6 +72,12 @@ class House(Part):
                 if (dx or dy) and (x + dx, y + dy) in steps]
         return sum(n <= min(near) + 12 for n in near)
 
+    def walls(self, s):
+        """How many tiles beside him give no way. To whoever is held by two the game counts each as one more that presses: in the
+        corner behind the door of his den he had no air left within half a minute."""
+        rx, ry = s["map_radius"]
+        return sum(s["map"][ry + y][rx + x] in self.BLOCKED for x in (-1, 0, 1) for y in (-1, 0, 1) if x or y)
+
     def narrow(self, s, foes):
         """(on how many sides they can stand next to us here, the nearest tile where that is one, or None)"""
         rx, ry = s["map_radius"]
