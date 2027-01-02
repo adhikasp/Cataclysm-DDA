@@ -512,7 +512,7 @@ class Combat(Part):
                 first = len(self.game.messages)
                 self.game.messages += self.game.ask("act smash").get("messages", [])
                 self.work.activity("act pause")
-                if any("acid-filled" in m for m in self.game.messages[first:]):
+                if any(re.search("acid-filled|no tool heavy enough", m) for m in self.game.messages[first:]):
                     self.dismember()
             failed[at] = failed.get(at, 0) + (1 if r["ok"] or not self.refuge.refused else 3)  # asked again it is refused again
         if failed:  # by another look: eight tiles were once told of as done, and seven of those bodies could still rise
@@ -521,7 +521,7 @@ class Combat(Part):
             self.game.say(f"pulped the corpses on {len(failed) - len(left)} tiles" + f", on {len(left)} they are still whole" * bool(left))
 
     def dismember(self):
-        """Take apart the bodies underfoot that cannot be smashed, as those full of acid: that needs no light either.
+        """Take apart the bodies underfoot that cannot be smashed, as those full of acid, or as big as a cow: that needs no light either.
         An acidic dog left "still whole" in the den's door got up in the night and stood there in the morning."""
         look = self.game.ask("look 0 corpse of")
         for name in [m[1] for i in look["items"] for n in i["names"]

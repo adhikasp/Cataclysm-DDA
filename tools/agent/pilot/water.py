@@ -12,8 +12,8 @@ class Water(Part):
 
     RAW_WATER = r"(?<!clean )(?<!mineral )(?<!soapy )(?<!salt )water\b(?! purif| faucet| heater)"
     PURE = r"> (?:[\d.]+ ?m?L )?(?:clean|mineral) water\b"  # in a bottle or a can, as it is found
-    EMPTIES = "empty gallon jug, 4 empty half gallon jug, 12 empty plastic bottle, 4 empty glass jar, 4 empty tupperware, 4 empty canteen, 4 empty waterskin, " \
-        "4 empty glass bottle, 2 empty jerrycan, 4 empty clay jug"
+    EMPTIES = "2 empty jerrycan, empty gallon jug, 4 empty half gallon jug, 12 empty plastic bottle, 4 empty glass jar, 4 empty tupperware, 4 empty canteen, 4 empty waterskin, " \
+        "4 empty glass bottle, 4 empty clay jug"
     HALF = "in progress clean water"
     TANK = r"water heater|standing tank|storage tank|wooden keg|collapsible drum"  # shut: what is in it shows only to who looks in
     HOLDS = {"half gallon": 1.89, "gallon": 3.75, "3 L": 3, "2.5 L": 2.5, "jerrycan": 10, "large plastic": 2, "medium plastic": 1, "small plastic": .35,
@@ -433,7 +433,7 @@ class Water(Part):
             with self.gear.lamp_at_home():
                 self.big_bag()
                 self.large_first()
-                for size in re.split(r", (?=\d)", self.EMPTIES, maxsplit=2):  # one list is taken in the order things lie in: the small ones filled the bag
+                for size in re.split(r", (?=\d)", self.EMPTIES, maxsplit=3):  # one list is taken in the order things lie in: the small ones filled the bag
                     self.work.undisturbed("take " + size)
             if not self.empties(False) and not self.desperate:  # three walks to the pond brought nothing home
                 self.notes.trips["water_waits"] = self.sky.hours(self.game.state())
@@ -527,6 +527,7 @@ class Water(Part):
         """Put on a duffel bag from the store for the empty jugs: no pocket holds more than one of them."""
         names = [n for i in self.game.ask("look 1").get("items", []) for n in i["names"]]
         jugs = sum(int(m[1] or 1) for n in names if (m := re.match(r"(?:(\d+) x )?gallon jug$", n)))
+        jugs += 2 * any(re.search(r"jerrycan$", n) for n in names)
         if jugs > 1 and any(re.search(r"duffel bag$", n) for n in names):
             self.bagged = bool(self.work.undisturbed("wear duffel bag"))
         if not self.bagged:  # bottles do not fit into a jumpsuit either
@@ -536,7 +537,7 @@ class Water(Part):
         """The small bottles on him make room for the jugs that lie here. Aug 22: 7.5 L of jugs stayed at home, for the only bag was
         full of bottles, and a walk of two hours brought 2.7 L."""
         lying = [n for i in self.game.ask("look 1").get("items", []) for n in i["names"]]
-        if not any(re.match(r"(?:\d+ x )?(?:half )?gallon jug$", n) for n in lying):
+        if not any(re.match(r"(?:\d+ x )?(?:(?:half )?gallon jug|(?:\w+ )?jerrycan)$", n) for n in lying):
             return
         names = [n.strip() for line in self.game.ask("inv").get("inventory", []) for n in re.split(r", |: ", line)]
         if spare := self.packed_bags():

@@ -22,13 +22,15 @@ class House(Game):
 
 class Acid(House):
     """That body is full of acid, and lies upon one already pulped."""
+    refusal = "You cannot pulp acid-filled corpses, they need to be slowly dismembered to prevent acid spraying on your skin."
+
     def __call__(self, line):
         before, r = self.whole, super().__call__(line)
         if line.startswith("look") and r["items"]:
             r["items"][0]["names"] = ["pulped corpse of a zombie dog (rotten)", "damaged corpse of a acidic zombie dog (fresh)"]
         elif line == "act smash":
             self.whole = before
-            return {**r, "messages": ["You cannot pulp acid-filled corpses, they need to be slowly dismembered to prevent acid spraying on your skin."]}
+            return {**r, "messages": [self.refusal]}
         elif line == "act butcher":
             return {**r, "category": "UILIST", "menu": {"entries": ["> 0: zombie dog", "1: acidic zombie dog", "2: Butcher everything"]}}
         elif line == "pick acidic zombie dog":
@@ -51,6 +53,14 @@ class Body(unittest.TestCase):
         self.p.combat.pulp(12)
         self.assertFalse(self.g.whole)
         self.assertEqual(1, self.g.asked.count("act smash"))
+
+    def test_so_is_one_too_big_to_smash_with_what_he_has(self):
+        """Aug 29: with only a spear a zombie cow could not be pulped, and got up again twice."""
+        self.g = Acid()
+        self.g.refusal = "You cannot pulp this corpse, for you have no tool heavy enough to deal with it quickly."
+        self.p = pilot(self.g)
+        self.p.combat.pulp(12)
+        self.assertFalse(self.g.whole)
 
     def far_from_the_den(self, *pos):
         for f in (self.p.notes.den_file, self.p.notes.base_file):
