@@ -166,7 +166,7 @@ class AFight(unittest.TestCase):
         self.assertNotIn("stab", t.options)
 
     def test_with_full_breath_a_run_is_offered_from_something_quick_still_far(self):
-        self.p.house.way_out = lambda _s, _foes, run=False: [(5, 0, 0)] if run else []
+        self.p.house.way_out = lambda _s, _foes, run=False, past=(): [(5, 0, 0)] if run else []
         self.p.foes.pace = lambda c: 1.5
         for breath, offered in (("|||||", True), ("||", False)):
             fight = Fight(self.p.combat, 20)
@@ -281,7 +281,7 @@ class AFight(unittest.TestCase):
     def test_after_shots_he_goes_before_the_crowd_is_there(self):
         self.odds = .9
         foes = [{"dist": d, "dx": d} for d in (5, 7, 9)]
-        self.p.house.way_out = lambda *_a: [(5, 0, 0)]
+        self.p.house.way_out = lambda *_a, **_k: [(5, 0, 0)]
         fight, t = self.with_rifle(80, *foes, moves=["shoot_regular"] * 2)
         self.assertEqual(t.away, self.rule(fight, t))
         self.assertTrue(t.away)

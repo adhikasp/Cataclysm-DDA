@@ -172,16 +172,20 @@ def go_home(f, t):
     if not t.can_leave or not home or home[2] != pos[2]:
         return
     far = max(abs(home[0] - pos[0]), abs(home[1] - pos[1]))
-    if 3 < far <= 200 and f.foes.ahead_of(t.slow, *(max(-6, min(6, home[i] - pos[i])) for i in (0, 1))) > 0:
+    if 3 < far <= 200:
         run = t.breath >= 2.5 and (t.foes[0]["dist"] <= 8 or any(
             f.foes.pace(c) >= 1.25 or "feral" in c["name"] for c in t.foes if c["dist"] <= 30))
-        yield "go_home", f"ten steps toward the house, {far} m away; its walls and doors slow them down, few can reach you there at once", \
-            lambda: f.walking.steps_home(t.s, home, run)
+        way, near = f.walking.way_home(t.s, home, t.foes, run)
+        if not way or near < min(2, t.foes[0]["dist"] - 1.5):
+            return  # every way leads into their arms
+        yield "go_home", f"ten steps toward the house, {far} m away, around all enemies known of, " + \
+            (f"none nearer than {near:.0f} m on it" if near < 30 else "none near it") + \
+            "; its walls and doors slow them down, few can reach you there at once", lambda: f.walking.steps_home(t.s, home, run, way)
 
 
 @move
 def walk_away(f, t):
-    if t.can_leave and (places := f.house.way_out(t.s, t.slow)):
+    if t.can_leave and (places := f.house.way_out(t.s, t.slow, past=t.foes)):
         close = [c for c in t.foes if c["dist"] <= 3 and f.foes.pace(c) >= .6]
         if t.breath >= 1.5 and t.s.get("can_run", True) and any(c["dist"] <= 1 and f.foes.pace(c) >= .9 for c in close):
             return  # at his heels from the first step on, and holds him at the second: at a run or not at all
@@ -192,7 +196,7 @@ def walk_away(f, t):
 
 @move
 def run_away(f, t):
-    if t.can_leave and t.breath >= 1.5 and t.s.get("can_run", True) and (places := f.house.way_out(t.s, t.slow, True)):
+    if t.can_leave and t.breath >= 1.5 and t.s.get("can_run", True) and (places := f.house.way_out(t.s, t.slow, True, t.foes)):
         yield "run_away", f"six steps away at a run, ending {places[0][0]:.0f} m ahead of them; costs breath" + \
             ("" if t.s["outside"] else "; six steps rarely lead out of a building, and they know where you went in"), \
             lambda: f.house.leave(t.s, places, True)

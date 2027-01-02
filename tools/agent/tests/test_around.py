@@ -1,0 +1,74 @@
+"""Aug 3, death No. 9: each "go home" went straight at the house, on that line stood an axe murderer, and behind him the next."""
+import unittest
+
+from pilot.around import legs, stretch
+
+from .fake import Game, pilot
+
+OPEN = {(x, y): 0 for x in range(-20, 21) for y in range(-20, 21)}
+
+
+class Stretch(unittest.TestCase):
+    def test_straight_when_the_way_is_open(self):
+        self.assertEqual(([(0, n) for n in range(1, 11)], 99), stretch(OPEN, [], (0, 80)))
+
+    def test_around_the_one_ahead(self):
+        way, near = stretch(OPEN, [(0, 9, 1)], (0, 80))
+        self.assertGreater(near, 2.5)
+        self.assertGreater(max(abs(x) for x, _y in way), 4)
+
+    def test_between_two_it_takes_the_open_side(self):
+        way, _near = stretch(OPEN, [(3, 9, 1), (10, 8, 1)], (0, 80))
+        self.assertLess(min(x for x, _y in way), -3)
+
+    def test_through_the_gate_if_there_is_but_one(self):
+        walled = {at: c for at, c in OPEN.items() if at[1] != 5 or at[0] == 7}
+        way, _near = stretch(walled, [], (0, 80))
+        self.assertIn((7, 5), way)
+
+    def test_legs_end_where_the_way_ends(self):
+        self.assertEqual([(0, 5), (0, 7)], legs([(0, n) for n in range(1, 8)]))
+
+
+class Home(unittest.TestCase):
+    def setUp(self):
+        self.g = Game(pos=[200, 200, 0])
+        self.p = pilot(self.g)
+        self.walks = lambda: [tuple(int(v) for v in a[6:].split()[0].split(",")) for a in self.g.asked if a.startswith("goto @")]
+
+    def home(self):
+        self.g.asked.clear()
+        self.p.walking.steps_home(self.g.reply(), [200, 300, 0])
+        return self.walks()
+
+    def test_he_does_not_walk_up_to_the_axe_murderer(self):
+        self.g.enemy(dist=9, dx=0, dy=9, name="axe murderer")
+        walks = self.home()
+        self.assertNotIn((200, 300), walks)
+        self.assertTrue(walks)
+        for x, y in walks:
+            self.assertGreater(max(abs(x - 200), abs(y - 209)), 4)
+
+    def test_nor_when_the_dark_hides_him_again(self):
+        self.g.enemy(dist=9, dx=0, dy=9, name="axe murderer")
+        self.p.walking.about(self.g.reply(), self.p.foes.hostiles(self.g.reply()))
+        self.g.quiet()
+        self.assertNotIn((200, 300), self.home())
+        self.g.minutes += 30
+        self.g.s["pos"] = [200, 200, 0]
+        self.assertEqual((200, 300), self.home()[0])
+
+    def test_one_that_moved_is_not_counted_twice(self):
+        self.g.enemy(dist=9, dx=0, dy=9, name="axe murderer")
+        foes = self.p.foes.hostiles(self.g.reply())
+        self.p.walking.about(self.g.reply(), foes)
+        self.g.minutes += .2
+        foes[0]["dy"] = 4
+        self.assertEqual(1, len(self.p.walking.about(self.g.reply(), foes)))
+
+    def test_no_retreat_past_one_of_them(self):
+        self.g.enemy(dist=6, dx=6, dy=0, name="zombie", pace=.3)
+        s = self.g.reply()
+        foes = self.p.foes.hostiles(s)
+        for _lead, x, y in self.p.house.way_out(s, foes, past=foes):
+            self.assertFalse(x > 206 and abs(y - 200) < 2, (x, y))

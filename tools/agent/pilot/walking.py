@@ -4,6 +4,7 @@ import json
 import re
 from contextlib import contextmanager
 
+from .around import legs, nearest_on, stretch
 from .loose import LOAD
 from .part import Part, Stop
 from .skills import skill
@@ -23,6 +24,7 @@ class Walking(Part):
         self.hurried = False  # whether he runs for now, see hurry()
         self.refused = ""  # why the last walk was not possible
         self.detour = []  # the map tiles of the way around fences he is on, from where it was chosen to its goal
+        self.met = []  # (who, x, y, pace, hour) of the enemies seen on this way, also those the dark hides again
         self.dragged = None  # (names, where they belong) of what follows him along the floor
 
     def clear_tile(self, x, y, toward):
@@ -44,34 +46,56 @@ class Walking(Part):
         self.refused = r.get("error", "") or r.get("stopped", "")
         return r["ok"] and r["pos"] != s["pos"]
 
-    def steps_home(self, s, home, run=False):
-        """Ten steps toward the house, by what is known of the ground from here."""
+    REMEMBER = 1 / 6  # of an hour: later they are somewhere else
+
+    def about(self, s, foes):
+        """All enemies around here as (dx, dy, pace), with those seen a few minutes ago that are out of sight now."""
+        now, (px, py) = self.sky.hours(s), s["pos"][:2]
+        here = [(c["name"], px + c["dx"], py + c["dy"], self.foes.pace(c), now) for c in foes]
+        left = list(here)
+        for old in self.met:
+            # the same one again, only further on: each that is seen now stands for one of those before
+            same = [c for c in left if c[0] == old[0] and max(abs(c[1] - old[1]), abs(c[2] - old[2])) <= 5 + 90 * (now - old[4])]
+            if same:
+                left.remove(same[0])
+            elif 0 <= now - old[4] <= self.REMEMBER:
+                here.append(old)
+        self.met = here
+        return [(x - px, y - py, pace) for _name, x, y, pace, _hour in here]
+
+    def way_home(self, s, home, foes, run=False):
+        """The next ten steps toward the house around every enemy known of: (those steps as offsets, how near one of them gets)."""
         px, py = s["pos"][:2]
         rx, ry = s["map_radius"]
-        # far off or in the dark the game knows no way to the door: the tile on this map that is nearest to it
-        # A diagonal step costs more than a straight one: counted alike, all ways south are equal, and he drifts
-        # off to one side, once 60 tiles west into a gang. And not by where something bad was met, if another way is as good.
-        now = self.sky.hours(s)
-        bad = {}
+        now, bad = self.sky.hours(s), {}
         for h in self.notes.trips["hazards"]:
             bad[h[0], h[1]] = bad.get((h[0], h[1]), 0) + self.kitchen.left(h, now)
+        for free in (px // 24, py // 24), (home[0] // 24, home[1] // 24):
+            bad.pop(free, None)
+        tiles = {}
+        for x, y in self.house.spread(s, [(0, 0)]):
+            # not by where something bad was met, if another way is as good; nor over what slows him down
+            tiles[x, y] = min(8, bad.get(((px + x) // 24, (py + y) // 24), 0)) / 8 + (s["map"][y + ry][x + rx] not in ".`',!$")
+        return stretch(tiles, self.about(s, foes), (home[0] - px, home[1] - py), 2 if run else 1)
 
-        def far(x, y):
-            a, b = sorted((abs(px + x - home[0]), abs(py + y - home[1])))
-            at = (px + x) // 24, (py + y) // 24
-            return b + .41 * a + (min(8, bad.get(at, 0)) if at not in ((px // 24, py // 24), (home[0] // 24, home[1] // 24)) else 0)
-
-        nearest = sorted((far(x, y) + .4 * n, x, y)
-                         for (x, y), n in self.house.spread(s, [(0, 0)]).items()
-                         if 3 <= n <= 12 and s["map"][y + ry][x + rx] in ".`',!$")
-        nearest = [min(some) for some in (  # one for each way to go, the best first
-            [t for t in nearest if (t[1] > 2) - (t[1] < -2) == a and (t[2] > 2) - (t[2] < -2) == b]
-            for a in (-1, 0, 1) for b in (-1, 0, 1)) if some]
-        there = far(0, 0)
-        nearest = sorted(t for t in nearest if t[0] - .4 * 12 < there)
+    def steps_home(self, s, home, run=False, way=None):
+        """Ten steps toward the house, by what is known of the ground from here, around all enemies and not straight at it:
+        on that line stood an axe murderer, and he walked up to him."""
+        px, py = s["pos"][:2]
+        foes = self.foes.hostiles(s)
+        if way is None:
+            way = self.way_home(s, home, foes, run)[0]
         with self.hurry(run):
-            return self.steps_to(s, home, 10) or \
-                any(self.steps_to(s, (px + x, py + y), 10) for _far, x, y in nearest[:4])
+            if not foes and not self.met and self.steps_to(s, home, 10):
+                return True
+            moved = False
+            for x, y in legs(way):
+                if not self.steps_to(s, (px + x, py + y), 7) or self.refused:
+                    return moved or self.game.ask("state")["pos"] != s["pos"]
+                s, moved = self.game.ask("state"), True
+                if s["pos"][:2] != [px + x, py + y]:
+                    break  # held up: look again
+            return moved
 
     @contextmanager
     def hurry(self, run=True):
