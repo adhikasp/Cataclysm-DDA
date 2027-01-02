@@ -87,6 +87,7 @@ class Machine(Part):
     IDLE = 20  # rounds without time passing
 
     def start(self):
+        self.peril = 0  # how many fights and fires he is in the middle of
         self.depth = 0  # how many of these loops run inside each other: the work of a state may have to wait an hour
         self.levels = []  # the states being acted on, the outermost first
         self.handed = {}  # what was handed over, and when
@@ -171,9 +172,15 @@ class Machine(Part):
         finally:
             self.levels = before
 
+    @contextmanager
     def danger(self):
         """While it lasts no state's list counts: whatever he was at, he may run and fight. After it they count again."""
-        return self.within([Level("danger", DANGER, (), self.levels[-1].at)] if self.levels else [])
+        self.peril += 1
+        try:
+            with self.within([Level("danger", DANGER, (), self.levels[-1].at)] if self.levels else []):
+                yield
+        finally:
+            self.peril -= 1
 
     def refused(self, line):
         """Why the states at work do not let this command through, or None."""

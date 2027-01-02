@@ -79,7 +79,7 @@ class Foes(Part):
                            c["dist"] <= 30 and c.get("harm", 9) < 1 and not re.search(GUN, s["wielding"], re.I)}.items():
             text += f" Blows with what is in hand do next to nothing to the {name} ({harm} damage per second)" + \
                 (": points and edges slide off bones, a heavy blunt thing breaks them." if "skelet" in name else ".")
-        if re.match(r"(\|\.|\\\.|\.)", s["wielding"]):
+        if re.match(self.gear.BREAKING, s["wielding"]):
             text += " The weapon is close to breaking."
         elif s["wielding"].startswith("|\\"):
             text += " The weapon is worn and may snap in a long fight."
@@ -160,9 +160,28 @@ class Foes(Part):
                 any(re.search(self.GUNMEN, c["name"], re.I) for c in self.hostiles(s, 30)):
             self.notes.trips["stalked"] = now
             self.notes.trips_file.write_text(json.dumps(self.notes.trips))
-        if "portal storm" in s.get("weather", "").lower():
+        if "portal storm" in s.get("weather", "").lower() or self.heard(s):
             return True
         return abs(now - self.notes.trips.get("stalked", -99)) < (8 if self.sky.dark(s) else 2)
+
+    def heard(self, s, minutes=10):
+        """Whether something groaned or struck at the house just now, by the game's own list of messages: a pilot that was
+        only just started has read none. He left a shut room for his supper right after "you hear groaning", and four
+        of them stood at the door when he came back."""
+        if self.walking.away(s) or not (clock := self.seconds(s.get("time", ""))):
+            return False
+        for line in self.game.ask("messages 30").get("messages", []):
+            at, _, text = line.partition("M ")
+            if (self.HEARD.search(text) or self.house.BLOWS.search(text)) and "rom your position" not in text and \
+                    (when := self.seconds(at + "M")) and (clock - when) % 86400 <= 60 * minutes:
+                return True
+        return False
+
+    @staticmethod
+    def seconds(clock):
+        """Of the day, for "6:57:44 PM"; None without a watch."""
+        m = re.match(r"(\d+):(\d+):(\d+) ?([AP])M", clock)
+        return m and (int(m[1]) % 12 + 12 * (m[4] == "P")) * 3600 + int(m[2]) * 60 + int(m[3])
 
     def met(self, here, route, now):
         """How much of what was met before stands along that way, from map tile @p here."""

@@ -21,9 +21,12 @@ def seconds_off(f, t):
 
 @move
 def hit(f, t):
+    blow = f.combat.blow_seconds(t.s) if t.near else 0
     for i, c in enumerate(t.near):
         yield f"hit_{i + 1}", f"strike the {c['name']} next to you, its health is {f.body.bars(c['health'])} of 5" + \
-            ("; with the gun as a club, which does little" if t.in_hand else ""), \
+            ("; with the gun as a club, which does little" if t.in_hand else "") + \
+            ("; what is in hand does it no harm" if c.get("harm", 9) < 1 else "") + \
+            (f"; one blow takes {blow:.0f} seconds now, and they strike all the while" if blow >= 2.5 else ""), \
             lambda c=c: f.combat.strike(c)
 
 
@@ -112,9 +115,8 @@ def reload_gun(f, t):
 @move
 def take_weapon(f, t):
     plain = f.guns.plain
-    loaded = not t.jammed and any(rounds and plain(gun) in plain(t.s["wielding"]) for rounds, gun in t.guns)
-    if t.in_hand and loaded and t.bare > .6:
-        return  # it is the rifle that makes this one beatable, and the change is a turn with neither hand free
+    if t.keeps:
+        return  # the change is a turn with neither hand free, and the next one needs the rifle
     empty = not t.guns and f.guns.LONG.search(t.s["wielding"])  # shot empty it is only a club
     if (t.in_hand or empty) and f.weapon and plain(f.weapon) != plain(t.s["wielding"]) and not t.held and "take_weapon" not in f.useless:
         t.near_by = bool(f.game.ask(f"look 1 {plain(f.weapon)}").get("items"))

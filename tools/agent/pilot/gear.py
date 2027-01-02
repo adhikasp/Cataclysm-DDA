@@ -17,12 +17,15 @@ class Gear(Part):
     TRIED = 12  # weapons, one after the other: with one good arm the game refuses the heavy ones, which takes no time
     BROKEN = r"no handle|broken"
     LAST_LIGHT = 21  # hour by which work in the open is to be done
+    BREAKING = r"\|\.|\\\.|\."  # how the bars before the name begin when little is left of it
     BULKY = r"bag|pack|purse|makeshift sling|respirator|gauntlet|\bheels\b"
     ARMOUR = {"head": (r"helmet", r"helmet|hard hat"), "chest": (r"ballistic vest|plate carrier", r"ballistic vest|plate carrier")}
     GOGGLES = "night vision goggles"
     SHEET = re.compile(r"^\W*(?:\d+ x )?\W*(?:sheet|blanket|quilt)$")
     THICK = ("turnout coat", "turnout trousers", "flame-resistant hood", "flame-resistant gloves", "turnout boots",
              "full-face motorcycle helmet", "ballistic vest")
+
+    ENOUGH = 4  # rounds in a gun that make it worth more than any club
 
     def start(self):
         self.full_bags = False  # something did not fit any more
@@ -54,6 +57,8 @@ class Gear(Part):
         elif first["dist"] <= 1 or hard == self.against or sum(c["dist"] <= 4 for c in foes) > 1 or \
                 0 <= self.sky.hours(s) - self.changed < .1:  # else it costs more than it gives; not to and fro in one fight
             return
+        if hard and not broken and any(n >= self.ENOUGH for n, _gun in self.guns.at_hand()):
+            return  # the seconds for another club are those for taking up the loaded rifle, see draw_gun()
         self.against = hard
         self.arm(hard, tired)
         after = self.game.do("state")["wielding"]

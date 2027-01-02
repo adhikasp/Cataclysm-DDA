@@ -24,6 +24,7 @@ class Walking(Part):
         self.settling = False  # while he picks up what is his, see unfinished()
         self.climbs = None  # whether he steps over wire, once that was asked
         self.hurried = False  # whether he runs for now, see hurry()
+        self.wish = "walk", -1  # run or walk, as asked for last, and when
         self.refused = ""  # why the last walk was not possible
         self.barred = None  # the map tile behind the fence met last
         self.detour = []  # the map tiles of the way around fences he is on, from where it was chosen to its goal
@@ -125,8 +126,13 @@ class Walking(Part):
 
     def gait(self):
         """Run or walk, as it should be now; asked before every walk, as the game keeps what was set last."""
-        if self.game.ask("state").get("move_mode", wanted := "run" if self.hurried else "walk") != wanted:
+        wanted, s = "run" if self.hurried else "walk", self.game.ask("state")
+        # the game only notes the wish and changes with the next step, until then it still names the old mode: asked twice
+        # within one second, every "run" was taken back before the first step
+        mode, now = self.wish if self.wish[1] == s.get("since_start") else (s.get("move_mode", wanted), None)
+        if mode != wanted:
             self.game.ask("act toggle_run")
+            self.wish = wanted, s.get("since_start")
 
     def steady(self):
         """Stunned, each step goes off in a random direction: stand still until that has passed, unless somebody comes."""

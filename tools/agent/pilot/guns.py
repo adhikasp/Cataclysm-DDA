@@ -51,7 +51,8 @@ class Guns(Part):
                     break
 
     def fill(self):
-        """Every magazine at hand full: changing one is quick in a fight, pressing rounds into one is not."""
+        """Every magazine at hand full: changing one is quick in a fight, pressing rounds into one is not. Not only before a
+        trip: with 45 loose rounds in the pack he stood in the next fight with two in the spare one."""
         for name in dict.fromkeys(n for _rounds, gun in self.at_hand() for n in self.feeds(gun) if "magazine" in n):  # by its name: "magazine" alone finds one without rounds first
             for _ in range(6):
                 if not self.reload(name):
@@ -75,7 +76,7 @@ class Guns(Part):
             known[gun] = sorted({re.sub(r"^and |\(\d+\)$", "", n) for names in lists for n in names.split(", ")} - {"reloaded", "black powder"})
         return known[gun]
 
-    def worth_a_bullet(self, s, foes, odds, guns):
+    def worth_a_bullet(self, s, foes, odds, guns, keeps=""):
         """What speaks for and against a shot: rounds are few and a bang is heard by the whole street; some must never come close."""
         rounds, hp = sum(n for n, _ in guns), self.body.worst_hp(s)
         quiet = bool(guns and self.QUIET.search(guns[0][1]))
@@ -85,6 +86,8 @@ class Guns(Part):
         never = sorted({c["name"] for c in foes if self.AFAR.search(c["name"])})
         if never:
             said.append(f"The {' and '.join(never)} does its worst up close or from afar: a good one to shoot before it gets there.")
+        elif keeps:
+            said.append(f"The gun stays in his hands: {keeps}. As a club it does little, so a near one is shot.")
         elif not quiet and odds <= .5 and hp >= 3 and self.body.bars(s["stamina"]) >= 2.5:
             said.append("They are weak against him: blows are enough, and the rounds are saved for what is strong.")
         elif odds > 1:

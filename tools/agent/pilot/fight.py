@@ -33,6 +33,7 @@ class Fight(Part):
         self.armed = True  # until the bags were searched for a loaded gun
         self.unarmed = False  # there is no weapon that these hands can hold
         self.weapon = None
+        self.gun = None  # the loaded gun that was in hand when it began
         self.bags, self.bags_at = [], None
         self.lurking, self.unseen = False, 0
         self.gas = "tear gas sprayer" in " ".join(self.game.ask("inv tear").get("inventory", []))
@@ -191,14 +192,21 @@ class Fight(Part):
         t.in_hand = bool(t.guns) and self.guns.plain(t.guns[0][1]) in self.guns.plain(s["wielding"])
         t.jammed = t.in_hand and self.jammed(s["wielding"])
         t.odds = self.foes.odds(s, foes, t.sides <= 1, loaded=t.in_hand and not t.jammed) + t.hidden
-        # and with his own weapon in place of the gun; the harm that the game names is that of the gun as a club
-        t.bare = self.foes.odds({**s, "wielding": self.weapon or "nothing"}, [{k: v for k, v in c.items() if k != "harm"} for c in foes],
+        # and with his own weapon in place of the gun, also for those that only just went out of sight; the harm that the game
+        # names is that of the gun as a club
+        dead = [m for m in self.news() if self.DEAD.search(m)]
+        behind = [{**c, "health": "|||||"} for c in self.lost(t) if not any(c["name"] in m for m in dead)]
+        t.bare = self.foes.odds({**s, "wielding": self.weapon or "nothing"}, [{k: v for k, v in c.items() if k != "harm"} for c in foes] + behind,
                                 t.sides <= 1, loaded=False) + t.hidden if t.in_hand else t.odds
+        t.keeps = t.in_hand and not t.jammed and self.keeps_gun(t)
         # the loaded gun, in hand or in the pack, and what they are worth against it; and whether it has to be used: nobody
         # leaves a quick one behind, and he ran two laps around his own house with thirty rounds on his back
         ready = [g for g in t.guns if not (t.jammed and self.guns.plain(g[1]) in self.guns.plain(s["wielding"]))]
         t.rifle = (*ready[0], self.foes.odds(s, foes, t.sides <= 1, loaded=True) + t.hidden) if ready else None
-        t.chased = bool(t.rifle) and t.rifle[2] <= 1.2 and self.foes.pace(foes[0]) > 1.05 and foes[0]["dist"] <= 12
+        if t.in_hand and not self.moves:
+            self.gun = self.guns.plain(t.guns[0][1])
+        t.chased = bool(t.rifle) and t.rifle[2] <= 1.2 and any(
+            c["dist"] <= 12 and self.foes.pace(c) > 1.05 for c in foes)
         t.dazed = bool(t.near) and all(len(self.moves) - self.sprayed.get(c["name"], -9) <= 3 for c in foes if c["dist"] <= 6)
         # and while he leaves: no breath left to do it with, or the gun is in his hands and a quick one is upon him
         t.shoots = t.chased or bool(t.rifle) and (t.dazed or t.breath < 1.5 and foes[0]["dist"] <= 12 or
@@ -223,6 +231,15 @@ class Fight(Part):
         t.saved = bool(t.haven) and bool(self.refuge.plight(s) or t.odds > 1)
         t.can_leave = not t.crawls and (not t.pressed or t.swarm or t.futile)
         t.holds = t.sides <= 1 and len(foes) == 1 and t.odds <= 2 and self.body.worst_hp(s) >= 3.5  # alone with one, in a doorway
+
+    def keeps_gun(self, t):
+        """Why the loaded gun in his hands is not changed for what he strikes with, or "". For one weak child he put the rifle
+        away, 18 rounds in it, took a cleaver that was about to break, and the next soldier was already at the wall."""
+        if t.bare > .6:
+            return "together they are too much for blows"
+        if self.weapon and re.match(self.gear.BREAKING, self.weapon):
+            return f"the {self.weapon} is about to break"
+        return "more of them are at the walls or close by, out of sight" if self.foes.heard(t.s) else ""
 
     def lost(self, t):
         """Those that went out of sight a few moves ago, where they were then: a corner does not make them go away."""
@@ -308,7 +325,7 @@ class Fight(Part):
                  f" They can stand on {t.sides} sides of you; several at once hold and crush.") +
                 (" In the dark only those within a few steps are seen; more of them are coming." if t.hidden > .3 else "") +
                 self.foes.shied_from(foes) +
-                (self.guns.worth_a_bullet(s, foes, t.odds, t.guns) if t.guns and any(re.match("shoot|draw", k) for k in t.options) else "") +
+                (self.guns.worth_a_bullet(s, foes, t.odds, t.guns, t.keeps) if t.guns and any(re.match("shoot|draw", k) for k in t.options) else "") +
                 (" Your last ten moves have not lowered its health at all: go on like this and you lose." if t.futile else "") +
                 (f" An arm or leg is down to {limb} of 5; broken, it cannot hold or stand." if limb <= 2 else "") +
                 (f"\nDecided for this encounter: {self.combat.STANCES[t.stance]}." if t.stance else "") +
@@ -400,6 +417,10 @@ class Fight(Part):
             if self.weapon and not re.search(self.gear.BROKEN, held) and self.guns.plain(held) != self.guns.plain(self.weapon):
                 self.gear.recover(self.weapon)
                 self.gear.against = None
+            if self.gun and not self.foes.hostiles(self.game.state(), 15) and self.gun in [self.guns.plain(name) for n, name in self.guns.at_hand() if n >= self.gear.ENOUGH] \
+                    and self.guns.plain(self.game.state()["wielding"]) != self.gun:
+                # put away for a shrieker, it was still in the pack when the soldier came
+                self.gear.wield(self.gun)
             stuck = next((name for _n, name in self.guns.at_hand() if self.jammed(name)), None) if any(map(self.guns.JAM.search, self.news())) else None
             self.body.treat()
             if stuck and not self.foes.hostiles(self.game.state(), 25) and self.gear.wield(stuck):

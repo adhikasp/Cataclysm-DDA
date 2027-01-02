@@ -17,10 +17,12 @@ class Refuge(Part):
 
     NEAR, FAR = 4, 12  # steps from the store or the den; the second while he bleeds and needs cloth
     LET_OUT = 3  # hours that leave to go out holds
+    ERRAND = .5  # and leave to fetch something from another room
 
     def start(self):
         self.looking = False
         self.refused = None  # why the last walk was not allowed
+        self.errand = -99  # when he was last let out of the den for food
 
     def plight(self, s):
         """What is so bad about him that he must not meet anybody, or None. Each of it passes with rest and water."""
@@ -38,6 +40,16 @@ class Refuge(Part):
             return None
         return self.plight(s)
 
+    def behind_door(self, s):
+        """Why he does not even leave the den, or None: something is about that he neither outruns nor sees from in there.
+        Each errand once had to think of that by itself. His supper did, the walk for pills did not, and led him among six."""
+        if not self.house.in_den(s) or self.machine.peril or self.errands.chosen or self.foes.hostiles(s, 8):
+            return None
+        now = self.sky.hours(s)
+        if 0 <= now - self.notes.trips.get("let_out", -99) < self.LET_OUT or 0 <= now - self.errand < self.ERRAND:
+            return None
+        return self.body.why_shut_in(s) if self.foes.stalked(s) else None
+
     def fenced(self, line):
         """A walk as it may be done now. @return (the command, None) or (None, why not)"""
         self.refused = None
@@ -47,9 +59,14 @@ class Refuge(Part):
         self.looking = True  # the house and the sky may ask the game for something in turn
         try:
             s = self.game.ask("state")  # not state(): that one settles whatever comes, and this is only a question
-            why = self.kept_in(s)
+            shut, why = self.behind_door(s), self.kept_in(s)
         finally:
             self.looking = False
+        if shut:
+            den, short = self.notes.den_tile(), re.match(r"goto @\S+ (\d+)", line)
+            if not at or max(abs(int(at[1]) - den[0]), abs(int(at[2]) - den[1])) - int(short[1] if short else 0) > 1:
+                self.refused = f"stays behind the door: {shut}"
+                return None, self.refused
         if not why:
             return line, None
         refused = self.refused = f"stays in the house: {why}"

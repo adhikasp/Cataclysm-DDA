@@ -223,7 +223,8 @@ class Water(Part):
     def litres(self, radius=0):
         """How much water stands at the store, or within @p radius of where he is. On the way: what stood there last."""
         if not radius:
-            if self.walking.away(self.game.state()):  # counting is no reason to walk home, five steps from a full tub
+            s = self.game.state()  # counting is no reason to walk home, five steps from a full tub, nor to leave a shut room
+            if self.walking.away(s) or self.house.shut_in(s):
                 return self.stock if self.stock is not None else self.notes.trips.get("stock", 0)
             self.house.home()
         names = [n for i in self.game.ask(f"look {radius or 1} water").get("items", []) for n in i["names"]]
