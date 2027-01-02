@@ -868,6 +868,25 @@ class House(Part):
         return {**s, "map_radius": wide, "map": ["".join(glyph(x, y) for x in range(-wide[0], wide[0] + 1))
                                                  for y in range(-wide[1], wide[1] + 1)]}
 
+    def homeward(self, s, spot, goal):
+        """Whether the way home is open to whoever stands at @p us, the heavy thing from @p spot being at @p f. He pulled a fridge
+        behind him into the only gap to the den, and when they came by the window at his back he had to go out past them."""
+        home = self.notes.den_tile() or self.notes.base_tile()
+        if not home or home[2] != s["pos"][2]:
+            return lambda _f, _us: True
+        (px, py, _z), (rx, ry), known = s["pos"], s["map_radius"], {}
+        rows = [row.replace("+", "'") for row in s["map"]]  # a door he opens; the holes in the walls are no way home
+        if abs(spot[0] - px) <= rx and abs(spot[1] - py) <= ry:
+            row = rows[spot[1] - py + ry]
+            rows[spot[1] - py + ry] = row[:spot[0] - px + rx] + "." + row[spot[0] - px + rx + 1:]
+        holes = {goal, *(tuple(w[:2]) for w in self.notes.trips.get("bare", []) if w[2] == s["pos"][2]), *map(tuple, self.breaches())}
+
+        def open_way(f, us):
+            if f not in known:
+                known[f] = self.spread({**s, "map": rows}, [(home[0] - px, home[1] - py)], *((x - px, y - py) for x, y in holes | {f}))
+            return (us[0] - px, us[1] - py) in known[f]
+        return open_way
+
     @skill("push TILE TILE")
     @unguarded  # he has to let go of it first
     def push(self, start, end, *full):
@@ -903,6 +922,8 @@ class House(Part):
         reach = {(px + x, py + y) for x, y in self.spread(s, [(0, 0)])
                  if s["map"][y + ry][x + rx] != "^"}  # slime, fire: goto keeps off those
 
+        homeward = self.homeward(s, spot, goal)
+
         def places(f):  # to hold it from
             return [us for us in ((f[0] + x, f[1] + y) for x, y in self.combat.STEPS)
                     if us in reach and us != spot]
@@ -925,7 +946,7 @@ class House(Part):
                 along = d in ((f[0] - us[0], f[1] - us[1]), (us[0] - f[0], us[1] - f[1]))
                 then = (us[0] + d[0], us[1] + d[1]) if along else us
                 if beside(to, then) and (then == f or then in reach):
-                    heapq.heappush(todo, (cost + 1 + 8 * (to in litter), next(count), to, then, (f, us)))
+                    heapq.heappush(todo, (cost + 1 + 8 * (to in litter) + 30 * (not homeward(to, then)), next(count), to, then, (f, us)))
             for side in places(f):
                 heapq.heappush(todo, (cost + 4, next(count), f, side, (f, us)))
         path = [(f, us)]
@@ -971,6 +992,9 @@ class House(Part):
                         self.game.ask("act grab")
                         self.combat.fight(8)
                         return self.push(f"@{f[0]},{f[1]}", end)
+                    if why := self.later():  # half a minute for each pull: he lets go while the way to the den is still his
+                        self.game.ask("act grab")
+                        raise Stop(f"let go of it at @{f[0]},{f[1]}: {why}")
                     self.work.activity(f"act {self.combat.STEPS[after[0][0] - f[0], after[0][1] - f[1]]}")
                     if re.search("collides|in the way", " ".join(self.game.messages[-1:])):
                         self.game.ask("act grab")  # something we did not see from afar: another way then
