@@ -12,6 +12,7 @@ class Water(Part):
     RAW_WATER = r"(?<!clean )(?<!soapy )(?<!salt )water\b(?! purif| faucet| heater)"
     EMPTIES = "empty gallon jug, 12 empty plastic bottle, 4 empty glass jar, 4 empty tupperware, 4 empty canteen, 4 empty waterskin, " \
         "4 empty glass bottle, 2 empty jerrycan, 4 empty clay jug"
+    HALF = "in progress clean water"
     EMPTY = re.compile(r"^(?!.*very small)\W*(?:\d+ x )?(?:[\w. ]+ )?(?:gallon jug|plastic bottle|glass jar|canteen|tupperware|waterskin|glass bottle|jerrycan|clay jug)$")
     WATER_TRIP = "fetch water from where it was drawn before, and clean it"
 
@@ -69,8 +70,24 @@ class Water(Part):
         return self.kitchen.at_hand("clean water" if clean else self.RAW_WATER) + sum(
             int(m[1] or 1) * int(float(m[2] or .25) / (250 if m[3] else .25)) for m in found if m and bool(m[4]) == clean)
 
+    def half_boiled(self):
+        """How many pots of water in reach were put on the fire and never finished."""
+        return sum(int((re.match(r"(\d+) x ", n) or [0, 1])[1]) for i in self.game.ask(f"look 1 {self.HALF}").get("items", [])
+                   for n in i["names"] if self.HALF in n)
+
+    def pour_out(self):
+        """What is boiled through but found no bottle at the time needs no fire any more, only the bottle."""
+        for _ in range(6):
+            before = self.half_boiled()
+            if f"{self.HALF} (100%)" not in str(self.game.ask(f"look 1 {self.HALF}").get("items")) or not self.empties():
+                return
+            self.work.undisturbed(f"use {self.HALF} (100%)")
+            if self.half_boiled() >= before:
+                return
+            self.game.say("poured out the water that was boiled already")
+
     def boil(self, tile, portions):
-        if not self.glasses(False):
+        if not self.glasses(False) and not self.half_boiled():
             raise Stop("no raw water to boil")  # before any wood is burned for it
         self.fire.light(tile, 4)
         for some in (*range(portions, 1, -2), 1):  # as much as there is

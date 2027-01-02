@@ -97,7 +97,7 @@ class Crafts(Part):
         x, y = (int(n) for n in tile.lstrip("@").split(","))
 
         def standing():
-            look = self.game.do(f"look 12 {name}".strip())
+            look = self.game.do(f"look 15 {name}".strip())  # as far as whoever sends him here has looked
             here = {(look["center"][0] + f["dx"], look["center"][1] + f["dy"]): f["name"] for f in look["features"]}
             return look["center"], here.get((x, y))
 

@@ -72,6 +72,52 @@ class Household(unittest.TestCase):
         self.assertIn(f"use {MAKING}", lines)
         self.assertNotIn("make 1 clean water", lines)
 
+    def ground(self, *things):
+        """What lies about: [(x, y), [names]]; taking, dropping and finishing a batch change it."""
+        self.things, self.held, lines = {at: list(names) for at, names in things}, [], []
+
+        def call(line):
+            lines.append(line)
+            x, y = self.game.s["pos"][:2]
+            word, _, rest = line.partition(" ")
+            if word == "goto":
+                x, y = map(int, rest.split()[0].lstrip("@").split(","))
+                self.game.s["pos"] = [x, y, self.game.s["pos"][2]]
+            elif word == "take":
+                self.held += self.things.pop(tuple(map(int, rest.split()[0].lstrip("@").split(","))), [])
+            elif word == "drop":
+                self.things.setdefault((x, y), []).extend(self.held)
+                self.held = []
+            elif word == "use":
+                self.things[x, y].remove(rest)
+            reach = int(rest.split()[0]) if word == "look" else 0
+            return self.game.reply(center=self.game.s["pos"], inventory=list(self.held), items=[
+                {"dx": a - x, "dy": b - y, "names": list(n)} for (a, b), n in self.things.items() if n and max(abs(a - x), abs(b - y)) <= reach])
+        self.pilot.game.ask = self.pilot.game.do = call
+        self.pilot.work.undisturbed = lambda line, *_a, **_more: call(line) and True
+        return lines
+
+    def test_what_is_boiled_through_is_poured_out_without_a_fire(self):
+        x, y = self.game.s["pos"][:2]
+        lines = self.ground([(x, y), [f"{MAKING} (100%)", f"{MAKING} (30%)", f"{MAKING} (100%)", "gallon jug"]])
+        self.pilot.water.pour_out()
+        self.assertEqual(2, lines.count(f"use {MAKING} (100%)"))
+        self.assertEqual(1, self.pilot.water.half_boiled())
+
+    def test_it_waits_while_there_is_no_empty_bottle(self):
+        x, y = self.game.s["pos"][:2]
+        lines = self.ground([(x, y), [f"{MAKING} (100%)", "gallon jug > 1.75L water"]])
+        self.pilot.water.pour_out()
+        self.assertNotIn(f"use {MAKING} (100%)", lines)
+
+    def test_the_pot_is_fetched_to_the_fire(self):
+        x, y, z = self.game.s["pos"]
+        self.ground([(x - 3, y), ["medium tin can"]])
+        self.pilot.notes.seen = {f"{x - 3},{y},{z}": ["medium tin can"]}
+        self.pilot.kitchen.bring_pot()
+        self.assertEqual([x, y, z], list(self.game.s["pos"]))
+        self.assertEqual(["medium tin can"], self.things[x, y])
+
     def test_who_ate_little_eats_without_hunger(self):
         self.pilot.kitchen.food_left = lambda: 5
         self.pilot.notes.trips["kcal"] = {"9": 2500, "10": 300, "11": 200}

@@ -119,7 +119,7 @@ class Kitchen(Part):
         False if there is no such fire, nothing to cook, or this is not the time for it."""
         at, s, now = self.notes.trips.get("hearth"), self.game.state(), self.sky.hours(self.game.state())
         food = self.to_cook()
-        if not at or not food and self.water.glasses(False) < 4 or not told and 0 <= now - self.notes.trips.get("cook_later", -99) < 3:
+        if not at or not food and self.water.glasses(False) < 4 and not self.water.half_boiled() or not told and 0 <= now - self.notes.trips.get("cook_later", -99) < 3:
             return False
         what = ", ".join(f"{n} {re.sub(r'[(].*?[)]', '', dish)}" for n, _raw, dish, _own in food) or "raw water to boil"
         if self.foes.hostiles(s, 20) or not told and self.mind.judge(
@@ -134,7 +134,7 @@ class Kitchen(Part):
         for i in self.game.ask("look 1")["items"]:
             for n in i["names"] if (i["dx"], i["dy"]) == (0, 0) else []:
                 plain = re.sub(r"^\d+ x |^[\d.]+ ?(?:m?L|lbs) ", "", n)
-                if re.match(self.POTS, n) or "rotten" not in n and (
+                if re.match(self.POTS, n) or self.water.HALF in n or "rotten" not in n and (
                         any(re.search(r"(?<!cooked )\b" + raw, n) for _n, raw, _dish, _own in food)):
                     names.append(plain.split(" > ")[0])
                 elif re.search(r"> [\d.]+ ?m?L water" if wet else r"> [\d.]+ ?m?L clean water", n):
@@ -187,10 +187,31 @@ class Kitchen(Part):
             del self.notes.trips["at_fire"]
             self.game.say("brought home from the fire place: " + (", ".join(names) or "nothing"))
 
+    def bring_pot(self):
+        """Nothing boils without a pot: one that lies elsewhere on this floor of the house is fetched to the fire."""
+        x, y, z = self.game.state()["pos"]
+        if any(re.match(self.POTS, n) for i in self.game.ask("look 1")["items"] for n in i["names"]):
+            return
+        for at, names in list(self.notes.seen.items()):
+            px, py, pz = (int(n) for n in at.split(","))
+            pot = next((m[1] for n in names if (m := re.match(self.POTS, n))), None)
+            if not pot or pz != z or not 1 < max(abs(px - x), abs(py - y)) <= 15:
+                continue
+            self.work.undisturbed(f"goto @{px},{py} 1")
+            self.work.undisturbed(f"take @{px},{py} 1 {pot}")
+            taken = pot in str(self.game.ask(f"inv {pot}").get("inventory"))
+            self.notes.note_items(self.game.do("look 2"))  # somebody may have taken it
+            self.work.undisturbed(f"goto @{x},{y}")
+            if taken:
+                self.game.ask(f"drop {pot}")
+                self.game.say(f"brought a {pot} to the fire")
+                return
+
     def cook_on(self, tile):
         """Cook what is raw in reach on the hearth on that tile, and boil water with what is left of the fire."""
         with self.gear.lamp_at_home(), self.gear.coat_off(self.gear.THICK):
             made = []
+            self.bring_pot()
             self.water.sip(tile)
             # a fire that went out leaves the food half done: that comes first, it holds all that went into it
             lying = str(self.game.ask("look 1 in progress").get("items"))
@@ -225,8 +246,9 @@ class Kitchen(Part):
                         break
                     n -= some
                     made.append(f"{some} {dish}")
-            if self.water.glasses(False) >= 4:
-                self.water.boil(tile, 16)
+            for _ in range(2):  # what is half boiled comes first, then what is raw
+                if self.water.glasses(False) < 4 and not self.water.half_boiled() or not self.water.boil(tile, 16):
+                    break
             self.gear.arm()
         self.game.say("cooked: " + (", ".join(made) or "nothing"))
 
@@ -289,11 +311,12 @@ class Kitchen(Part):
                 self.butcher()
             self.wilds.throw_out()
             self.crack_nuts()
+            self.water.pour_out()
             wet = self.water.glasses(True) + self.water.glasses(False)
             todo = [d for d in self.to_cook() if d[2] not in ("flatbread", "boiled noodles") or wet >= 2]
             lying = str(self.game.ask("look 1 in progress").get("items"))
             if any(f"in progress {d[1]}" in lying for d in self.DISHES) or any(own and (n >= 11 or dish != "flatbread") for n, _raw, dish, own in todo) or todo and self.food_left() < 4 or \
-                    self.water.glasses(True) < 2 and self.water.glasses(False) >= 8 or self.notes.trips.get("hearthless") and self.water.glasses(False) >= 4:
+                    self.water.glasses(True) < 2 and (self.water.glasses(False) >= 8 or self.water.half_boiled()) or self.notes.trips.get("hearthless") and self.water.glasses(False) >= 4:
                 self.cook()
         except Stop as e:
             self.game.say(f"kitchen: {e}")
