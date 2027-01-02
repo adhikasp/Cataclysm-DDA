@@ -195,6 +195,17 @@ class Choice(unittest.TestCase):
             k.consume(False)
             self.assertEqual(len(self.took), eaten, (morale, hunger))
 
+    def test_what_is_weighed_is_the_food_and_not_the_paper_round_it(self):
+        """Seven pieces of hard cheese in a paper wrapper, 945 kcal, were counted as 115: "only 0 portions of food left"."""
+        told = "paper wrapper\nCategory: Containers\nWeight: 0.61 lbs"
+        k = self.menu()
+        k.game.ask = lambda command: told
+        self.assertAlmostEqual(k.tally([("0.52lbs hard cheese", 135, 0, 0, False)], {})[0] / 945, 1, delta=.05)
+        self.assertEqual(k.per_pound("stew nobody knows", 200), 1600)  # the wrapper's weight is not remembered as the food's
+        told = "stew\nWeight: 0.50 lbs"
+        self.assertEqual(k.per_pound("stew nobody knows", 200), 400)
+        self.assertEqual(k.per_pound("stew nobody knows", 200), 400)
+
     def test_raw_water_is_still_drunk_when_there_is_no_other(self):
         self.menu(("water (10L)", 0, 50, 0, False)).consume(True)
         self.assertIn("water", self.took[0])

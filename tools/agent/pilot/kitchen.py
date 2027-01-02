@@ -5,7 +5,7 @@ from contextlib import nullcontext
 
 from .part import Died, Part, Stop
 from .skills import skill
-from .tables import among, plain_name, vitamin_table
+from .tables import among, plain_name, pounds_table, vitamin_table
 
 
 class Kitchen(Part):
@@ -601,10 +601,15 @@ class Kitchen(Part):
 
     def per_pound(self, name, kcal):
         """The kcal in a pound of it: nuts hold five times what stewed berries do."""
-        known = self.notes.trips.setdefault("per_pound", {})
+        if one := pounds_table().get(plain_name(name)) or pounds_table().get(f"handful {name}".lower()):  # "2.25lbs of acorns"
+            return round(kcal / one)
+        known = self.notes.trips.setdefault("weighed", {})
         if name not in known:
-            weight = re.search(r"Weight: ([\d.]+) lbs", str(self.game.ask(f"info {name}")))
-            known[name] = round(kcal / float(weight[1])) if weight and float(weight[1]) else 1600
+            told = str(self.game.ask(f"info {name}"))  # may speak of the paper round it: seven pieces of cheese counted for no meal at all
+            weight = re.search(r"Weight: ([\d.]+) lbs", told)
+            if not weight or not float(weight[1]) or "Category: Containers" in told:
+                return 1600
+            known[name] = round(kcal / float(weight[1]))
         return known[name]
 
     def tally(self, found, count):

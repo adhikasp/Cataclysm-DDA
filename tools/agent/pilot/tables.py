@@ -175,6 +175,17 @@ def vitamin_table():
     return table
 
 
+@functools.cache
+def pounds_table():
+    """What one portion weighs, by name."""
+    table = {}
+    for called, i, get in foods():
+        m = re.match(r"([\d.]+) ?(mg|kg|g)?", str(get(i, "weight", None) or ""))
+        for name in called if m else ():
+            table.setdefault(name, float(m[1]) * {"mg": .001, "kg": 1000}.get(m[2], 1) / 453.6)
+    return table
+
+
 def among(pattern, name):
     """Whether the name is one of those that a character's setting speaks of; an empty one speaks of none."""
     return bool(pattern and re.search(pattern, name, re.I))
