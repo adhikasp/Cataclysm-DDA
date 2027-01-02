@@ -198,6 +198,8 @@ class Fire(Part):
                 self.game.say(f"cut short: {why}")
         if not cut:
             self.notes.trips["treeless"] = self.sky.hours(self.game.state())
+        else:
+            self.notes.trips.pop("cook_later", None)  # put off for want of wood
         self.house.home()
         self.game.say(f"broke {cut} young trees; firewood at home now: {self.fuel_count(self.fuel(14, floors=True))}")
 

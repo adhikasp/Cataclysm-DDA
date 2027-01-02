@@ -52,8 +52,10 @@ class Household(unittest.TestCase):
             fire.notes.seen["{},{},{}".format(*at, z)] = ["2 x long stick", "3 x splintered wood"]
         self.pilot.crafts.smash_on = smash
         fire.game.do("state")
+        fire.notes.trips["cook_later"] = 1  # put off: there was no wood
         offered[0]()
         self.assertEqual(set(), self.standing)
+        self.assertNotIn("cook_later", fire.notes.trips)
         fire.stock_wood()  # no tree is left
         self.assertEqual([], [1 for text, _do in fire.wood_rounds() if "young trees" in text])
 
