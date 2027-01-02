@@ -106,7 +106,9 @@ class Work(Part):
                 r = self.game.ask("act YES")
             elif where == "YESNO" and "Really step into" in self.game.question(r):
                 r = self.game.step_into(r)
-            elif where == "INVENTORY" and re.search(r"Pour .* into", str(lines := self.game.ask("screen").get("text"))):
+            elif where == "INVENTORY" and "Select tinder" in str(lines := self.game.ask("screen").get("text")):  # a flint and steel asks once begun
+                r = self.game.ask("act CONFIRM")
+            elif where == "INVENTORY" and re.search(r"Pour .* into", str(lines)):
                 r = self.water.pour(lines)
             elif other == "no" and where == "INVENTORY":  # eaten, and back in the menu
                 self.game.close()

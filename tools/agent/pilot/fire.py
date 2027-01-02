@@ -249,7 +249,7 @@ class Fire(Part):
             if at in self.combat.holds or f["name"] != "young tree":
                 continue
             with self.crafts.heavy_in_hand([*at, s["pos"][2]]):  # a spear only breaks its own point on it
-                self.work.undisturbed(f"goto @{at[0]},{at[1]} 1")
+                self.walking.walk_to([*at, s["pos"][2]], beside=1)
                 self.crafts.smash_on(f"@{at[0]},{at[1]}", "young tree")
             self.notes.note_items(self.game.do("look 8"))
             look = self.game.do("look 12 young tree")
