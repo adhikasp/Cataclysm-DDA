@@ -117,10 +117,11 @@ class Looting(Part):
 
     def treasure_trips(self):
         """[(what it is, how to do it)], the richest first; given a rest after each try that failed."""
-        now, here, out = self.sky.hours(self.game.state()), self.game.state()["pos"], []
+        now, out = self.sky.hours(self.game.state()), []
+        floors = {(self.notes.base_tile() or [0, 0, 0])[2], self.game.state()["pos"][2]}  # asked in the cellar, he knew of none up there
         for tile, spots in self.treasures().items():
             n, when = self.notes.trips.get("treasure_tries", {}).get(f"{tile[0]},{tile[1]}", [0, -99])
-            if tile[2] != here[2] or now - when < 12 * n or not (facts := self.places.way_facts(*tile[:2])):
+            if tile[2] not in floors or now - when < 12 * n or not (facts := self.places.way_facts(*tile[:2])):
                 continue
             names = [n for _at, names in spots for n in names]
             out.append((len(names), f"fetch the {', '.join(names[:6])} seen there: weapons and armor like that decide later fights"

@@ -30,6 +30,7 @@ OFFERS = (
     Offer("friend", lambda me: me.people.left_behind(), 1),
     Offer("treasure", lambda me: me.looting.treasure_trips(), 3, by_night=True),
     Offer("fetch", lambda me: me.looting.food_spots(), 4, by_night=True),
+    Offer("bottles", lambda me: me.water.vessel_trips(), 2),
     Offer("forage", lambda me: me.wilds.wild_places()),
     Offer("eggs", lambda me: me.hunting.egg_rounds()),
     Offer("wood", lambda me: me.fire.wood_rounds()),
