@@ -101,7 +101,7 @@ def run_then_shoot(f, t):
     if BURSTS.search(first["name"]) and first["dist"] <= 3 and t.rifle and not t.crawls and t.breath >= 2 and t.s.get("can_run", True) and \
             f.foes.pace(first) < 1.25 and f.moves[-3:].count("run_then_shoot") < 2 and \
             not any(c["dist"] <= 8 and f.foes.pace(c) >= .9 for c in t.foes[1:]) and \
-            (places := f.house.way_out(t.s, [first], True, t.foes[1:] + f.lost(t))):
+            (places := f.house.not_past(t.s, first, f.house.way_out(t.s, [first], True, t.foes[1:] + f.lost(t)))):
         yield "run_then_shoot", ("break loose and " if t.held else "") + f"run six steps from the {first['name']}, which is slower than a run, then turn " \
             f"and fire the {t.rifle[1]} at it from there, {t.rifle[0]} rounds: it bursts where it harms nobody; costs breath, and the bang is heard far around", \
             lambda: f.run_then_shoot(t, places)

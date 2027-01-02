@@ -48,6 +48,14 @@ class House(Part):
         places.sort(reverse=True)
         return [p[1:] for p in places[::max(1, len(places) // 40)][:5]]
 
+    def not_past(self, s, foe, places):
+        """Those of @p places (see `way_out`) that are walked to without passing within reach of that one, by the walls as they
+        stand: out of a room whose only door is behind it there is none."""
+        px, py, _z = s["pos"]
+        beside = [(foe["dx"] + a, foe["dy"] + b) for a in (-1, 0, 1) for b in (-1, 0, 1)]
+        steps = self.spread(s, [(0, 0)], *beside)
+        return [p for p in places if steps.get((p[1] - px, p[2] - py), 99) <= max(abs(p[1] - px), abs(p[2] - py)) + 4]
+
     def leads_by(self, foes, x, y, speed):
         """Whether the first steps straight to that offset bring him to one of them, nearer than it is now."""
         n = max(abs(x), abs(y))

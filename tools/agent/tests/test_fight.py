@@ -459,6 +459,19 @@ class AFight(unittest.TestCase):
         fight, t = self.with_rifle(80, {"dist": 1, "dx": 1})
         self.assertNotIn("run_then_shoot", t.options)
 
+    def test_no_run_out_of_a_room_whose_only_door_is_behind_it(self):
+        """In the den, two steps by three, he ran from the boomer in its doorway: onto the sink, and was grabbed there."""
+        self.odds = .9
+        boomer = {"name": "boomer", "dist": 1, "dx": 0, "dy": 1, "speed": "much slower than you"}
+        rx, ry = self.g.reply()["map_radius"]
+
+        def den(door):
+            return ["".join("#" if max(abs(x), abs(y)) == 2 and (x, y) != door else "." for x in range(-rx, rx + 1)) for y in range(-ry, ry + 1)]
+        _fight, t = self.with_rifle(80, boomer, map=den((0, 2)))
+        self.assertNotIn("run_then_shoot", t.options)
+        _fight, t = self.with_rifle(80, boomer, map=den((0, -2)))
+        self.assertIn("run_then_shoot", t.options)
+
     def test_a_jammed_rifle_is_a_club(self):
         self.odds, jam = .9, "Your M4 carbine malfunctions!"
         fight, t = self.with_rifle(80, {"dist": 1, "dx": 1}, said=[jam])
