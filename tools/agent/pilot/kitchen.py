@@ -166,13 +166,15 @@ class Kitchen(Part):
         names, wet = [], self.water.glasses(False) >= 1
         look = self.game.do("look 1")
         self.notes.note_items(look)  # the club for breaking up a bench may lie here, and is asked for at the fire
+        water = r"> (?:[\d.]+ ?m?L )?%swater\b"  # a single glass is told without its amount
+        wet = wet and any(re.search(water % "", n) for i in look["items"] if (i["dx"], i["dy"]) == (0, 0) for n in i["names"])
         for i in look["items"]:
             for n in i["names"] if (i["dx"], i["dy"]) == (0, 0) else []:
                 plain = re.sub(r"^\d+ x |^[\d.]+ ?(?:m?L|lbs) ", "", n)
                 if re.match(self.POTS, n) or self.water.HALF in n or "rotten" not in n and (
                         any(re.search(r"(?<!cooked )\b" + raw, n) for _n, raw, _dish, _own in food)):
                     names.append(plain.split(" > ")[0])
-                elif re.search(r"> [\d.]+ ?m?L water" if wet else r"> [\d.]+ ?m?L clean water", n):
+                elif re.search(water % ("" if wet else "clean "), n):
                     if wet or not any("bottle" in m or "jar" in m for m in names):  # one is enough for the pot
                         names.append(plain.split(" > ")[0])
         if wet or any(self.water.HALF in n for n in names):  # the bottles the raw water came in were brought home empty

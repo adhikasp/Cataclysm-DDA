@@ -190,6 +190,22 @@ class Household(unittest.TestCase):
         kitchen.cook_apart(True)
         self.assertEqual([MAKING + " (45%)", "half gallon jug", "gallon jug"], grabbed)
 
+    def test_water_comes_along_to_the_fire(self):
+        """On Jul 31 the eggs were carried up and stayed raw: a single glass is told without its amount, and was left behind."""
+        kitchen = self.pilot.kitchen
+        x, y, z = self.game.s["pos"]
+        kitchen.from_fire = lambda: None
+        kitchen.to_cook = lambda: [(4, "egg", "boiled egg", True)]
+        kitchen.walking.let_go = kitchen.walking.to_floor = lambda *_a, **_k: None
+        for glasses, wanted in (1, ["half gallon jug"]), (0, ["gallon jug"]):
+            grabbed, kitchen.notes.trips["hearth"] = [], [x + 1, y, z]  # the fake one is gone after the first round
+            self.game.s["pos"] = [x, y, z]
+            self.ground([(x, y), ["4 x chicken egg", "gallon jug > 2 L clean water"] + ["half gallon jug > water"] * glasses])
+            self.pilot.water.glasses = lambda clean, glasses=glasses: 8 if clean else glasses
+            kitchen.walking.grab = lambda names, _to, grabbed=grabbed: grabbed.extend(names.split(", "))
+            kitchen.cook_apart(True)
+            self.assertEqual(wanted, [n for n in grabbed if "jug" in n])
+
     def test_no_trip_for_water_while_it_stands_at_the_fire(self):
         water = self.pilot.water
         water.notes.trips["at_fire"] = water.notes.base_tile()

@@ -134,7 +134,7 @@ class Places(Part):
         """Why this is not the moment to go on a trip, or None."""
         again = self.sky.hours(s) - self.notes.trips.get("back", -99) < 6  # the second trip of a night starts whole
         clock = self.sky.clock(s)  # soon out: whoever goes to bed now sleeps through it
-        soon = self.sky.out_hours(s, 1) or self.notes.trips.get("hours") != "day" and clock >= 17 and not (self.sky.dusk() and clock > 20)
+        soon = self.sky.out_hours(s, 1) or self.notes.trips.get("hours") != "day" and clock >= self.sky.BEFORE_TRIP and not (self.sky.dusk() and clock > 20)
         return ("tired" if re.search("dead|exhaust|sleep" if soon else "tired|exhaust|sleep", s["tiredness"], re.I) else
                 "a portal storm" if "portal storm" in str(s.get("weather")).lower() else
                 "hurt" if self.body.worst_hp(s) < (4.2 if again else 4) or min(map(self.body.bars, s["hp"].values())) < 3 else
@@ -153,7 +153,7 @@ class Places(Part):
         self.gear.ready_lamp()
         s = self.game.state()
         if self.body.worst_hp(s) < 3 or not self.sky.out_hours(s, 1):
-            raise Stop("still not fit to go out: " + self.foes.describe(s, []))
+            raise Stop(("still not fit to go out: " if self.sky.out_hours(s, 1) else "not the time for trips: ") + self.foes.describe(s, []))
 
     @skill("judge DX DY VERDICT [WHY...]")
     def judge(self, dx, dy, verdict, why=""):

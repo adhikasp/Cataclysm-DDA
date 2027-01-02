@@ -34,6 +34,17 @@ class ShortTrip(unittest.TestCase):
         self.assertTrue(trip.act(types.SimpleNamespace(s={}, hours=1)))
 
 
+class TiredBeforeDusk(unittest.TestCase):
+    def test_bed_and_trip_agree_on_the_hour(self):
+        """On Jul 31 at 4:50 PM nobody went to bed, as the trip came first, and the trip began an hour and a half too early."""
+        g = Game(tiredness="Tired")
+        p = pilot(g)
+        p.notes.trips["hours"] = "dusk"
+        for clock, why in (16, "tired"), (16.8, "not the time for trips"), (17.2, "not the time for trips"), (18.6, None):
+            p.sky.clock = lambda _s, clock=clock: clock
+            self.assertEqual(why, p.places.unready(p.game.state()), clock)
+
+
 class WhatComesFirst(unittest.TestCase):
     def first(self, before=lambda p: None, **state):
         """The name of the first state that is wanted, chores aside."""

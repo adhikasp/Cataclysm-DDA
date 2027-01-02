@@ -12,6 +12,7 @@ class Sky(Part):
     SKY = {"Around midnight": (23, 25), "Dead of night": (1, 4), "Around dawn": (4.5, 7), "Early morning": (5, 8),
            "Morning": (8, 11), "Around noon": (11, 13), "Afternoon": (13, 17), "Early evening": (17, 19),
            "Evening": (19, 21), "Around dusk": (18.5, 22)}
+    BEFORE_TRIP = 16.4  # from this hour on the trip at dusk goes before sleep
 
     def start(self):
         self.dose_file = self.notes.state_dir / "last_dose"
