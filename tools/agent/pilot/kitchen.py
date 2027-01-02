@@ -25,6 +25,7 @@ class Kitchen(Part):
     # what the game itself calls toxic before it is cooked
     TOXIC_RAW = r"(?<!cooked )(?:elderberr|fiddlehead|bamboo shoot)|\bsnails?\b|frog's eggs|\broe\b|^[\d ]*morel mushroom|slime glob"
     NUT, NUTS = 30, r"(?<!shelled )(?<!roasted )hickory nuts?\b"  # grams in a handful; those still in the shell
+    ANVIL = ("large rock", "bench vise")  # hard enough to crack them on
     FLOUR = 12.5  # grams in a spoon
     POTS = r"(?:\d+ x )?((?:[a-z]+ )*(?:tin can|pot|saucepan|kettle|frying pan))$"  # only an empty one boils
     # one keeps awake, five slow to a crawl for hours
@@ -285,9 +286,9 @@ class Kitchen(Part):
         self.game.say(f"butchered {done}")
 
     def crack_nuts(self):
-        """Nuts in the shell feed nobody: twenty at a time are cracked on a large rock."""
-        self.notes.trips["anvil"] = bool(self.at_hand("large rock"))
-        while (n := self.at_hand(self.NUTS)) >= 20 and self.at_hand("large rock"):
+        """Nuts in the shell feed nobody: twenty at a time are cracked on a large rock or a bench vise."""
+        self.notes.trips["anvil"] = anvil = any(self.at_hand(a) for a in self.ANVIL)
+        while anvil and (n := self.at_hand(self.NUTS)) >= 20:
             try:
                 self.crafts.make("Handful of shelled hickory nuts")
             except Stop as e:
@@ -299,7 +300,7 @@ class Kitchen(Part):
     def rock_wanted(self):
         """An anvil for the nuts: one large rock, if none lies at home or is carried."""
         base = self.notes.base_tile()
-        return bool(base) and not self.notes.trips.get("anvil") and self.sky.hours(self.game.state()) - self.notes.trips.get("no_rock", -99) > 72 and not any("large rock" in str(names) for at, names in self.notes.seen.items()
+        return bool(base) and not self.notes.trips.get("anvil") and self.sky.hours(self.game.state()) - self.notes.trips.get("no_rock", -99) > 72 and not any(a in str(names) for a in self.ANVIL for at, names in self.notes.seen.items()
                                       if max(abs(a - b) for a, b in zip(map(int, at.split(",")), base)) <= 2) and \
             "large rock" not in str(self.game.ask("inv large rock").get("inventory"))
 
