@@ -246,7 +246,7 @@ class Body(Part):
             if not re.search("tired|exhaust|sleep", s["tiredness"], re.I):
                 self.game.say(f"not tired: {s['tiredness'] or 'wide awake'}, {s['time']}")
                 return
-            if self.sky.dusk() and 16.4 <= self.sky.clock(s) <= 20 and not re.search("dead|exhaust", s["tiredness"], re.I):
+            if self.sky.dusk() and self.sky.BEFORE_TRIP <= self.sky.clock(s) <= 20 and not re.search("dead|exhaust", s["tiredness"], re.I):
                 return  # the trip first
             self.needs()
             self.house.to_den()
