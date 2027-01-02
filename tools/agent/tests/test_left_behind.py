@@ -109,6 +109,17 @@ class LeftBehind(unittest.TestCase):
         self.pilot.walking.go = go
         self.assertRaises(Stop, self.people.fetch_back, NAME)
 
+    def test_who_was_never_gone_to_is_not_called_gone(self):
+        """He stood in the cellar with no way past an old mark of danger, and said that the companion was not there any more."""
+        self.known["last"], chosen = [self.here[0] + 60, self.here[1] - 330, 0], []
+
+        def go(target):
+            chosen.append(self.pilot.errands.chosen)
+            raise Stop(f"cannot get to {target}: no known way there that keeps clear of the places marked as dangerous")
+        self.pilot.walking.go = go
+        self.assertRaises(Stop, self.people.fetch_back, NAME)
+        self.assertEqual([True], chosen)
+
     def test_at_home_nobody_is_lost_even_behind_a_wall(self):
         self.known["lost"], self.known["sought"] = 0, 1
         self.pilot.notes.base_tile = lambda: self.here

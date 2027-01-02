@@ -229,9 +229,11 @@ class People(Part):
         known = self.notes.trips["people"][name]
         known["sought"] = known.get("sought", 0) + 1
         try:
-            self.walking.go("@{},{}".format(*known["last"][:2]))
+            with self.errands.meant():  # the marks of danger beside the way were told of before this was chosen
+                self.walking.go("@{},{}".format(*known["last"][:2]))
         except Stop as e:
-            if "cannot get to" not in str(e):
+            pos = self.game.state()["pos"]
+            if "cannot get to" not in str(e) or max(abs(known["last"][i] - pos[i]) for i in (0, 1)) > 60:  # nobody can be seen from there
                 raise
         broke = False
         for _ in range(4):  # they walk about, or stand on that very tile, behind a fence
