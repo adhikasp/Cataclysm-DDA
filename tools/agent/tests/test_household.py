@@ -528,6 +528,34 @@ class Household(unittest.TestCase):
                 water.water_low()
                 self.assertEqual(goes, bool(went))
 
+    def test_settled_for_the_night_the_water_is_asked_about_at_first_light(self):
+        water, offered, went = self.pilot.water, [], []
+        water.notes.seen = {"300,300,0": ["water [5 L]"]}
+        water.walking.away = lambda _s: False
+        water.water_left = lambda: 0.0
+        water.empties = lambda *_a: ["plastic bottle"]
+        water.house.home = lambda: None
+        water.mind.judge = lambda _k, _t, _q, options, *_a, **_kw: offered.append(options) or "light"
+        water.places.way_facts = lambda *_a: "9 minutes on foot"
+        self.game.minutes, self.game.s["thirst"] = 60, "Dehydrated"
+        water.desperate = True
+        water.fetch_water()
+        self.assertIn("until it gets light, in", offered[0]["light"])
+        water.provide = lambda: went.append(self.game.minutes)
+        for clock, thirst, goes in ((2.5, "Dehydrated", False), (3, "Dehydrated", False), (3, "Parched", True), (8, "Dehydrated", True)):
+            with self.subTest(clock=clock, thirst=thirst):
+                went.clear()
+                self.game.minutes, self.game.s["thirst"] = clock * 60, thirst
+                water.water_low()
+                self.assertEqual(goes, bool(went))
+
+    def test_by_day_nothing_is_said_of_first_light(self):
+        water = self.pilot.water
+        for clock, there in ((12, False), (5, False), (22, True), (1, True)):
+            with self.subTest(clock=clock):
+                self.game.minutes = clock * 60
+                self.assertEqual(there, bool(water.light_wait(water.game.state())))
+
     def test_no_trip_for_water_without_a_bottle_on_him(self):
         water = self.pilot.water
         water.walking.away = lambda _s: False

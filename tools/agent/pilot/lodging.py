@@ -271,7 +271,7 @@ class Lodging(Part):
     # what the notes hold about the house itself; where its things stand in another one is found out anew
     STORMS = 72  # hours that such a thing is remembered
     OF_A_HOME = ("doors", "breach", "hearth", "hearthless", "washer", "bright", "larders", "too_heavy", "stock", "portions", "cook_later", "at_fire",
-                 "stormed", "move_asked")
+                 "stormed", "move_asked", "noises")
 
     def gone(self):
         """The tiles at which this house stands open."""

@@ -9,7 +9,7 @@ from .skills import help_text, skills_of
 
 # In this order they are made: notes come first, for the others begin with what was noted.
 PARTS = ("character", "notes", "mind", "game", "sky", "foes", "guard", "loose", "work", "gear", "guns", "combat", "air", "body", "care", "walking", "driving", "house", "refuge", "fire", "water",
-         "kitchen", "crafts", "learning", "looting", "inventory", "wilds", "places", "lodging", "people", "hunting", "errands", "machine", "days")
+         "kitchen", "crafts", "learning", "looting", "inventory", "wilds", "places", "lodging", "noise", "people", "hunting", "errands", "machine", "days")
 
 
 class Pilot:

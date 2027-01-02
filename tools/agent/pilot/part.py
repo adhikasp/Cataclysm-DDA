@@ -32,6 +32,7 @@ if TYPE_CHECKING:
     from .people import People
     from .lodging import Lodging
     from .places import Places
+    from .noise import Noise
     from .refuge import Refuge
     from .sky import Sky
     from .walking import Walking
@@ -102,6 +103,7 @@ class Part:
     notes: Notes
     people: People
     lodging: Lodging
+    noise: Noise
     places: Places
     sky: Sky
     walking: Walking

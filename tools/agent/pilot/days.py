@@ -7,11 +7,13 @@ from .loose import TAKEN_OFF
 from .lodging import Untenable
 from .machine import Chore, Outing, State
 from .may import ALL, HOME, INSIDE, NOTHING, STEPS, WORK, May, told
+from .noise import Pounding
 from .part import Died, Fenced, Part, Stop
 from .refuge import Hammered, Hiding, Provisions, Recovering, Threshold
 from .skills import skill
 
 OUTING = (Outing.__name__,)  # who may hand over to it
+DRY, PARCHED = re.compile("dehydr|parched", re.I), re.compile("parched", re.I)
 
 
 class Days(Part):
@@ -84,7 +86,7 @@ class Days(Part):
 
 def day():
     """What a day is made of, the most urgent first."""
-    return [Burning(), BadAir(), Hiding(), Breath(), Outing(), Untenable(), Threshold(), Provisions(), Recovering(), Hammered(), Parched(), Undressed(), Leftovers(), Homeless(), Overloaded(), Homeward(), Laden(), Hurt(),
+    return [Burning(), BadAir(), Hiding(), Breath(), Outing(), Untenable(), Threshold(), Provisions(), Recovering(), Hammered(), Pounding(), Listening(), Parched(), Undressed(), Leftovers(), Homeless(), Overloaded(), Homeward(), Laden(), Hurt(),
             Hungry(), Chore("progress", NOTHING, lambda me, now: me.body.no_progress(now.s, now.clock)),
             Chore("health", HOME, lambda me, now: me.body.health_watch(now.s, now.clock), then=OUTING),
             Chore("dead weight", INSIDE, lambda me, now: me.gear.dead_weight(now.s)),
@@ -148,13 +150,48 @@ class Homeless(State):
         self.lodging.find_home()
 
 
+class Listening(State):
+    """Dry, behind the shut door of his den, and somebody was heard minutes ago. He opened it for water in the very minute in which
+    moans had woken him, with the better part of a day left until thirst does harm, and eight of them came to that door."""
+    may = May.HOUSE | May.HANDS | May.CRAFT | May.SLEEP
+    then = OUTING
+    HUSH = 1  # hours he keeps still before it is thought over again
+
+    def start(self):
+        self.asked = -99
+
+    def wanted(self, now):
+        return "dry, but somebody is about" if PARCHED.search(now.s["thirst"]) is None and DRY.search(now.s["thirst"]) and \
+            now.hours >= self.notes.trips.get("water_light", -99) and not 0 <= now.hours - self.asked < self.HUSH and \
+            self.water.water_left() < .5 and self.house.in_den(now.s) and self.foes.heard(now.s) else None
+
+    def act(self, now):
+        s, self.asked = now.s, now.hours
+        since, until = self.notes.trips.get("hush", [-99, -99])  # when he began to keep still, and until when
+        waited = now.hours - since if 0 <= now.hours - until < self.HUSH else 0
+        last = "; ".join(dict.fromkeys(self.foes.told(s, 10)[-4:]))
+        answer = self.mind.judge(
+            "hush", f"He sits behind the shut door of his den, {s['thirst']}, and has no clean water. Thirst does harm by itself only once he is 'Parched', "
+            f"most of a day after he became dehydrated; until then he is slower and weaker. In the last ten minutes he heard: {last}. Who it is he does not see"
+            f"{self.foes.seen_last(s)}. Head and torso {self.body.worst_hp(s)} of 5 bars, {s['pain'] or 'no pain'}, stamina {s['stamina']}. Dark in "
+            f"{(self.sky.daylight(s)[1] - self.sky.clock(s)) % 24:.0f} hours." + (f" He has kept still for {waited:.0f} hours because of it." if waited >= 1 else ""),
+            "Does he open the den now to go for water?",
+            {"listen": "keep still behind the shut door for an hour and think it over then: what does not know of him mostly wanders off",
+             "go": "open the door and go for water now, past whoever makes that noise"}, "listen", grave=True)
+        if answer == "listen":
+            self.notes.trips |= {"hush": [now.hours - waited, now.hours + self.HUSH], "water_light": now.hours + self.HUSH}
+            self.game.say(f"--- {now.clock}: heard them minutes ago: keeps still, water later")
+            self.days.sit_in(60 * self.HUSH)
+
+
 class Parched(State):
     """Before all else: nobody heals without water."""
     may = NOTHING
     then = OUTING
 
     def wanted(self, now):
-        return "no water" if re.search("dehydr|parched", now.s["thirst"], re.I) and self.water.water_left() < .5 and \
+        settled = not PARCHED.search(now.s["thirst"]) and now.hours < self.notes.trips.get("water_light", -99)
+        return "no water" if DRY.search(now.s["thirst"]) and self.water.water_left() < .5 and not settled and \
             now.hours - self.notes.trips.get("dry_trip", -99) > 2 and self.notes.store_tile() else None
 
     def act(self, now):

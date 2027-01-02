@@ -452,6 +452,9 @@ class Body(Part):
             return True
         if self.refuge.beaten(s):  # no answer opens that door to a hungry man: what beats there comes first, see `Hammered`
             return True
+        thirst = not re.search("famish|starv", why, re.I)
+        if thirst and not re.search("parched", why, re.I) and self.sky.hours(s) < self.notes.trips.get("water_light", -99):
+            return True  # there is none at the store, and that was settled until first light
         hole = self.house.breach() or self.notes.trips.get("breach") or next(iter(self.house.gaps), None)
         if re.search("very thirsty", why, re.I) and (hole or self.foes.heard(s)):
             now = self.sky.hours(s)
@@ -464,7 +467,8 @@ class Body(Part):
         stays = self.mind.judge(
             "hungry", f"{self.house.about(s)} {self.why_shut_in(s)}. He sits behind the shut door of the den and has nothing against it in there; the store is {self.steps_home(s)} steps away, "
             + ("and the house has a hole through which they can walk in." if hole else
-               "inside the same locked house: on the way there nothing from outside gets at him."),
+               "inside the same locked house: on the way there nothing from outside gets at him.")
+            + (" No clean water is left at the store." if thirst and self.notes.trips.get("stock", 9) < .25 else ""),
             f"The survivor is: {why}. Go there now?",
             {"eat": "go for food and drink, bring some back for the next hours, and shut the door again", "wait": "stay behind the door, and go later"}, "eat") == "wait"
         if not stays:

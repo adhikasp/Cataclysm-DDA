@@ -421,10 +421,6 @@ class Hammered(State):
                 f"{self.notes.trips.get('stock', 0):.1f} L: nobody gets there while the blows last." if bad else "") + (
                 f" {self.stood} times in a row he stood ready behind it and nobody came through." if self.stood > 1 else "")
 
-    def seen_last(self, s):
-        ago = self.sky.hours(s) - self.notes.trips.get("stalked", -99)
-        return f"; near the house was last seen, {ago:.1f} hours ago: {', '.join(self.notes.trips.get('stalkers', [])[:5])}" if 0 <= ago < 24 else ""
-
     def wanted(self, now):
         s, self.blows = now.s, (0, 0)
         if self.refuge.pressed(s):
@@ -435,6 +431,8 @@ class Hammered(State):
         if 0 <= now.hours - self.refuge.answered < self.AGAIN or not self.able(now) or self.foes.hostiles(s, 8):
             return None
         here, there = self.blows = self.foes.hammered(s)
+        if here < self.HERE and self.noise.unexplained(s):  # no door is opened to that one: first he looks where it is, see `Pounding`
+            return None
         return "something beats at the den" if here >= self.HERE or here + there >= self.THERE else None
 
     def able(self, now):
@@ -453,7 +451,7 @@ class Hammered(State):
         text = (f"He sits in the den with its one door shut. Blows in the last half hour: {here} at the door or walls of this room, {there} elsewhere at "
                 f"the house. Rounds: {', '.join(f'{n} in the {name}' for n, name in guns[:2]) or 'none, only ' + s['wielding']}"
                 f"{f', and a magazine with {more[2]}' if more else ''}{f'; for blows the {steel}' if steel else ''}. Head and torso {self.body.worst_hp(s)} of 5 bars, {s['pain'] or 'no pain'}, "
-                f"stamina {s['stamina']}. Dark in {self.sky.daylight(s)[1] - self.sky.clock(s):.0f} hours. Who beats there is not seen{self.seen_last(s)}.{self.lacks(s)}")
+                f"stamina {s['stamina']}. Dark in {self.sky.daylight(s)[1] - self.sky.clock(s):.0f} hours. Who beats there is not seen{self.foes.seen_last(s)}.{self.lacks(s)}")
         options = {
             "answer": "open the door from inside and meet them one at a time in the doorway, in daylight; shut it again when he is hurt or the last magazine is in",
             "stay": "keep the door shut and wait: one alone may lose interest, but its noise goes on drawing others, and by dusk several may stand there"}

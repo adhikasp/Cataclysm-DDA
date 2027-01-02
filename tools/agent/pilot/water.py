@@ -423,6 +423,8 @@ class Water(Part):
     def water_low(self, least=3):
         """Fetch water while there is still some left: healing takes days, and all of them drink."""
         s = self.game.state()
+        if self.sky.hours(s) < self.notes.trips.get("water_light", -99) and not re.search("parched", s["thirst"], re.I):
+            return  # settled for this night
         if self.sky.hours(s) - self.notes.trips.get("water_waits", -99) < (1 if s["thirst"] else 5) and not re.search("dehydr|parched", s["thirst"], re.I):
             return  # it was thought over not long ago
         if self.water_known() and (much := self.water_left()) < least:
@@ -441,6 +443,12 @@ class Water(Part):
                 self.notes.trips["water_waits"] = self.sky.hours(s)
                 return
             self.provide()
+
+    def light_wait(self, s):
+        """Hours until it gets light, when it is dark and that is more than an hour off, else None. "Wait" was said four times in
+        one night to the same question, and for each of them he opened the den, with a horror about the house."""
+        left = (self.sky.daylight(s)[0] - self.sky.clock(s)) % 24
+        return left if self.sky.dark(s) and left > 1 else None
 
     def dry_night(self, s, much=None):
         """Thirsty, with next to nothing left, and the dark is here or near: the hours in which a pond is reached unseen."""
@@ -570,6 +578,9 @@ class Water(Part):
             wait = (f"go home, and wait with it: {stock:.1f} L are left there and about 2 L are drunk a day" if tried else
                     f"wait with it, {stock:.1f} L of clean water are left, {self.glasses(False) / 4:.1f} L of raw water "
                     "wait to be boiled, and about 2 L are drunk a day")
+            waits, dark = {"wait": wait}, None if tried or self.walking.away(state) else self.light_wait(state)
+            if dark:
+                waits["light"] = f"stay in until it gets light, in {dark:.0f} hours, and decide then: nothing is asked about water before"
             near = next((k for k, (x, y) in names.items() if (x // 24, y // 24) == home), None)  # no trip, nothing to weigh up
             told = "" if near or not (names or bottles) else self.house.about(state)
             if told and self.house.put_off and not self.walking.away(state):  # seen only now, while he shut the doors
@@ -577,7 +588,7 @@ class Water(Part):
             first = near or self.mind.judge("water", told, "Where should the survivor fetch water now?" +
                                (" The last place gave none, and the survivor is still out there." if tried else ""),
                                {k: what for k, (what, _do) in bottles.items()} |
-                               {k: "fetch water there: " + facts[at] for k, at in names.items()} | ({} if self.settled and not tried else {"wait": wait}),
+                               {k: "fetch water there: " + facts[at] for k, at in names.items()} | ({} if self.settled and not tried else waits),
                                next(iter([*bottles, *names])) if self.desperate or stock < 1 and not tried else "wait",
                                up=True) if names or bottles else "wait"
             if first in bottles:
@@ -587,6 +598,8 @@ class Water(Part):
             if first not in names:
                 self.game.say("the water waits")
                 self.notes.trips["water_waits"] = now
+                if first == "light":
+                    self.notes.trips["water_light"] = now + dark
                 break
             x, y = names[first]
             why = self.body.unfit(state)

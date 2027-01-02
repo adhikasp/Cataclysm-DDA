@@ -22,6 +22,8 @@ again from the top. So whatever grows urgent meanwhile comes first by itself, an
     something lies in a doorway       Threshold: dragged out while it is quiet, before he lies down behind a door that does not shut
     the den lacks food or water       Provisions: carried there from the store while it is quiet, for the hours he cannot leave it
     blows at the den by day           Hammered
+    a noise that goes on for hours    Pounding
+    dry, and somebody was just heard  Listening: whether he keeps still for an hour before he opens the den for water
     undressed, things lying about     Undressed, Leftovers
     on a walk in the dark             NightEyes: goggles on the helmet and lit (before each leg, like the two above)
     too heavy to walk or fight well   Overloaded
@@ -48,6 +50,12 @@ dusk a crowd stands there. Once an hour it is asked whether he answers the door 
 one at a time, and shut again when he is hurt or when the last rounds are in the gun (`guns.spent`). With those he does not open it
 at all, and in any fight near the den "indoors" is then one of the moves.
 
+**A noise that goes on for hours** out of his sight keeps him behind that door as blows at the house do, though it may be somebody
+else's wall. `noise.note` keeps how long each one lasts and from which side it comes. After half an hour, by day, it is asked whether
+he finds out (`Pounding`): blade in hand to his own windows and outer doors on that side (`noise.look_out`), and straight back. With
+nobody within 15 m it is not at the house, and for six hours, or until it pauses, that one is not counted any more. Blows here, from
+another side, or of another sound are.
+
 **Nobody leaves home from a state that may not.** It hands over (`machine.hand_over`) to `Outing`, the state that goes out
 for what another one wanted, and when that is done the list is looked at from the top. Only the states that name it in
 `then` can. The table is made from the code (`days.table()`), a test keeps it so:
@@ -65,6 +73,8 @@ for what another one wanted, and when that is done the list is looked at from th
 | Provisions | handle things, the house |  |
 | Recovering | handle things, make or read, sleep, the house | Outing |
 | Hammered | anything |  |
+| Pounding | handle things, the house |  |
+| Listening | handle things, make or read, sleep, the house | Outing |
 | Parched | only look | Outing |
 | Undressed | handle things, the house, a few steps |  |
 | Leftovers | handle things, the house, a few steps |  |
