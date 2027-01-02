@@ -188,7 +188,7 @@ class Fight(Part):
         # a held hand drops the weapon and a held head gets no air; any step or pause tries to break loose
         t.choked = not t.crawls and any(re.search("hand|arm|head", g) for g in gripped)
         t.pressed = self.house.pressed(foes)
-        t.sides, t.gap = self.house.narrow(s, foes)
+        t.sides, t.gap = self.house.narrow(self.house.with_openings(s), foes)
         t.walls = self.house.walls(s)
         t.hidden = self.foes.unseen(s, foes)
         t.breath = self.body.bars(s["stamina"])
@@ -467,9 +467,11 @@ class Fight(Part):
                 self.guns.unjam(stuck)
                 if self.weapon:
                     self.gear.wield(self.weapon)
+            if dead:
+                self.combat.weighed = 0  # the noise has called others, and he is the worse for it: what was "go on" before is asked anew
             if dead and not self.foes.hostiles(self.game.state(), 15):
                 self.combat.search_the_dead()
-        if self.bags:
+        if self.bags and not self.foes.quick(self.game.state()):
             self.loose.fetch(self.bags, self.bags_at)
         if self.torn and not self.foes.hostiles(self.game.state(), 12) and (e := self.loose.near(self.game.state(), (TORN,))):
             self.loose.settle(e)

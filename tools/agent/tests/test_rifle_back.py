@@ -1,6 +1,7 @@
 """Aug 5: the rifle went into the pack for a shrieker, and was still there when the soldier and the runner came."""
 from pilot.fight import Fight
 
+from .fake import ZOMBIE
 from .test_chased import COP
 from .test_fight import AFight as Turns
 
@@ -27,6 +28,31 @@ class RifleBack(Turns):
 
     def test_after_the_fight_the_rifle_is_in_hand_again(self):
         self.assertEqual([self.p.guns.plain(M4)], self.over())
+
+    def after(self, *foes):
+        """The fight is won, with these still in sight: whether he goes to the dead, and what he weighed before."""
+        gone = []
+        self.p.combat.search_the_dead = type(self.p.combat).search_the_dead.__get__(self.p.combat)
+        self.p.combat.weighed, self.g.s["creatures"] = 3.5, [{**ZOMBIE, **f} for f in foes]
+        fight = Fight(self.p.combat, 15)
+        fight.moves, fight.news = ["hit_1"], lambda: ["The zombie hunter dies!"]
+        self.g.events[:] = [("look 5 corpse", lambda _g: gone.append(1))]
+        fight.wrap_up()
+        return bool(gone), self.p.combat.weighed
+
+    def test_the_dead_wait_while_a_quick_one_is_in_sight(self):
+        """Aug 6: bent over the first hunter, 18 m from the second one."""
+        self.assertFalse(self.after({"name": "zombie hunter", "dist": 18, "dx": 18, "pace": 1.6})[0])
+        self.assertTrue(self.after({"dist": 18, "dx": 18, "pace": .7})[0])
+        self.assertTrue(self.after()[0])
+
+    def test_after_a_kill_the_danger_is_weighed_anew(self):
+        self.assertEqual(0, self.after()[1])
+
+    def test_no_pulping_while_a_quick_one_is_in_sight(self):
+        for pace, waits in ((1.6, True), (.7, False)):
+            self.g.s["creatures"] = [{**ZOMBIE, "dist": 25, "dx": 25, "pace": pace}]
+            self.assertEqual(waits, self.p.combat.beset())
 
     def test_not_when_it_is_empty_or_was_never_in_hand(self):
         self.rounds = 0
