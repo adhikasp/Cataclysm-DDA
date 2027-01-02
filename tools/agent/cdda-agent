@@ -334,6 +334,19 @@ def auto(words):
     print(show(state))
 
 
+def by_hand(line):
+    """The command to send, once the rules of the den let it pass or it ends with `anyway`; the autopilot keeps them by itself."""
+    from pilot.hand import ASKS, MEANT, why_not
+    if line.endswith(MEANT):
+        return line if line.startswith("travel") else line[:-len(MEANT)]
+    if (STATE / "den.json").exists() and re.match(ASKS, line):
+        from pilot import Pilot
+        from decide import Decider
+        if why := why_not(Pilot(lambda x: next(ask([x])), Decider(STATE), STATE), line):
+            sys.exit(f"not done: {why}. If it is meant: `{line} anyway`")
+    return line
+
+
 def pilot_alive():
     try:
         return b"\0auto\0" in Path(f"/proc/{int((STATE / 'pilot.pid').read_text())}/cmdline").read_bytes()
@@ -448,6 +461,7 @@ def main():
         seen = json.loads(cache.read_text())
     except (OSError, ValueError):
         seen = {}
+    lines = [by_hand(line) for line in lines]
     for line, r in zip(lines, ask(lines)):
         if len(lines) > 1:
             print(f"== {line}")

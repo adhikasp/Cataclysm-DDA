@@ -184,6 +184,7 @@ class Fight(Part):
         t.choked = not t.crawls and any(re.search("hand|arm|head", g) for g in gripped)
         t.pressed = self.house.pressed(foes)
         t.sides, t.gap = self.house.narrow(s, foes)
+        t.walls = self.house.walls(s)
         t.hidden = self.foes.unseen(s, foes)
         t.breath = self.body.bars(s["stamina"])
         t.near_by = False  # his own weapon lies at his feet
@@ -323,7 +324,8 @@ class Fight(Part):
                 "the survivor. " + ("A blow takes much breath, and w" if self.gear.heavy else "A blow takes little breath, but w") +
                 "ithout breath blows are slow and weak." +
                 (" You stand in a narrow place, only one of them can reach you at a time." if t.sides <= 1 else
-                 f" They can stand on {t.sides} sides of you; several at once hold and crush.") +
+                 f" They can stand on {t.sides} sides of you; several at once hold and crush" +
+                 (f", and then each of the {t.walls} walls beside you presses like one more of them: the air is gone in seconds." if t.walls else ".")) +
                 (" In the dark only those within a few steps are seen; more of them are coming." if t.hidden > .3 else "") +
                 self.foes.shied_from(foes) +
                 (self.guns.worth_a_bullet(s, foes, t.odds, t.guns, t.keeps) if t.guns and any(re.match("shoot|draw", k) for k in t.options) else "") +

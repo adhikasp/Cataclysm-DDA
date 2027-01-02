@@ -151,7 +151,7 @@ class Guns(Part):
         return True
 
     # Per cent to hit that is worth a shot; the later rounds of a burst stray, and a last chance is taken with less.
-    SURE, BURST, LAST = 60, 75, 40
+    SURE, BURST, NO_BETTER = 60, 75, 40
 
     def window(self):
         """The aiming window in words, and how far off the one aimed at is."""
@@ -209,7 +209,7 @@ class Guns(Part):
                 continue
             if far is None or not miss:  # it went out of sight, or something else came up
                 break
-            if 100 - int(miss[1]) >= (self.LAST if far <= last else self.BURST if burst else self.SURE):
+            if 100 - int(miss[1]) >= (self.NO_BETTER if far <= last else self.BURST if burst else self.SURE):
                 self.game.ask("act FIRE")
                 self.shots += 1
                 fired = True
