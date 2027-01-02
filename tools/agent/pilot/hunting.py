@@ -166,6 +166,9 @@ class Hunting(Part):
                         self.game.close()
                         break
                     r = self.game.ask("act FIRE")
+                    if r.get("category") == "TARGET":  # it ran out of reach: nothing flew, and the aim is still open
+                        self.game.close()
+                        break
                     thrown += 1
                     if dead := re.search(r"The ([a-z ]+) dies!", " ".join(r.get("messages", []))):
                         got += 1
