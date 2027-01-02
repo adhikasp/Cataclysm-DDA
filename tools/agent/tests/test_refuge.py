@@ -110,9 +110,9 @@ class Waiting(unittest.TestCase):
         p = pilot(g)
         p.notes.den_file.write_text("[99, 94, 0]")
         p.water.water_left, p.kitchen.food_left, p.water.water_known = lambda: litres, lambda: meals, lambda: True
-        self.asked, self.trips, self.ruled = [], [], []
+        self.asked, self.trips, self.ruled, self.open = [], [], [], []
         p.mind.handback = lambda kind, why, options, _text="", rule=None: self.ruled.append(rule) or self.asked.append((why, list(options))) or ["water" if "water" in options else "stay", 1]
-        p.water.provide = lambda settled=False: self.trips.append(settled)
+        p.water.provide = lambda settled=False: self.trips.append(settled) or self.open.append(p.refuge.kept_in(p.game.state()))
         p.refuge.sit_out(2)
         return g, p
 
@@ -120,7 +120,8 @@ class Waiting(unittest.TestCase):
         _g, p = self.recovering(.8)
         self.assertEqual([("has lost much blood, only 0.8 L of water left", ["stay", "go", "water"])], self.asked)
         self.assertEqual([True], self.trips)
-        self.assertIsNone(p.refuge.kept_in(p.game.state()))  # the fence is open for the walk
+        self.assertEqual([None], self.open)  # the fence is open for the walk,
+        self.assertTrue(p.refuge.kept_in(p.game.state()))  # and shut behind him
 
     def test_dehydrated_by_day_he_is_told_of_the_dark_and_asked_again_when_it_falls(self):
         """Deaths 6 and 7: sent out for water by day, in shock. The nearer question of `needs` knew only now or never."""
@@ -146,6 +147,25 @@ class Waiting(unittest.TestCase):
         p.mind.handback = lambda kind, why, options, _text="", rule=None: done.append(rule) or ["stay", 1]
         p.refuge.sit_out(3)
         self.assertEqual(["stay", "water", "slept"], done[:3])
+
+    def test_dark_or_not_he_does_not_set_out_while_he_can_hardly_walk(self):
+        """A runner met him at the door; the trip went on at a quarter of his speed, with 112% of what he could still carry."""
+        g = Game(**{**SHOCK, "thirst": "Dehydrated", "tiredness": "Tired", "pain": "Severe pain"})
+        g.minutes = 22 * 60
+        p = pilot(g)
+        p.notes.den_file.write_text("[99, 94, 0]")
+        p.water.water_left, p.kitchen.food_left, p.water.water_known = lambda: 0, lambda: 9, lambda: True
+        done = []
+        p.body.sleep = lambda *_a: done.append("slept") or g.s.update(tiredness="")
+        p.mind.handback = lambda kind, why, options, _text="", rule=None: done.append(rule) or ["stay", 1]
+        p.refuge.sit_out(2)
+        self.assertEqual([], done)  # neither asked nor gone to bed
+        g.s["pain"] = "Distracting pain"
+        p.refuge.sit_out(1)
+        self.assertEqual("water", done[0])
+        for late in ({"hour": 27}, {"hour": 22, "thirst": "Parched"}):  # the night is nearly over, or he is nearly dead
+            self.recovering(0, **{"thirst": "Dehydrated", "pain": "Severe pain", **late})
+            self.assertEqual("water", self.ruled[0])
 
     def test_unwatched_he_goes_for_water_only_when_no_blood_comes_back_any_more(self):
         self.recovering(0, thirst="Very thirsty")

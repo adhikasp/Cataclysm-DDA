@@ -72,6 +72,7 @@ class Recovering(State):
     """In the den behind shut doors: stop the blood, eat and drink what stands ready, and let time pass in short pieces."""
     lasting = vital = True
     PIECE, AGAIN = 30, 3  # minutes at a time; hours until the same question is asked again, and the stores are counted
+    NIGHT = 2  # hours of dark the way to the water needs
     WATER, FOOD = 1.5, 2  # litres and portions: with less he has to be let out while he can still walk
 
     def start(self):
@@ -91,6 +92,14 @@ class Recovering(State):
                                   [f"only {meals} portions of food left"] * (meals < self.FOOD)) or None
         return self.short
 
+    def crippled(self, s):
+        """Why he should not set out yet though it is dark, while enough of the night is left to wait for better. Pain
+        takes the strength: fresh from a fight he once stood outside with 112% of what he could carry, at a quarter of his speed."""
+        if "parched" in s["thirst"].lower() or (28 - self.sky.clock(s)) % 24 < self.NIGHT:
+            return None
+        return ("the pain is too bad to walk" if re.search("severe|intense|unmanag", s["pain"], re.I) else
+                "he cannot carry what he wears" if self.gear.load(s) > 100 else None)
+
     def act(self, now):
         s, hp = now.s, sum(self.body.bars(v) for v in now.s["hp"].values())
         self.game.say(f"--- {now.clock}: {self.refuge.plight(s)}, stays in")
@@ -100,12 +109,15 @@ class Recovering(State):
                  "worse than half an hour ago" if self.was is not None and hp < self.was else
                  "parched or starving" if re.search("dehydr|parched|starv", s["thirst"] + s["hunger"], re.I) and self.body.lacking else self.count(now))
         self.was = hp
-        fell, self.night = self.sky.dark(s) and not self.night, self.sky.dark(s)  # what had to wait for the dark is asked at once
-        if worse and (fell or now.hours - self.asked >= self.AGAIN):
+        dry = bool(re.search("dehydr|parched", s["thirst"], re.I))  # from here on no blood comes back
+        ready = self.sky.dark(s) and not (dry and self.crippled(s))
+        fell, self.night = ready and not self.night, ready  # what had to wait for the dark is asked at once
+        if dry and not ready and self.sky.dark(s):
+            self.game.say(f"the way to the water waits: {self.crippled(s)}")
+        elif worse and (fell or now.hours - self.asked >= self.AGAIN):
             self.asked = now.hours
             options = {"stay": "stay in the den and rest on: until he is dehydrated the lost blood comes back, about an eighth of a grave loss in three hours",
                        "go": f"he may leave the house for {self.refuge.LET_OUT} hours"}
-            dry = bool(re.search("dehydr|parched", s["thirst"], re.I))  # from here on no blood comes back
             if dry and not self.night:
                 options["stay"] = (f"rest on in the den until dark, {21.5 - self.sky.clock(s):.0f} hours from now, and ask again then: no blood comes back "
                                    "without water, but thirst kills only after days, and in the dark few see him")
@@ -119,8 +131,11 @@ class Recovering(State):
                 self.notes.trips["let_out"] = now.hours
                 if answer == "water":
                     self.counted = -99
-                    self.water.provide(True)
+                    try:
+                        self.water.provide(True)
+                    finally:  # leave was given for this way alone: whoever comes back hurt stays in again
+                        self.notes.trips["let_out"] = -99
                 return True
         # who waits for the dark to fetch water does not go to bed before it: that night passed in sleep
-        self.days.sit_in(self.PIECE, awake=not self.night and self.sky.clock(s) > 14 and self.water.water_known() and
-                         bool(re.search("dehydr|parched", s["thirst"], re.I)))
+        self.days.sit_in(self.PIECE, awake=dry and not self.night and (self.sky.clock(s) > 14 or self.sky.dark(s)) and
+                         self.water.water_known())
