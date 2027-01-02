@@ -4,6 +4,7 @@ import re
 
 from .part import Died, Fenced, Part, Stop
 from .skills import skill
+from .tables import BAG
 
 
 class Water(Part):
@@ -425,7 +426,8 @@ class Water(Part):
             with self.gear.lamp_at_home():
                 self.big_bag()
                 self.large_first()
-                self.work.undisturbed("take " + self.EMPTIES)
+                for size in re.split(r", (?=\d)", self.EMPTIES, maxsplit=2):  # one list is taken in the order things lie in: the small ones filled the bag
+                    self.work.undisturbed("take " + size)
             if not self.empties(False) and not self.desperate:  # three walks to the pond brought nothing home
                 self.notes.trips["water_waits"] = self.sky.hours(self.game.state())
                 raise Stop("no room on him for even one empty bottle: a bag is wanted before water")
@@ -530,6 +532,9 @@ class Water(Part):
         if not any(re.match(r"(?:\d+ x )?(?:half )?gallon jug$", n) for n in lying):
             return
         names = [n.strip() for line in self.game.ask("inv").get("inventory", []) for n in re.split(r", |: ", line)]
+        if spare := self.packed_bags():
+            self.work.undisturbed("drop " + ", ".join(spare))
+            self.game.say("what is packed in the bag makes room for the jugs: " + ", ".join(spare))
         drinks = {self.foes.short(n.split(" > ")[0]) for n in names if re.search(r" > .*clean water", n)}  # what he drinks on the way
         small = {}
         for n in names:
@@ -539,6 +544,19 @@ class Water(Part):
         if small:
             self.work.undisturbed("drop " + ", ".join(f"{n} {name}" for name, n in small.items()))
             self.game.say("the small bottles make room for the jugs: " + ", ".join(small))
+
+    def packed_bags(self):
+        """Bags carried inside the worn one, by what lies in them, for their own name is that of the worn one too. Aug 23: a second
+        sling with one lantern in it filled half of the first, and the jugs stayed at home."""
+        spare = []
+        for line in self.game.ask("inv").get("inventory", []):
+            worn, _, packed = line.partition("]: ")
+            for name in packed.split(", "):
+                if BAG.search(name.split(" > ")[0]):
+                    name = self.foes.short(name.split(" > ")[-1])
+                    if not (BAG.search(name) and name in worn):  # an empty one of the same name cannot be told from it
+                        spare.append(name)
+        return spare
 
     def water_trip(self):
         self.provide(True)

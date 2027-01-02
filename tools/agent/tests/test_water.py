@@ -122,6 +122,15 @@ class Water(unittest.TestCase):
                 p.foes.recent = lambda _s, _m, noise=noise: noise
                 self.assertEqual(kept, bool(p.water.kept_from(p.game.state())))
 
+    def test_a_spare_bag_makes_room_for_the_jugs(self):
+        """Aug 23: a second sling with a lantern in it filled half of the worn one."""
+        p, done = self.p, []
+        sling = ["makeshift sling > 2 items [6.5 of 10.0 L]: |\\ makeshift sling > electric lantern (off), plastic tupperware > bone shiv"]
+        p.game.ask = lambda _line: {"items": [{"names": ["gallon jug"]}], "inventory": sling}
+        p.work.undisturbed = lambda line, **_k: done.append(line) or True
+        p.water.large_first()
+        self.assertEqual(["drop electric lantern"], done)
+
     def test_small_bottles_make_room_for_the_jugs(self):
         """Aug 22: a sling of 10 L full of small bottles, and 7.5 L of jugs stayed at home."""
         sling = ["makeshift sling > 7 items [9.1 of 10.0 L]: 2 x H&K magazine, glass bottle > water, plastic tupperware > 750mL water, "
