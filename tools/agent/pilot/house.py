@@ -723,9 +723,11 @@ class House(Part):
 
     def about(self, s):
         """What matters for whether to go out at all."""
+        self.put_off = ""
         if self.breach() and not self.shut_in(s):  # perhaps only a door he came in by
             self.lock_up()
-        return (f"{self.foes.describe(s, [])} {s['date'].split(', ')[-1]} {s['time']}, "
+        return (f"HE HAS JUST GONE INTO HIDING, out of their sight but not rid of them: {self.put_off}. " if self.put_off else "") + (
+                f"{self.foes.describe(s, [])} {s['date'].split(', ')[-1]} {s['time']}, "
                 f"{self.sky.seen_from(s)}"
                 f", {s.get('weather')}. "
                 + (f"THE HOUSE STANDS OPEN at @{hole[0]},{hole[1]}: enemies walk in there, and that is to be closed first, with heavy "
