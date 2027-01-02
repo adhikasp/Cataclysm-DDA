@@ -349,11 +349,14 @@ class Looting(Part):
         that in a cellar he knew of no food out there for a month."""
         base, now = self.notes.base_tile(), self.sky.hours(self.game.state())
         been, spots = self.notes.trips.setdefault("fetched", {}), {}
+        dry = self.notes.trips.get("stock", 9) < 1
         for at, names in self.notes.seen.items():
             x, y, z = map(int, at.split(","))
             good = self.food_among(names) + [n for n in names if re.search(self.water.PURE, n)]
             far = max(abs(x - base[0]), abs(y - base[1]))
-            if good and z == 0 and 24 < far < 340 and now - been.get(f"{x // 24},{y // 24}", -999) > 72:
+            # with no water at home three full bottles next door were not offered: a trip there two days ago had left them
+            rest = 2 if dry and any(re.search(self.water.PURE, n) for n in names) else 72
+            if good and z == 0 and 24 < far < 340 and now - been.get(f"{x // 24},{y // 24}", -999) > rest:
                 spots.setdefault((x // 24, y // 24), []).append((x, y, good))
         return spots
 
