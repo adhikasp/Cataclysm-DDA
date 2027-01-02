@@ -298,8 +298,8 @@ class Walking(Part):
         wild = "field|forest|swamp|road|trail|pond|river|stream|lake|bank|cemetery"
         built = [at for at, name in names.items() if not re.search(wild, name)]
 
-        def town(at):  # streets full of houses are full of zombies, seen before or not
-            return sum(max(abs(at[0] - x), abs(at[1] - y)) < 3 for x, y in built) > 3
+        def town(at):  # streets full of houses are full of zombies, seen before or not; a swamp of giant insects that outfly everyone
+            return "swamp" in names.get(at, "") or sum(max(abs(at[0] - x), abs(at[1] - y)) < 3 for x, y in built) > 3
 
         # by night most of them see three metres, by day forty; each map tile more in the dark is one more chance to walk into some
         step, met, streets = (2, 8, 3) if self.sky.dark(s) else (1, 30, 6)

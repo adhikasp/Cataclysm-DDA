@@ -218,21 +218,26 @@ class Wilds(Part):
                  if re.search(r"\bpond|spring|swamp|lake shore|river bank|farm|garden", name)]
         rows = r["overmap"]
         mid = len(rows) // 2
+        # on the map a swamp has the letter of a wood, but every second one holds giant insects: a dragonfly killed in half a minute
+        swamps = {(dx, dy) for name, dx, dy in r["places"] if "swamp" in name}
         # what was picked bare is left out before the thinning, or the fresh wood next to it is never offered
         woods = [(x - mid, y - mid) for y, row in enumerate(rows) for x, c in enumerate(row) if c == "F" and
-                 not self.bare(here[0] + x - mid, here[1] + y - mid, now)]
+                 (x - mid, y - mid) not in swamps and not self.bare(here[0] + x - mid, here[1] + y - mid, now)]
         # the edge of the wood is enough, and one of every three tiles to choose from
         for dx, dy in sorted(woods, key=lambda a: max(map(abs, a))):
             if all(max(abs(dx - a), abs(dy - b)) >= 3 for n, a, b in found if n == "forest"):
                 found.append(("forest", dx, dy))
         out = []
-        open_to = []
+        open_to, wet = [], {}
         for name, dx, dy in found:
             x, y = here[0] + dx, here[1] + dy
             if self.bare(x, y, now) or self.places.avoided(x, y):
                 continue
             if route := self.game.do(f"route {dx} {dy}").get("route", []):
                 risk = self.foes.met(here, route, now) / 9 + self.notes.deaths(here, route) / 3 + self.notes.town(here, route) / 2
+                way = {(dx, dy), *map(tuple, route)}  # what hunts there comes out of it too
+                wet[x, y] = sum(any((a + i, b + j) in swamps for i in (-1, 0, 1) for j in (-1, 0, 1)) for a, b in way)
+                risk += wet[x, y] / 3
                 open_to.append(((3 + len(route)) * (1 + risk) * (1 + self.bare_beside(x, y, now) / 4), name, x, y))
         for _, name, x, y in sorted(open_to):
             if len(out) >= 4:
@@ -240,6 +245,9 @@ class Wilds(Part):
             if facts := self.places.way_facts(x, y, here):
                 if beside := self.bare_beside(x, y, now):
                     facts += f"; {beside} of the 8 map tiles round it were picked over in the last ten days, so little may be left"
+                if wet[x, y]:
+                    facts += (f"; {wet[x, y]} map tiles of it are in or beside a swamp, where giant insects hunt: a giant dragonfly flies faster than "
+                              "anyone runs and kills within half a minute")
                 out.append((f"pick wild food at the {name}, {facts}", lambda x=x, y=y: self.forage_at(x, y)))
         return out
 

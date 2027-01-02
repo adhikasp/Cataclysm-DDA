@@ -15,7 +15,7 @@ def compass(dx, dy):
 class Places(Part):
     """The map: what is out there, how dangerous it is, and where to go next."""
 
-    ROAMER = r"amalgamation|wasp|dog|wolf|runner|hunter"  # fast: met two map tiles further on the next day
+    ROAMER = r"amalgamation|wasp|dog|wolf|runner|hunter|dragonfly|horse"  # fast: met two map tiles further on the next day
 
     def start(self):
         self.built = []  # map tiles with a building on them, from the last look at the overmap
