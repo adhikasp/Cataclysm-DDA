@@ -456,16 +456,18 @@ class Body(Part):
             self.notes.at_base()
         home, pos = self.notes.base_tile(), self.game.state()["pos"]
         near = home and home[2] == pos[2] and max(abs(home[0] - pos[0]), abs(home[1] - pos[1])) <= 1
-        if near and not 0 <= now - self.notes.trips.get("vitamins", -99) < 20:  # out of tins alone comes scurvy
+        if not 0 <= now - self.notes.trips.get("vitamins", -99) < 20 and not self.foes.hostiles(s, 15):
+            # Out of tins alone comes scurvy. The pills are in his pack: shut in the den, two steps from the store, he took
+            # none for days with 139 of them on him.
+            self.notes.trips["vitamins"] = now if near else now - 18  # with none at hand he looks again in two hours
             for pill in ("multivitamin", "calcium tablet", "vitamin C"):
                 if self.game.ask(f"eat {pill}").get("ok"):
                     self.notes.trips["vitamins"] = now
                 self.game.close()
-            for _ in range(4):  # bitter, but what rations lack: a tenth of the day's lime and iron, a quarter of the vitamin C
+            for _ in range(4 if near else 0):  # bitter, but what rations lack: a tenth of the day's lime and iron, a quarter of the vitamin C
                 if not self.game.ask("eat dandelion").get("ok"):
                     self.game.close()
                     break
-                self.notes.trips["vitamins"] = now
         if near and not 0 <= now - self.notes.trips.get("bandaged", -99) < 12 and \
                 not self.foes.hostiles(s, 15) and not self.refuge.kept_in(s):
             self.notes.trips["bandaged"] = now  # made in peace: with a wound that bleeds it is too late to look for cloth

@@ -51,6 +51,33 @@ class Behind(unittest.TestCase):
         return why
 
 
+class PillsInTheDen(Behind):
+    """139 multivitamins on him, and no vitamin C for days: the food store is five steps from the den."""
+    def setUp(self):
+        super().setUp()
+        self.pills, answer = 9, self.g.__call__
+
+        def ask(line):
+            if line == "eat multivitamin":
+                self.asked.append(line)
+                self.pills -= self.pills > 0
+                return {"ok": self.pills > 0}
+            return {"ok": False} if line.startswith("eat ") else answer(line)
+        self.p.game.ask, self.p.kitchen.consume = ask, lambda *_a: None
+
+    def taken(self, rounds=3):
+        for _ in range(rounds):
+            self.p.body.meet_needs()
+        return self.asked.count("eat multivitamin")
+
+    def test_he_takes_one_a_day_from_his_pack(self):
+        self.assertEqual(1, self.taken())
+
+    def test_with_none_left_he_does_not_look_every_time(self):
+        self.pills = 0
+        self.assertEqual(1, self.taken())
+
+
 class WaterInTheDen(Behind):
     """The den is a bathroom: a toilet with six litres two steps north, and another one behind the door."""
     def setUp(self):
