@@ -141,6 +141,9 @@ class Kitchen(Part):
             self.game.say("no cooking now: no wood at home, and trees are broken by day")
             return False
         what = ", ".join(f"{n} {re.sub(r'[(].*?[)]', '', dish)}" for n, _raw, dish, _own in food) or "raw water to boil"
+        if not told and not self.sky.dark(s) and self.water.glasses(True) < 4 and self.water.glasses(False):
+            self.game.say("hardly any clean water left: the raw water is boiled now")
+            told = True  # nothing to weigh up
         if self.foes.hostiles(s, 20) or not told and self.mind.judge(
                 "cook", f"{s['time']}, {s.get('weather')}. {self.foes.describe(s, [])} The fire place is {max(abs(at[0] - s['pos'][0]), abs(at[1] - s['pos'][1]))} steps from the "
                 f"store{', up the stairs' if at[2] > s['pos'][2] else ''}; if it is outdoors, its light and smoke can be seen from far in the dark, "
