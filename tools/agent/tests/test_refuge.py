@@ -104,6 +104,62 @@ class Waiting(unittest.TestCase):
                 x, y = map(int, line.split()[1][1:].split(","))
                 self.assertLessEqual(min(max(abs(x - 100), abs(y - 100)), max(abs(x - 99), abs(y - 94))), 4, line)
 
+    def recovering(self, litres, meals=9, **state):
+        g = Game(**{**SHOCK, **state})
+        p = pilot(g)
+        p.notes.den_file.write_text("[99, 94, 0]")
+        p.water.water_left, p.kitchen.food_left, p.water.water_known = lambda: litres, lambda: meals, lambda: True
+        self.asked, self.trips = [], []
+        p.mind.handback = lambda kind, why, options, *_a: self.asked.append((why, list(options))) or ["water" if "water" in options else "stay", 1]
+        p.water.provide = lambda settled=False: self.trips.append(settled)
+        p.refuge.sit_out(2)
+        return g, p
+
+    def test_he_is_let_out_for_water_before_the_last_bottle_is_empty(self):
+        _g, p = self.recovering(.8)
+        self.assertEqual([("has lost much blood, only 0.8 L of water left", ["stay", "go", "water"])], self.asked)
+        self.assertEqual([True], self.trips)
+        self.assertIsNone(p.refuge.kept_in(p.game.state()))  # the fence is open for the walk
+
+    def test_short_of_food_is_said_and_plenty_is_not(self):
+        self.recovering(5, 0)
+        self.assertEqual([("has lost much blood, only 0 portions of food left", ["stay", "go"])], self.asked)
+        self.recovering(5)
+        self.assertEqual([], self.asked)
+
+    def test_the_hours_are_waited_out_in_the_den(self):
+        g, _p = self.recovering(5)
+        where = None
+        for line in g.asked:
+            where = line if line.startswith("goto @") else where
+            if line == "pick 30 minutes":
+                self.assertTrue(where.startswith("goto @99,94"), where)
+
+
+class Chased(unittest.TestCase):
+    def start(self, foe, **state):
+        g = Game(pos=[108, 100, 0], outside=True, **state)
+        g.s["creatures"] = [{"name": "zombie runner", "attitude": "hostile", "health": "|||||", "pace": 1.5, "dist": max(map(abs, foe)),
+                             "dx": foe[0], "dy": foe[1]}]
+        g.events.append(("^goto @104,100", lambda g: g.s.update(outside=False)))
+        p = pilot(g)
+        p.notes.trips["doors"] = [[104, 100]]
+        p.walking.walk_to = lambda *_a: g.asked.append("home")
+        self.shut = []
+        p.house.shut = lambda x, y, _name: g.asked.append("shut") or ""
+        return g, p
+
+    def test_the_door_is_shut_before_he_goes_to_the_store(self):
+        g, p = self.start((16, 0))
+        p.house.home()
+        self.assertEqual(["goto @104,100", "shut", "home"], [a for a in g.asked if a in ("shut", "home") or a.startswith("goto")][:3])
+
+    def test_not_with_the_enemy_as_near_to_the_door(self):
+        g, p = self.start((-3, 0))
+        p.game.state = lambda: g.reply()
+        p.house.home()
+        self.assertNotIn("shut", g.asked)
+
 
 if __name__ == "__main__":
     unittest.main()

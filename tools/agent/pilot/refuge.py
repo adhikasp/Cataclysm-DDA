@@ -71,13 +71,25 @@ class Refuge(Part):
 class Recovering(State):
     """In the den behind shut doors: stop the blood, eat and drink what stands ready, and let time pass in short pieces."""
     lasting = vital = True
-    PIECE, AGAIN = 30, 3  # minutes at a time; hours until the same question is asked again
+    PIECE, AGAIN = 30, 3  # minutes at a time; hours until the same question is asked again, and the stores are counted
+    WATER, FOOD = 1.5, 2  # litres and portions: with less he has to be let out while he can still walk
 
     def start(self):
-        self.was, self.asked = None, -99
+        self.was, self.asked, self.counted, self.short = None, -99, -99, None
 
     def wanted(self, now):
         return self.refuge.kept_in(now.s)
+
+    def count(self, now):
+        """What is about to run out, or None. He once lay here until the last bottle was empty, and had to go out parched."""
+        if 0 <= now.hours - self.counted < self.AGAIN or self.foes.stalked(now.s):
+            return self.short
+        self.counted = now.hours
+        self.water.bring_water()
+        litres, meals = self.water.water_left(), self.kitchen.food_left()
+        self.short = " and ".join([f"only {litres:.1f} L of water left"] * (litres < self.WATER) +
+                                  [f"only {meals} portions of food left"] * (meals < self.FOOD)) or None
+        return self.short
 
     def act(self, now):
         s, hp = now.s, sum(self.body.bars(v) for v in now.s["hp"].values())
@@ -86,13 +98,18 @@ class Recovering(State):
         s = self.game.state()
         worse = ("still bleeding" if self.body.bleeding(s) else
                  "worse than half an hour ago" if self.was is not None and hp < self.was else
-                 "parched or starving" if re.search("dehydr|parched|starv", s["thirst"] + s["hunger"], re.I) and self.body.lacking else None)
+                 "parched or starving" if re.search("dehydr|parched|starv", s["thirst"] + s["hunger"], re.I) and self.body.lacking else self.count(now))
         self.was = hp
         if worse and now.hours - self.asked >= self.AGAIN:
             self.asked = now.hours
-            if self.mind.handback("recovering", f"{self.refuge.plight(s) or 'hurt'}, {worse}",
-                                  {"stay": "stay in the den and rest on", "go": f"he may leave the house for {self.refuge.LET_OUT} hours"},
-                                  self.foes.describe(s, []), "stay")[0] == "go":
+            answer = self.mind.handback("recovering", f"{self.refuge.plight(s) or 'hurt'}, {worse}",
+                                  {"stay": "stay in the den and rest on", "go": f"he may leave the house for {self.refuge.LET_OUT} hours"} |
+                                  ({"water": "fetch water now, straight there and back"} if "of water" in worse and self.water.water_known() else {}),
+                                  self.foes.describe(s, []), "water" if "of water" in worse and self.water.water_known() else "stay")[0]
+            if answer != "stay":
                 self.notes.trips["let_out"] = now.hours
+                if answer == "water":
+                    self.counted = -99
+                    self.water.provide(True)
                 return True
         self.days.sit_in(self.PIECE)

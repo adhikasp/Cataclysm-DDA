@@ -42,7 +42,7 @@ class Water(Part):
         bx, by, bz = self.notes.base_tile()
         for at, names in list(self.notes.seen.items()):
             x, y, z = (int(n) for n in at.split(","))
-            full = {m[1] for n in names if (m := re.match(r"(?:\d+ x )?([a-z][a-z \d.]*?)\W* > (?:[\d.]+ ?m?L )?(?:clean )?water$", n))}
+            full = {m[1] for n in names if (m := re.match(r"(?:\d+ x )?([a-z][a-z \d.-]*?)\W* > (?:.* > )?(?:[\d.]+ ?m?L )?(?:clean )?water$", n))}
             if z == bz and full and 1 < max(abs(x - bx), abs(y - by)) <= 14:
                 self.work.undisturbed(f"goto @{x},{y} 1")
                 self.work.undisturbed(f"take @{x},{y} " + ", ".join(sorted(full)))

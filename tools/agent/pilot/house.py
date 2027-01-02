@@ -119,6 +119,32 @@ class House(Part):
             doors.append([int(x), int(y)])
             self.notes.trips_file.write_text(json.dumps(self.notes.trips))
 
+    def in_time(self, s, dx, dy):
+        """Whether the door at that offset can be reached and shut before anything hostile stands in it."""
+        foes = self.foes.hostiles(s, 25)
+        return not foes or self.foes.ahead_of(foes, dx, dy) > 3
+
+    def come_in(self):
+        """Home with something after him: the door he comes in by is shut at once, before he puts anything down. Left open
+        behind him, it let a runner follow him to the store."""
+        s, home = self.game.state(), self.notes.base_tile()
+        if not self.foes.hostiles(s, 25) or not home or home[2] != s["pos"][2] or self.walking.away(s):
+            return
+        near = lambda d: max(abs(d[0] - s["pos"][0]), abs(d[1] - s["pos"][1]))
+        for x, y in sorted(self.notes.trips.get("doors", []), key=near):
+            px, py = s["pos"][:2]
+            rx, ry = s["map_radius"]
+            if abs(x - px) > rx or abs(y - py) > ry or not self.in_time(s, x - px, y - py):
+                continue
+            if s["outside"]:  # through it, and shut from within
+                if self.game.ask(f"goto @{x},{y}").get("pos", [])[:2] != [x, y]:
+                    s = self.game.state()
+                    continue
+            elif s["map"][y - py + ry][x - px + rx] in "+F":
+                continue
+            self.game.say(f"came in with something after him, door @{x},{y}: {self.shut(x, y, 'open') or 'shut'}")
+            s = self.game.state()
+
     @skill("lock_up")
     def lock_up(self):
         """Shut the doors to the outside, from within. What lies in the doorway is dragged off it first."""
@@ -126,7 +152,7 @@ class House(Part):
             s = self.game.state()
             px, py = s["pos"][:2]
             rx, ry = s["map_radius"]
-            if max(abs(x - px), abs(y - py)) > min(rx, ry) or self.foes.hostiles(s, 10):
+            if max(abs(x - px), abs(y - py)) > min(rx, ry) or not self.in_time(s, x - px, y - py):
                 continue
             if s["map"][y - py + ry][x - px + rx] in "+F":  # shut, or something heavy stands in it
                 continue
@@ -432,7 +458,9 @@ class House(Part):
         """Just go there."""
         if not self.notes.base_file.exists():
             raise Stop("no base yet, set it with `auto base`")
+        self.come_in()
         self.walking.walk_to(json.loads(self.notes.base_file.read_text()))
+        self.come_in()
 
     @skill("secure")
     def secure(self, radius=12):
