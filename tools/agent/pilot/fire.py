@@ -348,9 +348,11 @@ class Fire(Part):
     def next_wood(self, walked, most=12):
         """The forest tile next to here that he has not been on, for walking on through a wood; None at its end."""
         x, y = (p // 24 for p in self.game.state()["pos"][:2])
-        rows = self.game.do("overmap 2")["overmap"]
+        seen = self.game.do("overmap 2")
+        rows, swamps = seen["overmap"], [[x + dx, y + dy] for name, dx, dy in seen.get("places", []) if "swamp" in name]  # the same letter
         mid = len(rows) // 2
         woods = [[x + cx - mid, y + cy - mid] for cy, row in enumerate(rows) for cx, c in enumerate(row) if c == "F"]
+        woods = [w for w in woods if w not in swamps]
         now = self.sky.hours(self.game.state())
         woods = [w for w in woods if w not in walked and not self.places.avoided(*w) and not self.wilds.bare(*w, now) and
                  max(abs(w[0] - walked[0][0]), abs(w[1] - walked[0][1])) <= self.wilds.LEASH]  # not ever further into the wild

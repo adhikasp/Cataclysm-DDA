@@ -5,12 +5,12 @@ from .fake import Game, pilot
 
 
 class Detour(unittest.TestCase):
-    def way(self, built, goal=(0, -12), said=None, route=None, hour=12):
+    def way(self, built, goal=(0, -12), said=None, route=None, hour=12, name="house"):
         p = self.p = pilot(Game(pos=[12, 12, 0]))
         rows = ["." * 31 for _ in range(31)]
         route = route or [[0, -n] for n in range(1, abs(goal[1]) + 1)]
         usual = p.game.do
-        p.game.do = lambda line, *a, **k: {"ok": True, "overmap": rows, "places": [["house", x, y] for x, y in built]} if line.startswith("overmap") else \
+        p.game.do = lambda line, *a, **k: {"ok": True, "overmap": rows, "places": [[name, x, y] for x, y in built]} if line.startswith("overmap") else \
             {"ok": True, "route": route} if line.startswith("route") else usual(line, *a, **k)
         p.sky.hours = lambda *_a: 100.
         p.sky.clock = lambda *_a: hour
@@ -25,6 +25,44 @@ class Detour(unittest.TestCase):
 
     def test_a_house_by_the_way_is_no_town(self):
         self.assertIsNone(self.way([(1, -5)]))
+
+    def test_a_swamp_is_walked_around(self):
+        """Giant dragonflies over the swamp outfly everyone: one held a survivor until its three friends were there."""
+        self.assertIn(self.way([(0, y) for y in range(-9, -3)], name="swamp"), ("1 0", "-1 0", "0 -1"))
+        self.assertIsNone(self.way([(2, -5), (0, -5)], name="swamp"))
+
+    def test_the_next_wood_is_no_swamp(self):
+        p = pilot(Game(pos=[12, 12, 0]))
+        usual = p.game.do
+        places = [["swamp", 1, 0]]
+        p.game.do = lambda line, *a, **k: {"ok": True, "overmap": [".....", ".....", "..@F.", "..F..", "....."], "places": places} \
+            if line.startswith("overmap") else usual(line, *a, **k)
+        p.notes.trips.update(hazards=[], foraged={}, said={})
+        self.assertEqual(p.fire.next_wood([[0, 0]]), [0, 1])
+        places.append(["swamp", 0, 1])
+        self.assertIsNone(p.fire.next_wood([[0, 0]]))
+
+    def test_a_swamp_is_not_offered_as_a_wood(self):
+        """On the map it has the letter of a wood, and "the forest, nothing dangerous is known" was a swamp with four dragonflies."""
+        p = pilot(Game(pos=[12, 12, 0]))
+        rows = ["." * 31 for _ in range(31)]
+        rows[13] = "." * 15 + "F" + "." * 15  # two north: the swamp
+        rows[15] = "." * 22 + "F" + "." * 8  # seven east: a wood
+        usual = p.game.do
+
+        def do(line, *a, **k):
+            if line.startswith("overmap"):
+                return {"ok": True, "overmap": rows, "places": [["swamp", 0, -2]]}
+            if line.startswith("route"):
+                dx, dy = map(int, line.split()[1:3])
+                return {"ok": True, "route": [[n, 0] for n in range(1, dx + 1)] + [[dx, -n] for n in range(1, -dy + 1)]}
+            return usual(line, *a, **k)
+        p.game.do = do
+        p.notes.trips.update(hazards=[], foraged={}, said={})
+        offers = [text for text, _ in p.wilds.wild_places()]
+        self.assertEqual(len(offers), 2)
+        self.assertEqual([("swamp" in t, "forest" in t) for t in sorted(offers, key=lambda t: "swamp" in t)], [(False, True), (True, False)])
+        self.assertIn("giant insects", next(t for t in offers if "swamp" in t))
 
     def test_a_place_to_avoid_is_walked_around_long_after(self):
         self.assertIn(self.way([], said={"0,-5": ["avoid", "a crowd"]}), ("1 0", "-1 0", "0 -1"))
