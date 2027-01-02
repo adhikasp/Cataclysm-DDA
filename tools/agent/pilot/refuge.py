@@ -17,6 +17,7 @@ class Refuge(Part):
     """The few rooms he keeps to while he is badly hurt."""
 
     NEAR, FAR = 4, 12  # steps from the store or the den; the second while he bleeds and needs cloth
+    LITRES, MEALS = 1.5, 2  # with less in the den he has to be let out while he can still walk
     LET_OUT = 3  # hours that leave to go out holds
     ERRAND = .5  # and leave to fetch something from another room
 
@@ -108,7 +109,6 @@ class Recovering(State):
     then = ("Outing",)
     PIECE, AGAIN = 30, 3  # minutes at a time; hours until the same question is asked again, and the stores are counted
     NIGHT = 2  # hours of dark the way to the water needs
-    WATER, FOOD = 1.5, 2  # litres and portions: with less he has to be let out while he can still walk
 
     def start(self):
         self.was, self.asked, self.counted, self.short, self.night = None, -99, -99, None, True
@@ -123,8 +123,8 @@ class Recovering(State):
         self.counted = now.hours
         self.water.bring_water()
         litres, meals = self.water.water_left(), max(self.kitchen.food_left(), self.kitchen.food_at_hand())
-        self.short = " and ".join([f"only {litres:.1f} L of water left"] * (litres < self.WATER) +
-                                  [f"only {meals} portions of food left"] * (meals < self.FOOD)) or None
+        self.short = " and ".join([f"only {litres:.1f} L of water left"] * (litres < self.refuge.LITRES) +
+                                  [f"only {meals} portions of food left"] * (meals < self.refuge.MEALS)) or None
         return self.short
 
     def crippled(self, s):

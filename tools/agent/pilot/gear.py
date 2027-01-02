@@ -7,13 +7,14 @@ from contextlib import contextmanager
 from .loose import ARMS, BAGS, TAKEN_OFF
 from .part import Died, Interrupted, Part, Stop
 from .skills import skill
-from .tables import BAG, CLOTHES, GUN
+from .tables import among, BAG, CLOTHES, GUN
 
 
 class Gear(Part):
     """What is worn, wielded and carried."""
 
     BLADES = r"knife|cleaver|machete|sword|dagger|hatchet"  # as good as nothing against armour
+    NEVER = ""  # weapons this character does not fight with
     TRIED = 12  # weapons, one after the other: with one good arm the game refuses the heavy ones, which takes no time
     BROKEN = r"no handle|broken"
     LAST_LIGHT = 21  # hour by which work in the open is to be done
@@ -93,7 +94,7 @@ class Gear(Part):
         best = []
         for text in self.game.ask("gear").get("weapons", []):
             m = re.match(r"(.*) \((wielded|carried|nearby)\): .*Vs. Agile ([\d.]+), Vs. Armored ([\d.]+), .*?([\d.]+)% of stamina", text)
-            if m and not re.search("stun gun|" + self.BROKEN, m[1]):  # breath runs out long before the enemies do
+            if m and not re.search("stun gun|" + self.BROKEN, m[1]) and not among(self.NEVER, m[1]):  # breath runs out long before the enemies do
                 agile, armoured, cost = (float(n) for n in m.groups()[2:])
                 # a kitchen blade cuts bare skin well and does nothing at all to a shell or a uniform
                 good = armoured if hard else .8 * agile + .4 * armoured
@@ -107,7 +108,7 @@ class Gear(Part):
         found = []
         for text in self.game.ask("gear").get("weapons", []):
             m = re.match(r"(.*) \((wielded|carried|nearby)\): .*Vs. Agile ([\d.]+), .*?(\d+) moves", text)
-            if m and m[2] != "wielded" and float(m[3]) >= 1.5 and int(m[4]) <= 90 and not re.search(self.BROKEN, m[1]):
+            if m and m[2] != "wielded" and float(m[3]) >= 1.5 and int(m[4]) <= 90 and not re.search(self.BROKEN, m[1]) and not among(self.NEVER, m[1]):
                 if m[2] == "carried":
                     self.notes.trips["spare"] = m[1]
                     return

@@ -9,6 +9,7 @@ from .tables import UNLOCKS, first_match
 class Learning(Part):
     """Skills and how they grow."""
 
+    FIRST: list = []  # skills that this character trains before all others
     FOCUSED = 50  # what is learned is this share of what could be, and learning itself wears it down
 
     @skill("read NAME...")
@@ -87,7 +88,8 @@ class Learning(Part):
             if (level := skills.get(taught, 0)) < up_to:
                 found.append((level, f"read {name}: {taught}, now {level}, leads up to {up_to}, a chapter takes {chapter}", taught, ("read", name, [])))
         few, seen = [], {}
-        for one in sorted(found, key=lambda a: a[0]):  # three ways to get better at a thing are enough to choose from
+        first = [skill.lower() for skill in self.FIRST]
+        for one in sorted(found, key=lambda a: (a[2].lower() not in first, a[0])):  # three ways to get better at a thing are enough to choose from
             seen[one[2]] = seen.get(one[2], 0) + 1
             if seen[one[2]] <= 3:
                 few.append(one)
@@ -127,7 +129,8 @@ class Learning(Part):
         options["rest"] = "only rest: the body needs it more"
         choice = self.mind.judge("train", f"{self.foes.describe(s, [])} The survivor is {s['hunger'] or 'fed'}, {s['thirst'] or 'not thirsty'}, "
                             f"{s['tiredness'] or 'awake'}. Focus {s['focus']} of 100: the more, the more is learned. "
-                            f"Skills: {', '.join(f'{k} {v}' for k, v in s.get('skills', {}).items())}. At home behind locked doors, nobody near, an hour to spare.",
+                            f"Skills: {', '.join(f'{k} {v}' for k, v in s.get('skills', {}).items())}. At home behind locked doors, nobody near, an hour to spare."
+                            + (f" This survivor wants above all to get better at {', '.join(self.FIRST)}." if self.FIRST else ""),
                             "What should the survivor learn in this quiet hour? What unlocks or saves most comes first; do not use up what is needed.",
                             options, next(iter(options)))
         if choice == "rest":

@@ -22,6 +22,12 @@ class Notes(Part):
                 setattr(self, name, json.loads((at / f"{name}.json").read_text()))
             except (OSError, ValueError):
                 pass
+        self.hours_to_settings()
+
+    def hours_to_settings(self):
+        """When to go out once stood among the notes; it is a setting of the character now."""
+        if (when := self.trips.pop("hours", None)) and "hours" not in self.character.settings:
+            self.character.set("hours", when)
 
     def theirs(self, r):
         """Others live here and mind: leave what is theirs alone, now and later."""
@@ -50,6 +56,8 @@ class Notes(Part):
     def load_notes(self):
         self.seen = json.loads(self.seen_file.read_text().replace("\xa0", " "))  # written before the game sent plain spaces
         self.trips = json.loads(self.trips_file.read_text())
+        self.character.reread()
+        self.hours_to_settings()
         self.foes.shrugged = self.trips.setdefault("shrugged", {})
         self.gear.torch = None
 

@@ -39,7 +39,7 @@ class TiredBeforeDusk(unittest.TestCase):
         """On Jul 31 at 4:50 PM nobody went to bed, as the trip came first, and the trip began an hour and a half too early."""
         g = Game(tiredness="Tired")
         p = pilot(g)
-        p.notes.trips["hours"] = "dusk"
+        p.sky.HOURS = "dusk"
         for clock, why in (16, "tired"), (16.8, "not the time for trips"), (17.2, "not the time for trips"), (18.6, None):
             p.sky.clock = lambda _s, clock=clock: clock
             self.assertEqual(why, p.places.unready(p.game.state()), clock)

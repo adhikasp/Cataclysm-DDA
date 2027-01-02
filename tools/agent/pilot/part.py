@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from .body import Body
     from .care import Care
+    from .character import Character
     from .combat import Combat
     from .crafts import Crafts
     from .days import Days
@@ -67,6 +68,7 @@ class Part:
 
     body: Body
     care: Care
+    character: Character
     combat: Combat
     crafts: Crafts
     days: Days

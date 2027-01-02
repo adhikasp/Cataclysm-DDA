@@ -5,7 +5,7 @@ from dataclasses import dataclass, replace
 
 from .part import Part, Stop
 from .skills import skill
-from .tables import ENOUGH, INSETS, KIT
+from .tables import among, ENOUGH, INSETS, KIT
 
 
 @dataclass(frozen=True)
@@ -32,8 +32,16 @@ class Inventory(Part):
     LADEN, SPARE_KG, SPARE_L = 90, 3., 3.  # % of what he can carry, or this little left of it: the load goes home
     LITTLE = 2.5  # worth less than this it stays where it lies
 
+    ALSO: list = []  # what this character packs beside the usual kit: [what for, [names], how many]
+    NOT_PACKED = ""  # and what of the kit stays at home
+
     def start(self):
         self.fresh()
+
+    def kit(self):
+        """What is packed for every trip: [(what for, names, how many)]."""
+        usual = [(why, [name for name in names if not among(self.NOT_PACKED, name)], n) for why, names, n in KIT]
+        return [row for row in usual if row[1]] + [tuple(row) for row in self.ALSO]
 
     def fresh(self):
         """At the start of a search and after the loot is put away: count again what lies at home, and nothing is out of favour."""
@@ -100,7 +108,7 @@ class Inventory(Part):
         """Tells the kit from the loot. What stays on him is the kit, no more of each than serves it, what belongs to the guns that can
         shoot, and the spare weapon. @return ([what stays, as `drop all but` wants it], [Thing: what he carries beyond that])."""
         left_at_home, spare = self.notes.trips.get("kit_left", {}), self.notes.trips.get("spare")
-        rows = [(names, n) for _why, names, n in KIT + INSETS] + [([name], 0) for name in self.guns.armoury()] + ([([spare], 1)] if spare else [])
+        rows = [(names, n) for _why, names, n in self.kit() + INSETS] + [([name], 0) for name in self.guns.armoury()] + ([([spare], 1)] if spare else [])
         over, stays = {i: t.count for i, t in enumerate(things) if t.where != "near"}, {}
         for names, n in rows:
             for name in names:
@@ -129,7 +137,7 @@ class Inventory(Part):
         self.fresh()
         mine = [t for t in self.things()[0] if t.where != "near"]
         left, got, missing = self.notes.trips.get("kit_left", {}), [], []
-        for why, names, n in KIT:
+        for why, names, n in self.kit():
             have = sum(t.count * self.pieces(t, name) for t in mine for name in names if name.lower() in t.name.lower())
             for name in names:
                 if have >= n or name in left or not self.at_home(re.escape(name.split(" > ")[0])):
@@ -151,7 +159,7 @@ class Inventory(Part):
         now = self.sky.hours(s)
         seen = self.notes.trips.setdefault("kit_weighed", {})
         for t in self.things()[0]:
-            role = next(((why, name) for why, names, _n in KIT for name in names if name.lower() in t.name.lower()), None)
+            role = next(((why, name) for why, names, _n in self.kit() for name in names if name.lower() in t.name.lower()), None)
             if t.where != "carried" or not role or t.kg / t.count < self.HEAVY or now - seen.get(role[1], -999) < 7 * 24:
                 continue
             verdict = self.mind.judge(

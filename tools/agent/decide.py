@@ -11,11 +11,11 @@ import json
 import os
 import time
 
-TASK = ("Cataclysm: Dark Days Ahead, a turn-based zombie survival game. The survivor wants a safe "
-        "base with plenty of food, tools and weapons, and above all to stay alive.")
-
-
 class Decider:
+    GAME = "Cataclysm: Dark Days Ahead, a turn-based zombie survival game."
+    GOAL = "The survivor wants a safe base with plenty of food, tools and weapons, and above all to stay alive."
+    ABOUT = ""  # what else there is to know of this one, see pilot/character.py
+    born = ""  # what the game says of them
     UNSURE = .35  # below this it is hardly better than a guess among the options
 
     def __init__(self, state_dir):
@@ -42,7 +42,7 @@ class Decider:
         return None
 
     def _ask_model(self, model, text, questions):
-        body = json.dumps({"model": model, "state": TASK + "\n" + text, "questions": questions})
+        body = json.dumps({"model": model, "state": " ".join(filter(None, (self.GAME, self.GOAL, self.born, self.ABOUT))) + "\n" + text, "questions": questions})
         try:
             if self.conn is None:
                 self.conn = http.client.HTTPSConnection("openrouter.ai", timeout=8)

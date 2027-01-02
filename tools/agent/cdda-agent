@@ -11,6 +11,8 @@
   cdda-agent [--json] COMMAND [ARGS]                         one command
   cdda-agent [--json] -                                      commands from stdin, one per line
   cdda-agent auto SKILL [ARGS]                               many turns at once, see pilot/README.md
+  cdda-agent character [SETTING [VALUE | default]]           what is particular about who is played: when to go out, what
+                                                             never to eat, what to learn first...; without a value: the list
   cdda-agent watch [SECONDS]                                 until `auto campaign` hands something back, or ends
   cdda-agent answer CHOICE [xTIMES] [NOTE]                   answer that, and watch on
   cdda-agent why [N | 30m | 2h] [PATTERN]                    the flight recorder: the last N commands, or that much game
@@ -142,6 +144,8 @@ def clone(target, seed="0"):
     for f in STATE.iterdir():  # what the autopilot knows
         if f.is_file() and f.name not in OWN and not f.name.startswith(("breaker", "trace.")):
             shutil.copy2(f, target)
+    if (STATE / "characters").is_dir():
+        shutil.copytree(STATE / "characters", target / "characters", dirs_exist_ok=True)
     r = next(ask([f"clone {int(seed)} {target}"]))
     if not r["ok"]:
         sys.exit(r["error"])
@@ -347,6 +351,24 @@ def by_hand(line):
     return line
 
 
+def character(words):
+    """List the settings of whoever is played, or change one of them; the autopilot takes it up with its next skill or answer."""
+    from pilot.character import change, known, listed
+    from pilot.part import Stop
+    if alive() and not pilot_alive():  # the game knows who it is
+        from pilot import Pilot
+        from decide import Decider
+        Pilot(lambda line: next(ask([line])), Decider(STATE), STATE)
+    who = known(STATE)
+    try:
+        if len(words) > 1:
+            change(STATE, who, words[0], " ".join(words[1:]))
+        text = listed(STATE, who, words[0] if words else None)
+    except Stop as why:
+        sys.exit(str(why))
+    print(text)
+
+
 def pilot_alive():
     try:
         return b"\0auto\0" in Path(f"/proc/{int((STATE / 'pilot.pid').read_text())}/cmdline").read_bytes()
@@ -447,6 +469,8 @@ def main():
         return film(args[1:]) if args[1:] else sys.exit("film where to?")
     if args[0] == "auto":
         return auto(args[1:]) if alive() and args[1:] else sys.exit("not running, or no skill given")
+    if args[0] == "character":
+        return character(args[1:])
     raw = args[0] == "--json"
     if raw:
         args = args[1:]

@@ -121,6 +121,27 @@ so nothing is forgotten however the work ended.
 With `campaign HOURS alone` nobody is asked: the model's choice stands, the rule's where the model is silent, and being
 stuck ends the run.
 
+## Another character, another world
+
+The pilot plays anybody. What depends on who it is, is a setting of that character, and `cdda-agent character` lists them all with what
+they mean: what the life is for, when to go out, what to do about strangers, what never to eat or wield, what else to pack, what to learn first,
+how good a shot has to be, and so on.
+
+```
+cdda-agent character never_eat "\bmeat|bacon|fish"
+cdda-agent character learn_first "archery, tailoring"
+cdda-agent character hours dusk
+cdda-agent character hours default
+```
+
+They stand in `characters/NAME@WORLD.toml` in the state directory, to be edited by hand too; a running autopilot takes a change up with its next
+skill or answer. They are no part of a kept save: what was learned from a death still holds after `rewind`. A wrong name or value is refused.
+
+Whoever plays somebody else in the same state directory starts with empty notes: home, dangers and people of the one before are put aside in
+`characters/NAME@WORLD/` and come back with them. This needs a game that answers `who`; with an older one there is one character, `unnamed`.
+
+Each setting is a constant of the part that it belongs to, where its usual value stands. To make another constant a setting, add a line to `SETTINGS` in `character.py`.
+
 ## How to add something
 
 | To add | Do this |
@@ -128,6 +149,7 @@ stuck ends the run.
 | a small thing to see to now and then | a `Chore("name", lambda me, now: ..., every=HOURS)` in `days.py` |
 | something he can be in the middle of | a `State` with `may`, `wanted` and `act`, and its place in the list in `days.py` |
 | a move in a fight | a function in `moves.py` that yields its name, what it means, and how it is done |
+| something that differs from one character to the next | a constant of the part, and a line in `SETTINGS` in `character.py` |
 | a command | `@skill("name ARGS")` above a method; the docstring is its help |
 | a kind of trip | an entry in `OFFERS` in `errands.py`: its name, what there is to fetch, how many to offer at most, by night or not; which one is taken is asked there |
 | a question | `self.mind.judge(kind, situation, question, {option: what it means}, rule)` |

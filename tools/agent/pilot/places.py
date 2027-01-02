@@ -139,7 +139,7 @@ class Places(Part):
         """Why this is not the moment to go on a trip, or None."""
         again = self.sky.hours(s) - self.notes.trips.get("back", -99) < 6  # the second trip of a night starts whole
         clock = self.sky.clock(s)  # soon out: whoever goes to bed now sleeps through it
-        soon = self.sky.out_hours(s, 1) or self.notes.trips.get("hours") != "day" and clock >= self.sky.BEFORE_TRIP and not (self.sky.dusk() and clock > 20)
+        soon = self.sky.out_hours(s, 1) or self.sky.when() != "day" and clock >= self.sky.BEFORE_TRIP and not (self.sky.dusk() and clock > 20)
         return ("tired" if re.search("dead|exhaust|sleep" if soon else "tired|exhaust|sleep", s["tiredness"], re.I) else
                 "a portal storm" if self.storm(s) else
                 "hurt" if self.body.worst_hp(s) < (4.2 if again else 4) or min(map(self.body.bars, s["hp"].values())) < 3 else
@@ -171,7 +171,5 @@ class Places(Part):
 
     @skill("hours WHEN")
     def hours(self, when):
-        """When to go out: day, night or dusk."""
-        if when not in ("day", "night", "dusk"):
-            raise Stop("it is one of day, night, dusk")
-        self.notes.trips["hours"] = when
+        """When this character goes out: day, night, dusk, or auto (by night, or at dusk while there is no lamp)."""
+        self.character.set("hours", when)

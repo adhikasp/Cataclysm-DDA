@@ -14,6 +14,8 @@ class Sky(Part):
            "Evening": (19, 21), "Around dusk": (18.5, 22)}
     BEFORE_TRIP = 16.4  # from this hour on the trip at dusk goes before sleep
 
+    HOURS = "auto"  # when to go out: day, dusk or night, or whatever the lamp allows
+
     def start(self):
         self.dose_file = self.notes.state_dir / "last_dose"
 
@@ -55,17 +57,21 @@ class Sky(Part):
         return "daylight: enemies see 40 tiles far in the open"
 
     def out_hours(self, s, margin=0.0):
-        """Whether it is the time for trips, by day or by night as whoever watches has marked it (`auto hours day`).
+        """Whether it is the time for trips, by day or by night as it is set for this character (`auto hours day`).
         By day there is light enough to see what comes and to get home; by night most of them see little."""
-        if self.notes.trips.get("hours") == "day":
+        if self.when() == "day":
             return 5 - margin <= self.clock(s) <= 17
         if self.dusk():
             return 18.5 <= self.clock(s) <= 20 or 4.5 <= self.clock(s) <= 6  # or the first light, with the whole day to heal after it
         return self.dark(s, margin)
 
+    def when(self):
+        """The time for trips: day, dusk or night."""
+        return self.HOURS if self.HOURS != "auto" else "dusk" if self.notes.trips.get("no_lamp") else "night"
+
     def dusk(self):
         """Without a lamp nothing is found in a dark house: then the last light is for the search, the dark for the way home."""
-        return self.notes.trips.get("hours", "dusk" if self.notes.trips.get("no_lamp") else "") == "dusk"
+        return self.when() == "dusk"
 
     def clock(self, s):
         at = datetime.fromtimestamp(self.hours(s) * 3600)

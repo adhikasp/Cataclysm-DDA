@@ -22,6 +22,7 @@ class Game:
             "map_radius": [20, 20], "map": ["." * 41] * 41, **state}
         self.minutes, self.asked, self.events = 10 * 60., [], []
         self.prepared = None  # run or walk from the next step on; until then the state names the old mode, like the game
+        self.who = None  # {name, world, ...}; an older game does not say
         self.watch, self.frozen = True, False  # frozen: no wait passes any time
         self.worn, self.not_his = [], ()  # what belongs to somebody else does not go on, and the game does not say so
         self.things, self.capacity, self.room = [], 50., 60.  # [where, name, count, kg of one, litres of one]
@@ -44,6 +45,8 @@ class Game:
             self.s["move_mode"], self.prepared = self.gait(), None
             if self.s["move_mode"] == "run":
                 self.ran = getattr(self, "ran", 0) + 1
+        elif line == "who" and self.who:
+            return {"ok": True, **self.who}
         elif line == "act toggle_run":
             self.prepared = "walk" if self.gait() == "run" else "run"
         elif line.startswith("wear "):

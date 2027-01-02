@@ -172,6 +172,11 @@ def vitamin_table():
     return table
 
 
+def among(pattern, name):
+    """Whether the name is one of those that a character's setting speaks of; an empty one speaks of none."""
+    return bool(pattern and re.search(pattern, name, re.I))
+
+
 def plain_name(name):
     """The name of what a line of a list holds, without number, pack and state."""
     name = re.sub(r"^\W*(\d+ x |[\d.]+ ?(lbs?|mL|L|kg|g) (of )?|\d+ )?", "", name.split(" > ")[-1])

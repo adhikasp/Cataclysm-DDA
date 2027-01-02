@@ -3,6 +3,7 @@ import json
 import re
 
 from .part import Part
+from .tables import among
 
 
 class Guns(Part):
@@ -29,7 +30,7 @@ class Guns(Part):
         for m in re.finditer(r"^ *(wielding)? *([^>,:\[\]\n]*\b(cross)?bow)\b[^\[\n]*\[\d+ rounds\]", text, re.M):  # strung for each shot, from the quiver
             arrows = re.findall(rf"(\d+) x [^,>\n]*{'bolt' if m[3] else 'arrow'}", text)
             found.append((bool(m[1]), sum(int(n) for n in arrows), self.plain(m[2].strip())))
-        return [(n, name) for _, n, name in sorted(found, reverse=True) if n and not re.search("magazine|speedloader|belt", name)]
+        return [(n, name) for _, n, name in sorted(found, reverse=True) if n and not re.search("magazine|speedloader|belt", name) and not among(self.gear.NEVER, name)]
 
     def arm(self):
         """Before a trip: the best gun from the store that has rounds, one for the shoulder and one for the pocket, loaded,
@@ -37,7 +38,7 @@ class Guns(Part):
         for kind in (self.LONG, self.SHORT):
             things = {name for item in self.game.ask("look 1").get("items", []) for name in item["names"]}
             ready = {name for _n, name in self.at_hand() if kind.search(name)}
-            stored = {self.foes.short(part) for name in things for part in name.split(" > ") if kind.search(part) and not self.TOY.search(name)}
+            stored = {self.foes.short(part) for name in things for part in name.split(" > ") if kind.search(part) and not self.TOY.search(name) and not among(self.gear.NEVER, part)}
             for gun in sorted(ready) or sorted(stored):
                 fits = sorted((n for n in self.feeds(gun) if any(n.lower() in name.lower() for name in things)), key=lambda n: "magazine" not in n)
                 if gun not in ready and not (fits and self.game.ask(f"take {gun}").get("ok")):

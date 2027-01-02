@@ -4,11 +4,14 @@ import re
 
 from .part import Died, Part, Stop
 from .skills import skill
-from .tables import plain_name, vitamin_table
+from .tables import among, plain_name, vitamin_table
 
 
 class Kitchen(Part):
     """Cooking, butchering and what the larder holds."""
+
+    NEVER = ""  # food and drink this character does not touch
+    DRINKS = True  # a glass now and then
 
     # raw thing, dish, and whether it is worth a fire of its own; what keeps for years waits for one
     DISHES = [("large slab of uncut bacon", "uncooked bacon", True), ("uncooked bacon", "bacon", True),
@@ -426,6 +429,8 @@ class Kitchen(Part):
                 break
             elif ends and re.search(r"[+-]\d", line) and not re.search("rotten|dirty|edible|Can't|tainted", line):
                 name = re.split(r"\s{3,}", re.sub(r"^[|\s]*(\w(?=[ ▶]))?[ ▶]*", "", line))[0].strip()
+                if among(self.NEVER, name):
+                    continue
                 cut = dict(zip(heads, (line[a:b] for a, b in zip([len(name)] + ends, ends))))
                 kcal, quench, joy = (int((re.search(r"[+-]\d+", cut.get(h, "")) or ["0"])[0]) for h in ("CALORIES", "QUENCH", "JOY/MAX"))
                 if re.search(r"hour|\b[1-3] days?\b", cut.get("SHELF LIFE", "")):
@@ -462,7 +467,7 @@ class Kitchen(Part):
             if re.search(self.TOXIC_RAW, name):
                 continue
             strong = bool(re.search(self.body.ALCOHOL, name, re.I))
-            if strong and len(glasses) >= (4 if parched else 1):  # one glass is a drink, ten are a poison
+            if strong and (not self.DRINKS or len(glasses) >= (4 if parched else 1)):  # one glass is a drink, ten are a poison
                 continue
             awake = bool(re.search(self.STIMULANT, name, re.I))
             if awake and 0 <= now - self.notes.trips.get("awake", -99) < 8:

@@ -8,6 +8,8 @@ from .skills import skill
 class People(Part):
     """Other survivors: meeting, trading, leading, nursing."""
 
+    STRANGERS = "judge"  # or what is always done when one is met: talk, leave, retreat
+
     def strangers(self, s, within=24):
         """People on this floor who neither attack nor follow."""
         return [c for c in s.get("creatures", []) if c.get("person") and not c["follows"] and c["attitude"] != "hostile" and
@@ -36,7 +38,7 @@ class People(Part):
             options = {"talk": "speak to them from here", "leave": "say nothing and carry on with what the survivor was doing"}
             if not self.walking.away(s) or s["pos"][2] == 0:
                 options["retreat"] = "keep away from them: go home, or stay behind the locked door there"
-            choice = self.mind.judge("meet", f"{self.about_us(s)}\n{c['name']}, a stranger, {c['dist']} m away, holds {c['wields'] or 'nothing'}, "
+            choice = self.STRANGERS if self.STRANGERS in options else self.mind.judge("meet", f"{self.about_us(s)}\n{c['name']}, a stranger, {c['dist']} m away, holds {c['wields'] or 'nothing'}, "
                                 f"{c['attitude']}, {c['mood']}, health {self.body.bars(c['health'])} of 5. {known['stands']}".strip(),
                                 "Another survivor is in sight. They may become a companion, who helps to fight, carry and work and eats as much "
                                 "as the survivor does; they may trade, ask for help, or rob and kill. What to do?", options, "leave")

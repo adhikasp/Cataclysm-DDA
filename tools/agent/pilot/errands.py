@@ -107,7 +107,7 @@ class Errands(Part):
         quiet = [k for k, t in tasks.items() if bare and k.startswith(("fetch", "forage")) and "nothing dangerous is known" in t.text]
         task = self.choose("day", self.house.about(s) + " More food in store is wanted, and good health.",
                            "What should the survivor do with this part of the day?", tasks, "rest and heal in the house" +
-                           ("" if self.notes.trips.get("hours") == "day" else " until dark, when houses and shops can be looted unseen"),
+                           ("" if self.sky.when() == "day" else " until dark, when houses and shops can be looted unseen"),
                            (quiet or ["stay"])[0], up="either way" if bare else True)
         if not task:
             self.notes.trips["errand"] = self.sky.hours(s)
@@ -140,7 +140,7 @@ class Errands(Part):
         tasks = self.tasks(s) | houses
         if not tasks:
             raise Stop("nothing left on the map that is worth a trip")
-        lure = self.notes.trips.get("hours") != "day" and self.notes.post_file.exists() and self.body.carried_bandages()
+        lure = self.sky.when() != "day" and self.notes.post_file.exists() and self.body.carried_bandages()
         task = self.choose("trip", self.house.about(s) + self.wishes(),
                            "Where should the survivor go this time, to bring something home and come back alive?", tasks,
                            "stay in for now and rest" + (", and lure enemies to the door one by one by day" if lure else ""),
