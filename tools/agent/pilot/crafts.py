@@ -20,7 +20,8 @@ class Crafts(Part):
         for _ in range(20):  # a cough is enough to interrupt it
             first, at = len(self.game.messages), self.game.do(f"goto {tile} 1").get("pos")
             if not self.work.undisturbed(f"build {tile} {name}", 1):
-                if self.game.state()["pos"] == at:  # no meal and no fight led away from it
+                # no meal and no fight led away from it; after a fight he may stand here again, and a desk was left half apart
+                if self.game.state()["pos"] == at and (not self.work.disturbed or self.house.later()):
                     break
                 continue
             if any("finished construction" in m for m in self.game.messages[first:]):
@@ -49,16 +50,22 @@ class Crafts(Part):
                     if iz == z and 5 < away < 40 and any(re.fullmatch(rf"(\d+ x )?{re.escape(want)}s?", n)
                                                          for n in names):
                         heaps.append((away, ix, iy))
-                for _away, ix, iy in sorted(heaps):
-                    self.notes.seen[f"{ix},{iy},{z}"] = []  # what is left there shows in the next look
+                for away, ix, iy in sorted(heaps):
+                    if away > 12 and self.house.later():  # for three planks he went out to the next house, past a boomer
+                        return False
+                    lay, self.notes.seen[f"{ix},{iy},{z}"] = self.notes.seen[f"{ix},{iy},{z}"], []  # what is left shows in the next look
                     beside = self.game.do(f"goto {tile} 1")["pos"]
                     try:
                         self.walking.haul(f"@{ix},{iy}", f"@{beside[0]},{beside[1]}", want)
                         return True
                     except Died:
                         raise
-                    except Stop as e:  # used up since it was seen there
-                        self.game.say(f"no {want} at @{ix},{iy} any more: {e}")
+                    except Stop as e:  # used up since it was seen there, or never reached
+                        if self.game.state()["pos"][:2] == [ix, iy]:
+                            self.game.say(f"no {want} at @{ix},{iy} any more: {e}")
+                        else:
+                            self.notes.seen[f"{ix},{iy},{z}"] = lay
+                            self.game.say(f"no {want} from @{ix},{iy}: {e}")
         return False
 
     @skill("smash TILE")
