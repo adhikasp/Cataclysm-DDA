@@ -30,8 +30,8 @@ OFFERS = (
     Offer("forage", lambda me: me.wilds.wild_places()),
     Offer("eggs", lambda me: me.hunting.egg_rounds()),
     Offer("wood", lambda me: me.fire.wood_rounds()),
-    Offer("water", lambda me: [(me.water.WATER_TRIP, me.water.water_trip)] if me.water.water_left() < 5 and me.water.water_known() else [],
-          by_night=True),
+    Offer("water", lambda me: [(me.water.WATER_TRIP, me.water.water_trip)]
+          if me.water.water_left() < 5 and me.water.water_known() and not me.water.kept_from(me.game.state()) else [], by_night=True),
 )
 
 
