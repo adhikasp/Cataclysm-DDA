@@ -206,6 +206,22 @@ class Hammering(Behind):
         self.p.combat.answer_door()
         self.assertNotIn("act DOWN", self.g.asked)
 
+    def test_with_a_good_blade_the_last_rounds_do_not_decide(self):
+        """Aug 12: two thousand blows waited out with an army bayonet on his belt."""
+        self.g.said, self.g.rounds, self.g.more = ["9:55:00 AM You hear whump! x 9"], 7, 0
+        ask, wielded = self.p.game.ask, []
+        self.p.game.ask = lambda line: {"ok": True, "weapons": [
+            "hammer (carried): damage per second Best 10.7, Vs. Agile 7.4, Vs. Armored 0.7, 79 moves, 0.9% of stamina per blow",
+            "Army bayonet (carried): damage per second Best 21.5, Vs. Agile 15.0, Vs. Armored 0.6, 75 moves, 0.8% of stamina per blow"]} \
+            if line == "gear" else ask(line)
+        self.p.gear.wield = lambda name: wielded.append(name) or self.g.s.update(wielding=name) or True
+        self.p.notes.trips.update(stalked=self.p.sky.hours(self.g.reply()) - 2, stalkers=["SWAT zombie"])
+        self.assertTrue(self.round())
+        self.assertIn("for blows the Army bayonet", self.asked[0][1])
+        self.assertIn("2.0 hours ago: SWAT zombie", self.asked[0][1])
+        self.assertEqual("Army bayonet", wielded[-1])
+        self.assertIn("act DOWN", self.g.asked)
+
     def test_a_fuller_magazine_is_more_than_the_last_rounds(self):
         self.g.rounds, self.g.more = 2, 30
         self.assertFalse(self.p.guns.spent())
@@ -266,7 +282,7 @@ class Pressed(Behind):
 
         def judge(_kind, text, _question, options, default, **_how):
             self.options.append((text, list(options)))
-            self.ready = options["ready"]
+            self.ready, self.rule = options["ready"], default
             return default
         self.p.mind.judge = judge
 
@@ -276,6 +292,17 @@ class Pressed(Behind):
         self.assertEqual(["ready"], self.did)
         self.assertEqual(["answer", "stay", "ready"], self.options[0][1])
         self.assertFalse(self.round())  # it was decided just now
+
+    def test_his_thirst_is_told_and_how_often_he_stood_there_for_nothing(self):
+        self.g.s["thirst"], self.p.notes.trips["stock"] = "Very thirsty", 1.2
+        self.g.said = ["9:59:20 AM You hear whump! x 9"]
+        for _ in range(3):
+            self.p.refuge.answered = -99
+            self.round()
+        self.assertIn("He is Very thirsty; in here are 0.0 L", self.options[0][0])
+        self.assertIn("beyond that door 1.2 L", self.options[0][0])
+        self.assertNotIn("in a row", self.options[1][0])
+        self.assertIn("2 times in a row", self.options[2][0])
 
     def test_a_door_that_held_for_hours_is_told_so_and_asked_about_less_often(self):
         for minute in range(10 * 60, 12 * 60, 4):
@@ -289,6 +316,18 @@ class Pressed(Behind):
         self.g.minutes, self.g.said = 15 * 60, ["2:59:20 PM You hear whump! x 3"]  # somebody else, hours later
         self.assertTrue(self.round())
         self.assertIn("half a minute", self.options[-1][0])
+
+    def test_after_standing_ready_in_vain_for_an_hour_the_weak_one_is_met_while_it_is_alone(self):
+        """Aug 13: a shambler that could hardly walk beat there for twelve hours, until a devourer heard it and took the door in four seconds."""
+        rules = []
+        for minute in range(10 * 60, 12 * 60, 4):
+            self.g.minutes = minute
+            self.g.said = [f"{(minute - 1) // 60}:{(minute - 1) % 60:02}:20 AM You hear whump! x 3"]
+            if self.round():
+                rules.append(self.rule)
+        self.assertEqual("ready", rules[0])
+        self.assertIn("answer", rules)
+        self.assertIn("draws others: a strong one breaks such a door in seconds", self.options[-1][0])
 
     def test_hurt_by_night_or_short_of_rounds_he_still_gets_ready_but_opens_to_nobody(self):
         self.g.said, self.g.rounds, self.g.more = ["9:59:20 AM You hear whump! x 3"], 3, 0

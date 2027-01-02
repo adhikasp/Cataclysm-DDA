@@ -450,7 +450,9 @@ class Body(Part):
         quiet house: waiting with that made him dehydrated, with juicy tins a few steps off."""
         if not re.search("famish|starv|dehydr|parched|very thirsty", why, re.I):
             return True
-        hole = self.house.breach() or next(iter(self.house.gaps), None)
+        if self.refuge.beaten(s):  # no answer opens that door to a hungry man: what beats there comes first, see `Hammered`
+            return True
+        hole = self.house.breach() or self.notes.trips.get("breach") or next(iter(self.house.gaps), None)
         if re.search("very thirsty", why, re.I) and (hole or self.foes.heard(s)):
             now = self.sky.hours(s)
             if not 0 <= now - self.notes.trips.get("bears_on", -99) < 9:  # not the same thirst as before
