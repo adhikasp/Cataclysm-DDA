@@ -20,12 +20,37 @@ class House(Game):
         return r
 
 
+class Acid(House):
+    """That body is full of acid, and lies upon one already pulped."""
+    def __call__(self, line):
+        before, r = self.whole, super().__call__(line)
+        if line.startswith("look") and r["items"]:
+            r["items"][0]["names"] = ["pulped corpse of a zombie dog (rotten)", "damaged corpse of a acidic zombie dog (fresh)"]
+        elif line == "act smash":
+            self.whole = before
+            return {**r, "messages": ["You cannot pulp acid-filled corpses, they need to be slowly dismembered to prevent acid spraying on your skin."]}
+        elif line == "act butcher":
+            return {**r, "category": "UILIST", "menu": {"entries": ["> 0: zombie dog", "1: acidic zombie dog", "2: Butcher everything"]}}
+        elif line == "pick acidic zombie dog":
+            return {**r, "category": "UILIST", "menu": {"entries": ["0: Quick butchery  | can't see!  (disabled)", "> 6: Dismember corpse  | 2 minutes"]}}
+        elif line == "pick Dismember corpse":
+            self.whole = False
+        return r
+
+
 class Body(unittest.TestCase):
     def setUp(self):
         self.g = House(effects=["Severe Hypovolemic Shock"])
         self.p = pilot(self.g)
         self.p.notes.den_file.write_text("[99, 94, 0]")
         self.p.house.secure = lambda *_a: self.g.asked.append("(doors)")
+
+    def test_a_body_full_of_acid_is_taken_apart(self):
+        self.g = Acid()
+        self.p = pilot(self.g)
+        self.p.combat.pulp(12)
+        self.assertFalse(self.g.whole)
+        self.assertEqual(1, self.g.asked.count("act smash"))
 
     def far_from_the_den(self, *pos):
         for f in (self.p.notes.den_file, self.p.notes.base_file):

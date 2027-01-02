@@ -51,7 +51,7 @@ or is cut short. `--json` prints the raw replies.
 | `screen` | All text on the screen, `>` marks the highlighted row; list menus as numbered entries |
 | `actions` | Every action the current screen accepts, with its key and name |
 | `act ID [COUNT]` | Do an action by its ID, for example `act RIGHT 5`, `act pickup`, `act QUIT` |
-| `goto TILE [NEAR] [STEPS]` | Walk to a tile by a safe route, or to within NEAR tiles of it, at most STEPS. When only slime trails are in the way it wades through them |
+| `goto TILE [NEAR] [STEPS]` | Walk to a tile by a safe route, or to within NEAR tiles of it, at most STEPS. When only slime trails are in the way it wades through them; when acid or smoke that fades by itself is, the refusal says so and where |
 | `travel DX DY\|NAME [anyway]` | Walk on the overmap, in map tiles of 24x24, or to the nearest place of that name; drive there if you are at the wheel (sitting in the car is not enough: step on its `controls` tile and `act control_vehicle`; on arrival the car still rolls). It goes around places marked as dangerous unless told `anyway` |
 | `route DX DY` | The way `travel` would take, without going |
 | `mark DX DY RADIUS NOTE`, `unmark DX DY` | Put a note on a map tile and mark that many tiles around it as dangerous; remove it |

@@ -1205,6 +1205,40 @@ bool only_sludge( const tripoint_bub_ms &p )
     return sludge && dangers.size() == 1 && dangers.front() == sludge->name();
 }
 
+// What lies on the only way from @p from to @p to and goes away by itself, such as acid or smoke, as " (acid splatter at
+// @1,2 lies in the way, and fades by itself)". Empty if there is no such thing in sight, or if something else is in the way too.
+std::string fades_in_the_way( const tripoint_bub_ms &from, const pathfinding_target &to,
+                              const std::function<bool( const tripoint_bub_ms & )> &keeps_out )
+{
+    map &here = get_map();
+    const avatar &u = get_avatar();
+    const auto fading = [&]( const tripoint_bub_ms & p ) {
+        std::string name;
+        if( !u.sees( here, p ) ) {
+            return name;
+        }
+        const std::vector<std::string> dangers = g->get_dangerous_tile( p, 2 );
+        for( const auto &[type, entry] : here.field_at( p ) ) {
+            if( dangers.size() == 1 && dangers.front() == entry.name() && type->half_life > 0_turns &&
+                !type->has_fire ) {
+                name = entry.name();
+            }
+        }
+        return name;
+    };
+    for( const tripoint_bub_ms &p : here.route( from, to, u.get_pathfinding_settings(),
+    [&]( const tripoint_bub_ms & p ) {
+    return keeps_out( p ) || ( g->is_dangerous_tile( p ) && fading( p ).empty() );
+    } ) ) {
+        if( g->is_dangerous_tile( p ) ) {
+            const tripoint_abs_ms at = here.get_abs( p );
+            return string_format( " (%s at @%d,%d lies in the way, and fades by itself)", fading( p ), at.x(),
+                                  at.y() );
+        }
+    }
+    return "";
+}
+
 std::map<const Creature *, int> visible_hostiles()
 {
     std::map<const Creature *, int> result;
@@ -3127,7 +3161,11 @@ wait_result start_command( const std::string &line )
                     return keeps_out( p ) || !( knows_tile( p ) || u.sees( get_map(), p ) );
                 } );
                 if( route->empty() ) {
-                    reply_error( "stays indoors: no way there under a roof that you know of" );
+                    reply_error( "stays indoors: no way there under a roof that you know of" +
+                                 fades_in_the_way( u.pos_bub(), pathfinding_target{ target, number( at, 0 ) },
+                    [&]( const tripoint_bub_ms & p ) {
+                        return !under_roof( p ) || !( knows_tile( p ) || u.sees( get_map(), p ) );
+                    } ) );
                     return wait_result::idle;
                 }
             }
@@ -3179,7 +3217,11 @@ wait_result start_command( const std::string &line )
             }
         }
         if( !route ) {
-            reply_error( why.empty() ? "no route" : why );
+            reply_error( ( why.empty() ? "no route" : why ) +
+                         fades_in_the_way( u.pos_bub(), pathfinding_target{ target, number( at, 0 ) },
+            [&]( const tripoint_bub_ms & p ) {
+                return !( knows_tile( p ) || u.sees( get_map(), p ) );
+            } ) );
             return wait_result::idle;
         }
         // Nobody walks through a monster, and past the arms of a hostile one only if there is no other way.

@@ -778,10 +778,13 @@ class Walking(Part):
         with self.guard.on_the_way():
             self.tile_by_tile(pos, beside)
 
+    FADES = re.compile(r"\((.+) at @-?\d+,-?\d+ lies in the way, and fades by itself")
+    FADING = 40  # minutes: the blood of one acidic dog lay in the door of the den for fourteen
+
     def tile_by_tile(self, pos, beside=0):
         x, y, z = pos
-        smoke, been = 0, {}
-        for _ in range(60):
+        smoke, puddle, been = 0, 0, {}
+        for _ in range(60 + self.FADING):
             s = self.game.state()
             if self.unfinished(s):
                 s = self.game.state()
@@ -811,6 +814,13 @@ class Walking(Part):
                 r = self.game.do(f"goto @{x},{y}" + (f" {beside}" if beside else ""))
                 if "may not go there" in r.get("error", ""):  # by what he is at, and that does not change while he waits
                     raise Stop("no way there: " + r["error"])
+                if (fading := self.FADES.search(r.get("error", ""))) and puddle < self.FADING and not self.away(s):
+                    if not puddle:
+                        self.game.say(f"waits for the {fading[1]} on the only way to be gone")
+                    puddle += 1
+                    been[px, py] -= 1
+                    self.game.do("act pause 60")
+                    continue
                 if not r["ok"] and self.refuge.refused:  # no smoke, and no other way either: waiting here clears nothing
                     raise Fenced(self.refuge.refused)
             if (not r or not r["ok"]) and far != (0, 0):
