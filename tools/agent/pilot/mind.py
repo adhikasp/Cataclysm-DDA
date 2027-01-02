@@ -55,14 +55,15 @@ class Mind(Part):
     def judge(self, kind, text, ask, options, rule, up=False, grave=False, keep=None):
         """What is safe or wise is no matter for a fixed rule: the model chooses from the facts, and when it is unsure
         whoever watches does. Only with neither of them there it is @p rule, which should be the careful one. With @p up it is always the
-        watcher's: to leave the house is what the survivor dies of, and it comes up a few times a day at most. With @p grave it is when
+        watcher's: to leave the house is what the survivor dies of, and it comes up a few times a day at most; "either way": to stay in
+        as well. With @p grave it is when
         the model would be bolder than the careful rule: it walked around a gang of twenty that had seen it, and died.
         @p keep is what whoever watches chose a moment ago: nothing but they themselves goes against that."""
         self.asked = False
         if len(options) < 2:
             return next(iter(options), rule)
         choice, d = self.pick(kind, text, ask, options, rule), self.decider
-        if not self.breaker or d.said and d.sure >= d.UNSURE and not (up and choice not in ("wait", "stay")) and \
+        if not self.breaker or d.said and d.sure >= d.UNSURE and not (up and (up == "either way" or choice not in ("wait", "stay"))) and \
                 not (grave and choice != rule) and not (keep and choice != keep):
             return choice
         said = f"the model leans to {d.said}, {d.sure:.0%} sure" if d.said else "the model gave no answer"

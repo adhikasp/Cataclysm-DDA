@@ -49,6 +49,9 @@ class Levels(unittest.TestCase):
 
     def test_going_out_is_always_asked(self):
         self.assertEqual(("by hand", True, True), self.judge("fight", .9, up=True))
+        ways = {"stay": "rest", "forage": "pick berries"}
+        self.assertEqual(("stay", True, False), self.judge("stay", .9, ways=ways, up=True))
+        self.assertEqual(("by hand", True, True), self.judge("stay", .9, ways=ways, up="either way"))  # two portions left: staying is no safe choice
 
     def test_nobody_watches(self):
         self.assertEqual(("fight", True, False), self.judge("fight", .2, watched=False))
