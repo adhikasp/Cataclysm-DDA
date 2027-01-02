@@ -108,6 +108,55 @@ class AFight(unittest.TestCase):
         t = self.near_his_den({"dist": 2, "dx": 1, "dy": -1, "pace": .9}, foes[1])[1]
         self.assertFalse(t.gap and t.gap[0] <= 3, "that one is there before him")
 
+    def test_the_stairs_to_the_den_and_not_the_door_to_the_street(self):
+        """Aug 27: a cow at the open west door, the stairs four steps behind her; out of the front door she ran, and it came around."""
+        x, y, z = self.g.s["pos"]
+        trips = self.p.notes.trips
+        trips.update(stairs={f"{x + 4},{y},{z}": -1}, doors=[[x, y - 2]])
+        den = [x + 1, y + 2, z - 1]
+        self.p.notes.den_tile, self.p.notes.base_tile = lambda: den, lambda: [x, y, z]
+        self.p.air.fouled = lambda _at: False
+        cow = {"name": "zombie cow", "dist": 6, "dx": -6, "dy": 0, "pace": 1.04}
+        fight, t = self.near_his_den(cow)
+        self.assertIn("4 steps to the stairs, down", t.options["to_den"])
+        self.assertFalse({"indoors", "walk_away", "run_away"} & set(t.options), t.options)
+        t.odds = 9
+        self.assertEqual("to_den", fight.choose(t))
+        for foe in {"dx": 5, "dist": 5, "pace": 1.04}, {"dx": -1, "dist": 1, "pace": 1.9}:
+            self.assertNotIn("to_den", self.near_his_den({**cow, **foe})[1].options, "it is there first")
+        den[2] = z
+        self.assertNotIn("to_den", self.near_his_den(cow)[1].options)
+
+    def test_no_shelter_behind_the_door_to_the_street(self):
+        x, y, _z = self.g.s["pos"]
+        doors = [(3, (x, y - 2, "open door"), (x, y - 3)), (5, (x + 4, y, "door"), (x + 5, y))]
+        self.p.house.shelters = lambda _s, _reach=7: iter(doors)
+        self.p.notes.trips["doors"] = [[x, y - 2]]
+        for outside, steps in (False, 5), (True, 3):
+            self.assertEqual(steps, self.p.house.shelter({**self.g.s, "outside": outside})[0])
+
+    def test_down_the_stairs_and_the_door_shut(self):
+        house, (x, y, z), did, do = self.p.house, self.g.s["pos"], [], self.p.game.do
+        self.p.notes.den_tile = lambda: [x + 1, y + 2, z - 1]
+
+        def act(line):
+            did.append(line)
+            if line == "act LEVEL_DOWN":
+                self.g.s["pos"] = [*self.g.s["pos"][:2], z - 1]
+            return do(line)
+
+        def press_on(to, _steps):
+            self.g.s["pos"] = [*to, z]
+            return True
+        self.p.game.do, self.p.walking.press_on = act, press_on
+        house.own_door = lambda: did.append("door")
+        self.assertTrue(house.flee_to_den((x + 4, y), -1, 7))
+        self.assertIn("door", did)
+        self.assertEqual(z - 1, self.g.s["pos"][2])
+        self.p.walking.press_on = lambda *_a: False
+        self.g.s["pos"] = [x, y, z]
+        self.assertFalse(house.flee_to_den((x + 4, y), -1, 7))
+
     def walk_with_newcomers(self, dist):
         """Seven steps, and after every second one more zombie comes into view at that distance."""
         pos, legs = self.g.s["pos"], []

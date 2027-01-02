@@ -16,7 +16,7 @@ class Combat(Part):
     STANCES = {"fight": "stand and fight them here, until they are dead or it turns bad",
                "leave": "no fight: get away from them, or put a door or distance between",
                "pass_by": "take no notice of them and go on with the errand, keeping an eye on them"}
-    LEAVING = {"hide", "over_fence", "walk_away", "run_away", "go_home", "indoors", "shut_door"}
+    LEAVING = {"hide", "over_fence", "walk_away", "run_away", "go_home", "to_den", "indoors", "shut_door"}
     BESIDE = 4  # tiles: a body no farther than this is smashed before he lies down
     STEPS = {(0, -1): "UP", (1, -1): "RIGHTUP", (1, 0): "RIGHT", (1, 1): "RIGHTDOWN", (0, 1): "DOWN",
              (-1, 1): "LEFTDOWN", (-1, 0): "LEFT", (-1, -1): "LEFTUP", (0, 0): "pause"}

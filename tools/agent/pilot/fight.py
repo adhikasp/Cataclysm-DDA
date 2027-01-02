@@ -56,7 +56,7 @@ class Fight(Part):
         self.mine, self.torn = None, 0  # what he carried when they took hold of him, and how often a pocket was torn open since
         self.dents = []  # health of the nearest one, turn by turn: blows that change nothing are given up
 
-    AWAY = "hide", "indoors", "go_home", "walk_away", "run_away"  # unseen where he is, or his own door: every other way only goes on
+    AWAY = "hide", "to_den", "indoors", "go_home", "walk_away", "run_away"  # unseen where he is, or his own door: every other way only goes on
 
     def news(self):
         """The game's messages since it began."""
@@ -232,7 +232,7 @@ class Fight(Part):
         # Aug 27: a smoldering stallion, 12 times her strength by the spear, was there within two seconds, so the carbine on her back was
         # not offered and she stood waiting; drawn by hand under its hooves it took five rounds and a few scratches
         t.caught = bool(t.rifle) and not (t.in_hand or t.held or t.choked) and t.rifle[0] >= 3 and t.odds > 2 and \
-            t.rifle[2] <= t.odds / 2 and len(t.near) <= 2 and self.foes.pace(foes[0]) >= 1.25 and foes[0]["dist"] <= 6
+            t.rifle[2] <= t.odds * .75 and len(t.near) <= 2 and self.foes.pace(foes[0]) >= 1.25 and foes[0]["dist"] <= 6
         t.chased = bool(t.rifle) and t.rifle[2] <= 1.2 and any(
             c["dist"] <= 12 and self.foes.pace(c) > 1.05 for c in foes)
         t.dazed = bool(t.near) and all(len(self.moves) - self.sprayed.get(c["name"], -9) <= 3 for c in foes if c["dist"] <= 6)
@@ -340,6 +340,7 @@ class Fight(Part):
         yield can("take_weapon", t.near_by)
         yield t.away if t.stance == "leave" else None
         yield can("take_weapon")
+        yield can("to_den", odds > 1)
         yield can("indoors", odds > 1)
         yield can("narrow_place", len(t.foes) > 1 and odds > .5)
         if t.futile or odds > 1 and t.stance != "fight" or t.swarm and self.moves[-3:] != [t.away] * 3 or t.breath < 2 and not t.near:
@@ -368,6 +369,8 @@ class Fight(Part):
         """The model picks, by the side of the rule; whoever watches when that is not good enough. @return the move, or None to look again."""
         if t.saved and "indoors" in t.options and not (self.orders and self.orders[0] in t.every):
             return "indoors"
+        if "to_den" in t.options and (self.refuge.plight(t.s) or t.odds > 1) and not (self.orders and self.orders[0] in t.every):
+            return "to_den"
         rule = next(k for k in self.rules(t) if k)
         text = self.tell(t)
         choice = self.mind.pick("move", text, "Which move is best for the survivor now? Kill what can be "
@@ -441,7 +444,7 @@ class Fight(Part):
         if t.futile and since >= 10:
             return "the last ten moves have not lowered its health at all"
         if odds > max(1.3, 1.25 * self.asked_odds) and t.near and not t.away and not t.holds and \
-                not {"shut_door", "indoors", "narrow_place"} & set(t.options):
+                not {"shut_door", "to_den", "indoors", "narrow_place"} & set(t.options):
             self.asked_odds = odds
             return f"they are {odds:.1f} times as strong and there is no way out"
         if not self.told and d.said and d.said.split("_")[0] != rule.split("_")[0] and d.sure < d.UNSURE and \
