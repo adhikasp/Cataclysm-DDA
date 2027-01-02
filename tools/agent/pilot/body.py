@@ -398,6 +398,18 @@ class Body(Part):
         return "Groans or blows were heard near the house in the last ten minutes" if self.foes.heard(s) else \
             f"Something quick, or armed, was seen near the house {ago:.1f} hours ago" if 0 <= ago < 8 else "A portal storm is up"
 
+    def stays_in(self, s, why):
+        """Whether he bears it behind his shut door. Asked each time, the small model sent him out to a soldier for a handful
+        of nuts: so there is a question only when hunger or thirst do harm by themselves."""
+        if not re.search("famish|starv|dehydr|parched", why, re.I):
+            return True
+        hole = self.house.breach() or next(iter(self.house.gaps), None)
+        return self.mind.judge(
+            "hungry", f"{self.house.about(s)} {self.why_shut_in(s)}. He sits behind a shut door; food and drink stand in another room, "
+            + ("and the house has a hole through which they can walk in." if hole else "inside the same locked house."),
+            f"The survivor is: {why}. Go there now?",
+            {"eat": "go for food and drink, and back", "wait": "stay behind the door, and go later"}, "eat") == "wait"
+
     def meet_needs(self):
         failed, full = set(), set()
         self.visited = set()
@@ -478,15 +490,12 @@ class Body(Part):
                 failed.add(why)  # the kitchen was looked through and holds nothing to drink: no need to walk or ask
                 continue
             if options is not self.PILLS:
+                shut = self.house.in_den(s) and self.foes.stalked(s)
                 if self.house.in_den(s) and (had := self.kitchen.consume(options is DRINK)):  # kept in here for a siege
                     self.game.say("had " + had)
                     continue
-                if self.house.in_den(s) and self.foes.stalked(s) and self.mind.judge(
-                        "hungry", self.house.about(s) + " " + self.why_shut_in(s) + "; the bathroom can be locked, the "
-                        "kitchen is 6 steps away inside the same locked house.", f"The survivor is: {why}. Go to the kitchen now?",
-                        {"eat": "go to the kitchen for food and drink, and back", "wait": "stay locked in, and go later"},
-                        "eat" if re.search("famish|starv|dehydr|parched", why, re.I) else "wait") == "wait":
-                    self.game.say(f"{why}, but something quick is about: stays behind the door for now")
+                if shut and self.stays_in(s, why):
+                    self.game.say(f"{why}, but {self.why_shut_in(s)}: stays behind the door for now")
                     failed.add(why)
                     full.add(why)
                     continue

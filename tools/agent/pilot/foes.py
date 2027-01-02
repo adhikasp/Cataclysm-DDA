@@ -79,7 +79,7 @@ class Foes(Part):
                            c["dist"] <= 30 and c.get("harm", 9) < 1 and not re.search(GUN, s["wielding"], re.I)}.items():
             text += f" Blows with what is in hand do next to nothing to the {name} ({harm} damage per second)" + \
                 (": points and edges slide off bones, a heavy blunt thing breaks them." if "skelet" in name else ".")
-        if re.match(r"(\|\.|\\\.|\.)", s["wielding"]):
+        if re.match(self.gear.BREAKING, s["wielding"]):
             text += " The weapon is close to breaking."
         elif s["wielding"].startswith("|\\"):
             text += " The weapon is worn and may snap in a long fight."

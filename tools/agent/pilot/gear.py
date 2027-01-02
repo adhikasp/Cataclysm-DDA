@@ -16,6 +16,7 @@ class Gear(Part):
     BLADES = r"knife|cleaver|machete|sword|dagger|hatchet"  # as good as nothing against armour
     TRIED = 12  # weapons, one after the other: with one good arm the game refuses the heavy ones, which takes no time
     BROKEN = r"no handle|broken"
+    BREAKING = r"\|\.|\\\.|\."  # how the bars before the name begin when little is left of it
     BULKY = r"bag|pack|purse|makeshift sling|respirator|gauntlet|\bheels\b"
     ARMOUR = {"head": (r"helmet", r"helmet|hard hat"), "chest": (r"ballistic vest|plate carrier", r"ballistic vest|plate carrier")}
     GOGGLES = "night vision goggles"

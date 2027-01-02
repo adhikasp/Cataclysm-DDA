@@ -50,10 +50,28 @@ class Heard(unittest.TestCase):
         self.g.said = [f"9:55:00 AM {GROAN}"]
         self.p.body.meet_needs()
         self.assertEqual([100, 90, 0], self.g.s["pos"])
-        self.assertIn("heard near the house", dict(asked)["hungry"])
+        self.assertNotIn("hungry", dict(asked))  # no question: Very Hungry does him no harm yet, what groans there does
         self.g.said = []
         self.p.body.meet_needs()
         self.assertEqual([100, 100, 0], self.g.s["pos"])
+
+
+    def test_only_what_does_harm_by_itself_is_asked_and_told_as_it_is(self):
+        asked = []
+        self.p.mind.judge = lambda key, about, *_more: asked.append((key, about)) or "eat"
+        self.p.house.breach = lambda: [90, 100]
+        self.p.kitchen.consume = lambda drink: None
+        self.g.said = [f"9:55:00 AM {GROAN}"]
+        for thirst, hunger, goes in ("Very Thirsty", "", False), ("", "Very Hungry", False), ("Parched", "", True), ("", "Famished", True):
+            with self.subTest(thirst=thirst, hunger=hunger):
+                asked.clear()
+                self.g.s.update(thirst=thirst, hunger=hunger, pos=[100, 90, 0])
+                self.p.body.meet_needs()
+                self.assertEqual(goes, self.g.s["pos"] != [100, 90, 0])
+                self.assertEqual(goes, "hungry" in dict(asked))
+                if goes:
+                    self.assertIn("has a hole", dict(asked)["hungry"])
+                    self.assertNotIn("same locked house", dict(asked)["hungry"])
 
 
 class Peace(unittest.TestCase):
