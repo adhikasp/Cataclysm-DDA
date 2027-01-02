@@ -54,6 +54,20 @@ class LooseEnds(unittest.TestCase):
                 self.assertEqual(near and not enemy, bool(worn), (near, enemy))
                 self.assertTrue(not worn or worn[0] < gone[0])
 
+    def test_club_and_spear_do_not_change_places_all_day(self):
+        """Aug 12: each was laid down for the other, and taken up again for that."""
+        self.g.s["pos"], self.g.s["wielding"] = [200, 200, 0], "spear"
+        self.p.notes.seen["200,200,0"] = ["large wooden club"]
+        self.p.notes.note_items = lambda *_a: None
+        for club, taken in ((8, []), (9.5, []), (14, ["large wooden club"])):
+            got = []
+            self.p.gear.weapons = lambda *_a, club=club: [(9, "spear", "wielded", 1), (club, "|\\ large wooden club", "nearby", 1)]
+            self.p.gear.wield = lambda name, got=got: got.append(name) or True
+            self.loose.open.clear()
+            self.loose.note(ARMS, ["large wooden club"], at=[200, 200, 0])
+            self.assertTrue(self.loose.settle(self.loose.open[0]))
+            self.assertEqual(taken, got, club)
+
     def test_a_weapon_laid_down_for_another_is_taken_up_again(self):
         """Jul 31: the cudgel went to the ground for a knife, the frog was left alone, and she walked on without the cudgel."""
         gear, s = self.p.gear, self.g.s
