@@ -10,7 +10,8 @@ from .tables import BAG
 class Water(Part):
     """Finding, fetching, cleaning and keeping water."""
 
-    RAW_WATER = r"(?<!clean )(?<!soapy )(?<!salt )water\b(?! purif| faucet| heater)"
+    RAW_WATER = r"(?<!clean )(?<!mineral )(?<!soapy )(?<!salt )water\b(?! purif| faucet| heater)"
+    PURE = r"> (?:[\d.]+ ?m?L )?(?:clean|mineral) water\b"  # in a bottle or a can, as it is found
     EMPTIES = "empty gallon jug, 4 empty half gallon jug, 12 empty plastic bottle, 4 empty glass jar, 4 empty tupperware, 4 empty canteen, 4 empty waterskin, " \
         "4 empty glass bottle, 2 empty jerrycan, 4 empty clay jug"
     HALF = "in progress clean water"
@@ -48,7 +49,7 @@ class Water(Part):
         bx, by, bz = self.notes.base_tile()
         for at, names in list(self.notes.seen.items()):
             x, y, z = (int(n) for n in at.split(","))
-            full = {m[1] for n in names if (m := re.match(r"(?:\d+ x )?([a-z][a-z \d.-]*?)\W* > (?:.* > )?(?:[\d.]+ ?m?L )?(?:clean )?water$", n))}
+            full = {m[1] for n in names if (m := re.match(r"(?:\d+ x )?([a-z][a-z \d.-]*?)\W* > (?:.* > )?(?:[\d.]+ ?m?L )?(?:clean |mineral )?water$", n))}
             if self.refuge.of_den(x, y, z) and self.notes.trips.get("stock", 0) >= .5:
                 continue  # that is for the hours he cannot leave the den
             if z == bz and full and 1 < max(abs(x - bx), abs(y - by)) <= 14:
@@ -65,18 +66,24 @@ class Water(Part):
         for _ in range(4):
             if not re.search("thirst|dehydr|parched", self.game.state()["thirst"], re.I):
                 return
-            if not self.glasses(True) and self.glasses(False):
+            if not self.drinkable() and self.glasses(False):
                 self.boil(tile, 16)
-            if not self.game.ask("eat clean water").get("ok"):
+            if not self.game.ask("eat clean water" if self.glasses(True) else "eat mineral water").get("ok"):
                 self.game.close()
                 return
 
     def glasses(self, clean):
-        """How many glasses of clean or else of raw water he can cook with: what stands in reach, and what he carries."""
+        """How many glasses of clean or else of raw water he can cook with: what stands in reach, and what he carries.
+        No recipe takes the "mineral" kind."""
+        kind = {True: "clean ", False: ""}.get(clean, f"{clean} ")
         mine = [n for line in self.game.ask("inv water").get("inventory", []) for n in re.split(r", |: ", line)]
-        found = [re.search(r"^(?:(\d+) x )?[^>]*> (?:([\d.]+) ?(m?)L )?(clean )?water(?: \([a-z ]+\))*$", n) for n in mine]
-        return self.kitchen.at_hand("clean water" if clean else self.RAW_WATER) + sum(
-            int(m[1] or 1) * int(float(m[2] or .25) / (250 if m[3] else .25)) for m in found if m and bool(m[4]) == clean)
+        found = [re.search(r"^(?:(\d+) x )?[^>]*> (?:([\d.]+) ?(m?)L )?(clean |mineral )?water(?: \([a-z ]+\))*$", n) for n in mine]
+        return self.kitchen.at_hand(f"{kind}water" if kind else self.RAW_WATER) + sum(
+            int(m[1] or 1) * int(float(m[2] or .25) / (250 if m[3] else .25)) for m in found if m and (m[4] or "") == kind)
+
+    def drinkable(self):
+        """Glasses that need no fire first."""
+        return self.glasses(True) or self.glasses("mineral")
 
     def worth_boiling(self):
         """Whether raw water waits for a fire: a litre of it, or any at all when next to nothing else is there to drink."""
@@ -184,7 +191,7 @@ class Water(Part):
     def from_den(self, s):
         """Shut in and thirsty: what stands in the den itself, in a toilet or a tub, is drawn and made clean, without opening the
         door. He dried out to "dehydrated" two steps from six litres, with the tablets for them in his pack. @return whether he moved."""
-        if self.glasses(True):
+        if self.drinkable():
             return False
         (px, py, _z), door = s["pos"], self.house.den_door(s)
         room = self.house.spread(s, [(0, 0)], *([(door[0] - px, door[1] - py)] if door else []))
@@ -291,7 +298,7 @@ class Water(Part):
         return much
 
     def counted(self, items):
-        found = [re.search(r"^(?:(\d+) x )?.*> (?:([\d.]+) ?(m?)L )?(?:clean )?water\b(?! purif| faucet| heater)", n)
+        found = [re.search(r"^(?:(\d+) x )?.*> (?:([\d.]+) ?(m?)L )?(?:clean |mineral )?water\b(?! purif| faucet| heater)", n)
                  for i in items for n in i["names"]]
         return sum(int(m[1] or 1) * float(m[2] or .25) / (1000 if m[3] else 1) for m in found if m)
 
@@ -310,7 +317,7 @@ class Water(Part):
     def water_left(self):
         """What stands at the store and in the den, and what is in his own pockets, in litres."""
         mine = [n for line in self.game.ask("inv water").get("inventory", []) for n in re.split(r", |: ", line)]
-        found = [re.search(r"^(?:(\d+) x )?[^>]*> (?:([\d.]+) ?(m?)L )?(?:clean )?water$", n) for n in mine]
+        found = [re.search(r"^(?:(\d+) x )?[^>]*> (?:([\d.]+) ?(m?)L )?(?:clean |mineral )?water$", n) for n in mine]
         return self.litres() + self.refuge.laid_by()[1] + sum(
             int(m[1] or 1) * float(m[2] or .25) / (1000 if m[3] else 1) for m in found if m)
 

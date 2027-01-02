@@ -86,6 +86,9 @@ class Inventory(Part):
             if re.search(pattern, name, re.I):
                 have = self.at_home(pattern)
                 return value * (.3 if have >= enough else 1.5 if have < enough / 4 else 1)
+        if value and re.search(self.water.PURE, name):  # with 13 empty bottles at home he left three full ones, and had not a drop there
+            have = self.water.stock if self.water.stock is not None else self.notes.trips.get("stock", 0)
+            return value * (2 if have < 3 else .5 if have > 20 else 1)
         if value and self.looting.food_among([name]):
             have = self.counted["food"] = self.counted["food"] if "food" in self.counted else self.kitchen.food_left()
             return value * (1.5 if have < 12 else .5 if have > 60 else 1)

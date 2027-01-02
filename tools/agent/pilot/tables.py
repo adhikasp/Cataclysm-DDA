@@ -228,7 +228,7 @@ KIT = [("to break doors open and to strike with", ["Halligan", "pipe mace"], 1),
 INSETS = [("in front and back of the vest", ["ESAPI ballistic plate"], 2), ("in the sides of the vest", ["side plate"], 2)]
 # Of these a heap at home is enough: one more is worth little then, and much while there are hardly any.
 ENOUGH = [(r"alcohol wipe|cotton ball", 60), (r"bandage|gauze", 40), (r"antiseptic|disinfect|peroxide", 4), (r"\bnails?\b", 300),
-          (r"cotton sheet|blanket", 8), (r"plastic bottle|glass bottle|gallon jug|canteen", 12), (r"lighter|matches", 4),
+          (r"cotton sheet|blanket", 8), (r"^(?!.* > ).*(?:plastic bottle|glass bottle|gallon jug|canteen)", 12), (r"lighter|matches", 4),
           (r"flashlight", 3), (r"lantern|\blamp\b", 3), (r"battery", 12), (r"thread|needle", 4), (r"hammer|wrench|screwdriver|pliers|scissors|crowbar", 3),
           (r"knife|cleaver", 4), (r"\bpot\b|\bpan\b", 3), (r"backpack|duffel|rucksack|gym bag|messenger bag", 4), (r"candle", 10), (r"\bplank\b", 40)]
 # In the order to try; the plain and the perishable first.

@@ -189,3 +189,35 @@ class Water(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Bottled(unittest.TestCase):
+    """Aug 8: with thirteen empty bottles and not a drop at home he left three full ones of mineral water in a kitchen next door."""
+    FULL = "3 x plastic bottle⁺ (sealed) > 500mL mineral water"
+
+    def setUp(self):
+        self.p = pilot(Game(thirst="", hunger=""))
+        x, y, z = self.p.game.state()["pos"]
+        self.p.notes.base_tile = lambda: [x - 60, y, z]
+        self.p.notes.seen.clear()
+        self.p.notes.seen[f"{x - 60},{y},{z}"] = ["13 x plastic bottle"]
+
+    def test_a_full_bottle_is_not_one_more_empty(self):
+        worth = self.p.inventory.worth
+        self.p.inventory.at_home = lambda _what: 13
+        self.p.notes.trips["stock"] = 0
+        dry = worth(self.FULL)
+        self.assertGreater(dry, 5 * worth("plastic bottle"))
+        self.p.notes.trips["stock"] = 30
+        self.assertLess(worth(self.FULL), dry)
+
+    def test_what_was_left_is_fetched(self):
+        x, y, z = self.p.game.state()["pos"]
+        self.p.notes.seen[f"{x},{y},{z}"] = [self.FULL]
+        self.assertEqual([[(x, y, [self.FULL])]], list(self.p.looting.food_seen().values()))
+
+    def test_it_counts_as_water_that_needs_no_fire(self):
+        self.assertEqual(1.5, self.p.water.counted([{"names": [self.FULL]}]))
+        self.assertNotRegex("500mL mineral water", self.p.water.RAW_WATER)
+        self.p.water.glasses = lambda kind: 6 if kind == "mineral" else 0
+        self.assertEqual(6, self.p.water.drinkable())

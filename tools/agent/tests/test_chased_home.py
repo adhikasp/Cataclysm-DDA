@@ -78,6 +78,13 @@ class TheBags(AtHome):
         self.assertEqual(1, len(self.drops()))
         self.assertEqual([], p.loose.open)
 
+    def test_what_he_unpacks_is_counted(self):
+        """Aug 8: counted a moment before he laid down what he had brought, and "only 0 portions of food left" the day began."""
+        self.p.notes.trips["counted"] = self.p.sky.hours(self.p.game.state())
+        self.p.gear.stash()
+        self.assertEqual(1, len(self.drops()))
+        self.assertNotIn("counted", self.p.notes.trips)
+
     def test_his_hatchet_is_no_loot_while_he_holds_the_rifle(self):
         self.p.gear.for_blows = lambda near=False: "hatchet"
         things = [Thing("carried", "hatchet", 1, .8, .5), Thing("carried", "toaster", 1, 1, 1)]

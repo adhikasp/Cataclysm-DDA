@@ -81,6 +81,7 @@ for what another one wanted, and when that is done the list is looked at from th
 | report | only look |  |
 | people | handle things, the house |  |
 | water | handle things, the house | Outing |
+| the hole in the wall | handle things, make or read, the house and yard |  |
 | cooking | handle things, make or read, the house and yard |  |
 | the dead about the house | handle things, make or read, shoot, the house and yard |  |
 | StayIn | handle things, make or read, sleep, the house and yard | Outing |

@@ -97,6 +97,7 @@ def day():
             Chore("report", NOTHING, lambda me, now: me.days.day_report(now)),
             Chore("people", INSIDE, lambda me, now: me.people.meet(now.s)),
             Chore("water", INSIDE, lambda me, now: me.water.water_low(2), then=OUTING),
+            Chore("the hole in the wall", WORK, lambda me, now: me.house.mend(), .5),
             Chore("cooking", WORK, lambda me, now: me.kitchen.serve(), 2),
             Chore("the dead about the house", WORK | May.FIGHT, lambda me, now: None if now.dark or me.body.worst_hp(now.s) < 2 or me.foes.at_large(now.s) else me.combat.pulp(15), 1),
             StayIn(), Errand(), Siege(), Unready(), Trip()]
@@ -406,7 +407,7 @@ class Tired(State):
 
     def wanted(self, now):
         dry = self.water.stock is not None and self.water.stock < .5 and not now.dark  # a day slept away, and he wakes parched
-        return now.s["tiredness"] if re.search("exhaust" if dry else "tired|exhaust", now.s["tiredness"], re.I) else None
+        return now.s["tiredness"] if re.search("exhaust" if dry else "dead|exhaust" if self.body.napped(now.s) else "tired|exhaust", now.s["tiredness"], re.I) else None
 
     def act(self, now):
         self.body.sleep()
