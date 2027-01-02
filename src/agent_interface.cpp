@@ -3111,9 +3111,12 @@ wait_result start_command( const std::string &line )
             }
         }
         // What is dragged stays behind at a window, a car or deep water: go round those.
+        // A shut door bears nothing, but it is opened before anything is dragged into it.
         const auto loses_load = []( const tripoint_bub_ms & p ) {
             map &here = get_map();
-            return !here.can_put_items( p ) || here.veh_at( p ) ||
+            const bool opens = here.has_flag_ter( ter_furn_flag::TFLAG_DOOR, p ) && here.ter( p )->open &&
+                               !here.has_furn( p );
+            return ( !opens && !here.can_put_items( p ) ) || here.veh_at( p ) ||
                    here.has_flag( ter_furn_flag::TFLAG_DEEP_WATER, p );
         };
         if( u.is_hauling() && std::any_of( route->begin(), route->end(), loses_load ) ) {

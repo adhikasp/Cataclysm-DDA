@@ -148,7 +148,8 @@ class Kitchen(Part):
                 elif re.search(r"> [\d.]+ ?m?L water" if wet else r"> [\d.]+ ?m?L clean water", n):
                     if wet or not any("bottle" in m or "jar" in m for m in names):  # one is enough for the pot
                         names.append(plain.split(" > ")[0])
-        self.walking.grab(", ".join(dict.fromkeys(names)))
+        store = self.notes.store_tile()
+        self.walking.grab(", ".join(dict.fromkeys(names)), "@{},{}".format(*store))
         try:
             self.walking.to_floor(at)
             self.work.undisturbed(f"goto @{at[0]},{at[1]} 1")
@@ -164,6 +165,8 @@ class Kitchen(Part):
                 return True
             self.cook_on(f"@{at[0]},{at[1]}")
         finally:
+            # a way that is shut ends the round: nobody goes on his next trip with the larder in tow
+            self.walking.let_go(there=not self.walking.dragged or self.game.state()["pos"] == store)
             self.fire.fire_side, fled, self.house.sheltering = None, self.house.sheltering, False
         if fled:  # the food waits out there: an hour later it is fetched, or cooked on
             self.notes.at_base()

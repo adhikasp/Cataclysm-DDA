@@ -6,7 +6,8 @@
 #
 # --record plays a copy of the game that runs in $CDDA_AGENT_DIR (default ~/.local/share/cdda-agent),
 # which must not be running; its saves are not changed. An old profile stays usable: changed functions
-# are only tuned less. Extra CMake options go in $CMAKE_ARGS.
+# are only tuned less. Extra CMake options go in $CMAKE_ARGS, such as where SDL3_ttf and SDL3_image lie when
+# they are not installed: CMAKE_ARGS="-DSDL3_ttf_DIR=DIR/cmake/SDL3_ttf -DSDL3_image_DIR=DIR/cmake/SDL3_image".
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 PROFILE=$ROOT/build-pgo/agent.profdata
