@@ -263,7 +263,10 @@ class House(Part):
             s = self.game.state()  # an empty frame has nothing open in it, and lets everything in
             px, py = s["pos"][:2]
             there = [f["name"] for f in self.game.ask("look 2").get("features", []) if (px + f["dx"], py + f["dy"]) == (x, y)]
-            if not why and not self.clapped and abs(x - px) <= rx and abs(y - py) <= ry and s["map"][y - py + ry][x - px + rx] not in "+F" and \
+            if any((px + c["dx"], py + c["dy"]) == (x, y) for c in self.people.mates(s, 9)):
+                why = "a companion stands in it"  # noted as a hole it was never tried again, and he was to give the house up
+                self.gaps.discard((x, y))
+            elif not why and not self.clapped and abs(x - px) <= rx and abs(y - py) <= ry and s["map"][y - py + ry][x - px + rx] not in "+F" and \
                     not any("closed" in n for n in there):  # blood and slime on the map hide the door under them
                 why = "no door left in the frame" + self.block(x, y)
                 (self.gaps.discard if "blocked with" in why else self.gaps.add)((x, y))
