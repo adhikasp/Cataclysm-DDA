@@ -143,7 +143,7 @@ class Work(Part):
         for _ in range(times):
             if self.activity(line):
                 return True
-            if self.house.sheltering or "continue crafting" in self.missing:
+            if self.house.sheltering or self.refuge.refused and line.startswith("goto") or "continue crafting" in self.missing:
                 return False
             line = again or line
             if self.body.in_need:

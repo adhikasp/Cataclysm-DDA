@@ -404,11 +404,14 @@ class Body(Part):
         if not re.search("famish|starv|dehydr|parched", why, re.I):
             return True
         hole = self.house.breach() or next(iter(self.house.gaps), None)
-        return self.mind.judge(
+        stays = self.mind.judge(
             "hungry", f"{self.house.about(s)} {self.why_shut_in(s)}. He sits behind a shut door; food and drink stand in another room, "
             + ("and the house has a hole through which they can walk in." if hole else "inside the same locked house."),
             f"The survivor is: {why}. Go there now?",
             {"eat": "go for food and drink, and back", "wait": "stay behind the door, and go later"}, "eat") == "wait"
+        if not stays:
+            self.refuge.errand = self.sky.hours(s)
+        return stays
 
     def meet_needs(self):
         failed, full = set(), set()

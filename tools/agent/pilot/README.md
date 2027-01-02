@@ -30,6 +30,10 @@ game, refuses everything else; `cdda-agent why` shows it as `✗ Hurt may not go
 seeing to wounds and striking at what stands beside him are free everywhere. Of states inside each other every one has to
 allow it. Given by hand, with no state at work, nothing is refused.
 
+**Behind the shut door** is such a place too, whatever the state: with groans or blows near the house in the last minutes, or
+a hunter about, no walk leads out of the den (`refuge.behind_door`, asked by the same channel), whichever errand wants it.
+A fight, a fire, an enemy within reach, or leave given for food or water opens it.
+
 **Nobody leaves home from a state that may not.** It hands over (`machine.hand_over`) to `Outing`, the state that goes out
 for what another one wanted, and when that is done the list is looked at from the top. Only the states that name it in
 `then` can. The table is made from the code (`days.table()`), a test keeps it so:

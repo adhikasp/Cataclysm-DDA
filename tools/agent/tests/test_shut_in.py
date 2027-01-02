@@ -74,6 +74,47 @@ class Heard(unittest.TestCase):
                     self.assertNotIn("same locked house", dict(asked)["hungry"])
 
 
+    def walks(self):
+        return [line for line in self.g.asked if line.startswith(("goto", "travel"))]
+
+    def test_no_errand_leads_out_of_the_shut_room(self):
+        """7:07 PM: the supper waited, and the same round then walked to the store for pills, where six of them stood."""
+        for said, goes in (((f"9:55:00 AM {GROAN}",), False), ((), True)):
+            with self.subTest(said=said):
+                self.g.said = said
+                for line in ("goto @100,100", "goto @103,90 indoors", "goto @100,94 2", "travel 2 0"):
+                    self.g.s["pos"], self.g.asked[:] = [100, 90, 0], []
+                    self.assertEqual(goes, self.p.game.ask(line)["ok"])
+                    self.assertEqual(goes, bool(self.walks()), line)
+        self.g.said = [f"9:55:00 AM {GROAN}"]
+        for line in ("goto @100,91", "goto @101,92 1"):  # his own door is shut from here
+            self.g.s["pos"] = [100, 90, 0]
+            self.assertTrue(self.p.game.ask(line)["ok"], line)
+
+    def test_for_pills_he_stays_in(self):
+        self.g.said = [f"9:55:00 AM {GROAN}"]
+        self.g.s.update(hunger="", pain="Severe pain")
+        self.p.sky.dose_due = lambda s: True
+        self.p.body.meet_needs()
+        self.assertEqual([100, 90, 0], self.g.s["pos"])
+        self.assertEqual([], self.walks())
+
+    def test_a_fight_a_fire_and_leave_given_open_the_door(self):
+        self.g.said = [f"9:55:00 AM {GROAN}"]
+        go = lambda: self.g.s.update(pos=[100, 90, 0]) or self.p.game.ask("goto @100,100")["ok"]
+        with self.p.machine.danger():
+            self.assertTrue(go())
+        self.assertFalse(go())
+        self.g.s["creatures"] = [{**ZOMBIE, "dist": 2, "dx": 2}]
+        self.assertTrue(go())
+        self.g.s["creatures"] = []
+        self.p.refuge.errand = self.p.sky.hours(self.p.game.state())
+        self.assertTrue(go())
+        self.p.refuge.errand = -99
+        self.p.notes.trips["let_out"] = self.p.sky.hours(self.p.game.state())
+        self.assertTrue(go())
+
+
 class Peace(unittest.TestCase):
     def test_the_spare_magazine_is_filled_when_nobody_is_near(self):
         for near, times in (((), 1), (({**ZOMBIE, "dist": 12, "dx": 12},), 0)):
