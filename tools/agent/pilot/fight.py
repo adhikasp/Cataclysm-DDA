@@ -45,6 +45,7 @@ class Fight(Part):
         self.closest = 99  # the closest in this stand-off: whoever swings back and forth behind a fence does not come
         self.nearest = None
         self.seen_at = []  # (name, x, y) of them when they were last in sight
+        self.burned = 0  # how often he stepped out of acid or fire
         self.waded = 0  # how often he went for dry land from what only swims
         self.met = {}  # name: (the move, x, y, pace) where each kind was last seen, for when it is out of sight
         self.orders = []  # the next moves, as answered by whoever watches
@@ -134,6 +135,11 @@ class Fight(Part):
         """@return this turn, or what to do instead of one."""
         s = self.game.state()
         foes = sorted(self.foes.hostiles(s), key=lambda c: c["dist"])
+        # before any blow or wait: it takes his feet at every turn. Whoever holds him has to be dealt with first
+        if self.burned < 12 and "Grabbed" not in str(s["effects"]) and self.air.burns(s):
+            self.burned += 1
+            if self.air.step_out(s, foes):
+                return AGAIN
         if not foes and self.lurking and self.unseen < 15:  # darts out of sight between its bites, and comes back
             self.unseen += 1
             self.game.do("act pause")
@@ -499,7 +505,11 @@ class Fight(Part):
         if any(re.search(self.house.SHUT_OUT, m, re.I) for m in dead):
             trips.pop("stalked", None)
         self.combat.killed += len(dead)
-        here = self.game.state()["pos"]
+        self.air.off_the_fire()
+        s = self.game.state()
+        here = s["pos"]
+        if dead:
+            self.combat.felled.append((self.sky.hours(s), here))
         names = {m[1] for d in dead for m in [re.search(r"[Tt]he ([a-z ]+?) (?:dies|is destroyed)", d)] if m}
         gone = [h for h in trips["hazards"] if h[4] in names and max(abs(h[i] - here[i] // 24) for i in (0, 1)) <= 2]
         if gone:  # it was still told as a danger weeks after its death

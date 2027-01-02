@@ -12,9 +12,10 @@ does one piece of work. The loop (`machine.py`) takes the first one that is want
 again from the top. So whatever grows urgent meanwhile comes first by itself, and no state has to think of the others.
 
     no home yet (before any day)      Homeless
+    acid or fire under his feet       Burning: off it before anything else, in the middle of a fight too
     gas on his tile, or blinded       BadAir: out of it and the door shut on it, before anything else is done or asked; no walk leads back in
                                       until it is gone, and while it hangs in his home he waits in clean air
-    enemies about, not in the den     Hiding: there first, before he counts, packs or is asked anything
+    enemies about, not in the den     Hiding: there first, before he counts, packs or is asked anything; also when fights at his own door keep coming
     out of breath, thirsty            Breath, Parched
     out for what another one wanted   Outing
     the house cannot be held          Untenable: asked before he lies down to heal in it; on to Homeless, which a fight does not end
@@ -54,6 +55,7 @@ for what another one wanted, and when that is done the list is looked at from th
 | State | May | Hands over to |
 |---|---|---|
 | Homeless | anything |  |
+| Burning | handle things, the house, a few steps |  |
 | BadAir | handle things, the house, a few steps |  |
 | Hiding | handle things, the house |  |
 | Breath | handle things, the house |  |

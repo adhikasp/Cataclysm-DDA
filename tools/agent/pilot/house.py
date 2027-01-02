@@ -259,6 +259,8 @@ class House(Part):
         called the whole street, and they came in by the hole he was about to fill."""
         if near := next((c for c in self.foes.hostiles(s, 25) if self.foes.pace(c) >= .3), None):
             return f"the {near['name']} is {near['dist']} m off"
+        if 0 <= self.sky.hours(s) - self.combat.swarmed < .25:
+            return "they came one after another just now"
         if self.foes.heard(s, 5):
             return "something groaned or struck at the house just now"
         return "a shot was heard all around" if any("You shoot your" in m for m in self.foes.recent(s, 10)) else ""

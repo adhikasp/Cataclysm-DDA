@@ -70,7 +70,7 @@ class Air(unittest.TestCase):
 
     def test_first_of_all_states(self):
         for states in (day(), newcomer(), ready(), rest(60, True), before_a_step()):
-            self.assertEqual("BadAir", states[0].name)
+            self.assertEqual(["Burning", "BadAir"], [x.name for x in states[:2]])
         self.p.machine.run(self.p.machine.made(before_a_step()), self.p.sky.hours(self.g.reply()) + 1)
         self.assertGreater(self.g.s["pos"][0], 100)
         self.assertNotIn("Blind", self.g.s["effects"])

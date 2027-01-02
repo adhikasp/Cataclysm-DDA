@@ -17,6 +17,8 @@ class Air(Part):
     SMOKE = re.compile(r"DANGER: thick smoke")  # not to be stood in, but it poisons nobody who walks through it, and is soon gone
     AILING = re.compile(r"Tear Gas|\bBlind|Smoke Inhalation|Relax|Spores|Poisoned")
     GASP = re.compile(r"\binhal(e|ing)\b|got into your eyes")
+    BURNS = re.compile(r"DANGER: .*(\bacid\b|\bfire\b|\bflames?\b)")
+    SCORCHED = re.compile(r"\bacid\b|\bburn|in a fire|\bflames?\b", re.I)
     LINGERS, NEAR = 0.5, 2  # hours until he looks again whether it is gone; steps from it that are as bad as in it
     CLEAR, FAR = 4, 14  # steps between him and the gas that will do; how far he goes for that at most
 
@@ -110,6 +112,39 @@ class Air(Part):
                 return at[:2] == [before[0] + dx, before[1] + dy]
         return False
 
+    def burns(self, s):
+        """What he stands in, if it is acid or fire. The map shows himself on his own tile, so the game has to be asked; that is done
+        only after it spoke of such a thing. He fought for a minute in what a spitter had left there, told of it at every turn."""
+        if not any(self.SCORCHED.search(m) for m in [*self.game.messages[-8:], *map(str, s.get("messages", []))]):
+            return ""
+        return next((f["name"].removeprefix("DANGER: ") for f in self.game.ask("look 1").get("features", [])
+                     if (f["dx"], f["dy"]) == (0, 0) and self.BURNS.match(f["name"])), "")
+
+    def step_out(self, s, foes=()):
+        """One step toward the nearest tile without it, rather away from @p foes than to them. @return whether he moved."""
+        rx, ry = s["map_radius"]
+        taken = {(c["dx"], c["dy"]) for c in s.get("creatures", [])}
+        steps = self.house.spread(s, [(0, 0)])
+        near = lambda a: min((max(abs(a[0] - c["dx"]), abs(a[1] - c["dy"])) for c in foes), default=9)
+        clear = [a for a, n in steps.items() if 0 < n <= 8 and a not in taken and s["map"][a[1] + ry][a[0] + rx] not in "^~"]
+        for x, y in sorted(clear, key=lambda a: (steps[a], -min(3, near(a)), abs(a[0]) + abs(a[1])))[:3]:
+            dx, dy = self.house.first_steps(steps, x, y, 1)
+            if (dx, dy) not in taken and self.step(dx, dy):
+                return True
+        return False
+
+    def off_the_fire(self):
+        """Out of acid or fire, as far as it takes. @return whether he stands in none of it now."""
+        for i in range(8):
+            s = self.game.state()
+            if not (what := self.burns(s)):
+                return True
+            if not i:
+                self.game.say(f"stands in {what} at @{s['pos'][0]},{s['pos'][1]}: out of it first")
+            if not self.step_out(s, self.foes.hostiles(s, 8)):
+                break
+        return False
+
     def leave(self, steps=99):
         """So many steps toward clean air. @return whether he moved at all."""
         began, blocked = self.game.ask("state")["pos"], set()
@@ -185,3 +220,21 @@ class BadAir(State):
         self.air.see_again()
         if self.wanted(self.machine.now()) == "gas hangs in his home":
             self.work.wait(5)
+
+
+class Burning(State):
+    """He stands in acid or fire. It is out of that first, whatever he was about to do: each turn of it costs him skin."""
+    may = STEPS
+    vital = True
+    AGAIN = 1 / 60  # hours until another try, when there was no way out of it
+
+    def start(self):
+        self.tried = -99
+
+    def wanted(self, now):
+        what = "" if 0 <= now.hours - self.tried < self.AGAIN else self.air.burns(now.s)
+        return f"stands in {what}" if what else None
+
+    def act(self, now):
+        if not self.air.off_the_fire():
+            self.tried = now.hours

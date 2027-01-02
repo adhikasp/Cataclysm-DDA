@@ -2,7 +2,7 @@
 import re
 import traceback
 
-from .air import BadAir
+from .air import BadAir, Burning
 from .loose import TAKEN_OFF
 from .lodging import Untenable
 from .machine import Chore, Outing, State
@@ -84,7 +84,7 @@ class Days(Part):
 
 def day():
     """What a day is made of, the most urgent first."""
-    return [BadAir(), Hiding(), Breath(), Outing(), Untenable(), Threshold(), Provisions(), Recovering(), Hammered(), Parched(), Undressed(), Leftovers(), Homeless(), Overloaded(), Homeward(), Laden(), Hurt(),
+    return [Burning(), BadAir(), Hiding(), Breath(), Outing(), Untenable(), Threshold(), Provisions(), Recovering(), Hammered(), Parched(), Undressed(), Leftovers(), Homeless(), Overloaded(), Homeward(), Laden(), Hurt(),
             Hungry(), Chore("progress", NOTHING, lambda me, now: me.body.no_progress(now.s, now.clock)),
             Chore("health", HOME, lambda me, now: me.body.health_watch(now.s, now.clock), then=OUTING),
             Chore("dead weight", INSIDE, lambda me, now: me.gear.dead_weight(now.s)),
@@ -106,19 +106,19 @@ def day():
 
 def newcomer():
     """What comes before any day: without a home there is nowhere to rest, and nothing to come back to."""
-    return [BadAir(), Outing(), Undressed(), Leftovers(), Homeless()]
+    return [Burning(), BadAir(), Outing(), Undressed(), Leftovers(), Homeless()]
 
 
 def ready():
     """What comes before a single trip that was asked for."""
-    return [BadAir(), Hiding(), Breath(), Outing(), Threshold(), Provisions(), Recovering(), Undressed(), Leftovers(), Overloaded(), Homeward(), Laden(), Hurt(), Hungry(),
+    return [Burning(), BadAir(), Hiding(), Breath(), Outing(), Threshold(), Provisions(), Recovering(), Undressed(), Leftovers(), Overloaded(), Homeward(), Laden(), Hurt(), Hungry(),
             Chore("water", INSIDE, lambda me, now: me.water.water_low(), 2, OUTING),
             Chore("cooking", WORK, lambda me, now: me.kitchen.serve(), 2), Unready()]
 
 
 def rest(minutes, den=False, awake=False):
     """What an hour at home is made of."""
-    return [BadAir(), Undressed(), Needs()] + [Tired()] * (not awake) + [Chore("clothes for the weather", INSIDE, lambda me, now: me.fire.cool_off())] + \
+    return [Burning(), BadAir(), Undressed(), Needs()] + [Tired()] * (not awake) + [Chore("clothes for the weather", INSIDE, lambda me, now: me.fire.cool_off())] + \
         ([Train()] if minutes >= 60 else []) + [InDen()] * den + [Wait(minutes)]
 
 
@@ -216,7 +216,7 @@ def table():
 def before_a_step():
     """What comes before the next leg of any walk out there. The day's own states do not run on a walk: a fight on the way
     was cut short, he walked home, and the pack with the rifle that he had put down for it stayed where it was."""
-    return [BadAir(), Undressed(), Leftovers(), NightEyes()]
+    return [Burning(), BadAir(), Undressed(), Leftovers(), NightEyes()]
 
 
 class Overloaded(State):
