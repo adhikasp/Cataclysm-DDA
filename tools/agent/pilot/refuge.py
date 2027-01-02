@@ -167,7 +167,9 @@ class Recovering(State):
             # by day they see him from 40 m, and he outruns nobody: a few hours of thirst until dark cost less than that
             due = dry and self.sky.dark(s) or "parched" in s["thirst"].lower()
             if self.water.water_known() and (dry or "of water" in worse):
-                options["water"] = "fetch water now, straight there and back; weak as he is he outruns nobody, so better rested, and in the dark with night vision: by day most see him from 40 m, in the dark from 3"
+                options["water"] = self.water.trip_words(
+                    "fetch water now, straight there and back; weak as he is he outruns nobody, so better rested, and in the dark with night vision: "
+                    "by day most see him from 40 m, in the dark from 3")
             answer = self.mind.handback("recovering", f"{self.refuge.plight(s) or 'hurt'}, {worse}", options, self.foes.describe(s, []),
                                         "water" if "water" in options and due else "stay")[0]
             if answer != "stay":

@@ -109,6 +109,9 @@ class Notes(Part):
                 self.seen.pop(f"{cx + dx},{cy + dy},{cz}", None)
         for i in look["items"]:
             self.seen[f"{cx + i['dx']},{cy + i['dy']},{cz}"] = i["names"] + i.get("inside", [])
+        for f in look.get("features", []):  # a water heater stood two rooms from the den of a man who dried out
+            if re.search(self.water.TANK, f["name"]):
+                self.trips.setdefault("tanks", {}).setdefault(f"{cx + f['dx']},{cy + f['dy']},{cz}", [f["name"], None])
         home, wooden = self.base_tile(), self.trips.setdefault("wooden", {})
         if (store := self.store_tile()) and abs(store[2] - cz) <= 1:
             for f in look.get("features", []):
@@ -124,6 +127,13 @@ class Notes(Part):
                 x, y = cx + f["dx"], cy + f["dy"]
                 if re.search(self.crafts.WOODEN, f["name"]) and max(abs(home[0] - x), abs(home[1] - y)) <= 14:
                     wooden[f"{x},{y},{cz}"] = f["name"]
+
+    def tank(self, at, litres):
+        """Somebody looked into the tank there: so much water is in it."""
+        known = self.trips.setdefault("tanks", {}).setdefault(",".join(map(str, at)), ["tank", None])
+        if known[1] is None:
+            self.game.say(f"the {known[0]} @{at[0]},{at[1]} holds " + (f"{litres:g} L of water" if litres else "no water"))
+        known[1] = litres
 
     def wooden(self, floor):
         """Where wooden furniture is known to stand on that floor of the house."""
