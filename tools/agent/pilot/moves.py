@@ -101,8 +101,8 @@ def draw_gun(f, t):
 def take_weapon(f, t):
     plain = f.guns.plain
     loaded = not t.jammed and any(rounds and plain(gun) in plain(t.s["wielding"]) for rounds, gun in t.guns)
-    if t.in_hand and loaded and t.near and t.odds > .6:
-        return  # a turn with neither hand free, next to one that can kill him
+    if t.in_hand and loaded and t.bare > .6:
+        return  # it is the rifle that makes this one beatable, and the change is a turn with neither hand free
     if t.in_hand and f.weapon and plain(f.weapon) != plain(t.s["wielding"]) and not t.held and "take_weapon" not in f.useless:
         t.near_by = bool(f.game.ask(f"look 1 {plain(f.weapon)}").get("items"))
         if t.near_by or f.gear.carried(plain(f.weapon)):

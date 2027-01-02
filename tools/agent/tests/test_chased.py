@@ -38,6 +38,20 @@ class Chased(test_fight.AFight):
         self.assertNotIn("draw_gun", self.armed({**COP, "dist": 7, "dx": 7, "pace": .9})[1].options)
         self.assertIn("draw_gun", self.armed({**COP, "dist": 7, "dx": 7, "pace": .9}, stamina="|")[1].options)
 
+    def test_the_loaded_rifle_is_not_changed_for_a_cleaver_while_they_break_in(self):
+        """Aug 4: thirty rounds in hand, the cop two metres off behind the barricade and no line of fire yet, and away went the rifle."""
+        self.stance = "fight"
+        self.p.foes.odds = self.odds_of
+        self.p.guns.at_hand = lambda: [(30, "M4 carbine+1")]
+        self.p.guns.aims = lambda: ({}, "")
+        self.p.gear.carried = lambda _name: True
+        self.p.gear.weapons = lambda *_a: [(.2, "M4 carbine+1", "wielded", 1), (.4, "meat cleaver", "carried", 4)]
+        for foe, swaps in (({**COP, "dist": 2, "dx": 2}, False), ({"dist": 2, "dx": 2}, True)):
+            _fight, t = self.turn(foe, wielding="M4 carbine+1")
+            self.assertTrue(t.in_hand)
+            self.assertEqual(swaps, "take_weapon" in t.options, (foe, t.odds))
+            self.assertIn("wait", t.options)
+
     def test_while_the_gas_blinds_it_the_rifle_comes_out(self):
         fight, t = self.armed({**COP, "dist": 1, "dx": 1, "dy": 0})
         self.assertNotIn("draw_gun", t.options)  # not with its baton in his face
