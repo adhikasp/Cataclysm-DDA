@@ -332,4 +332,5 @@ class Wilds(Part):
     @skill("forage [DX] [DY] [HOURS]")
     def forage_skill(self, dx=None, dy=None, hours=None):
         """Pick cattails, lotus, berries and what the underbrush hides, here or that many map tiles off."""
+        self.gear.wear_bag()
         self.forage("" if dy is None else f"{dx} {dy}", hours or 3)

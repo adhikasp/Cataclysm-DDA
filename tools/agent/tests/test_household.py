@@ -562,6 +562,13 @@ class Household(unittest.TestCase):
         gear.wear_bag()
         self.assertEqual(1, len(on))
 
+    def test_he_goes_foraging_with_a_bag_on(self):
+        did = []
+        self.pilot.gear.wear_bag = lambda: did.append("bag")
+        self.pilot.wilds.forage = lambda way, hours: did.append((way, hours))
+        self.pilot.wilds.forage_skill("0", "20", 2)
+        self.assertEqual(["bag", ("0 20", 2)], did)
+
     def test_the_sheet_may_lie_in_another_room(self):
         gear, made, walked = self.pilot.gear, [], []
         here = self.game.s["pos"]
