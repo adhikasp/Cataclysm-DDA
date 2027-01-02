@@ -1,6 +1,7 @@
 """Getting from one tile to another."""
 import heapq
 import json
+import math
 import re
 from contextlib import contextmanager
 
@@ -28,6 +29,7 @@ class Walking(Part):
         self.refused = ""  # why the last walk was not possible
         self.barred = None  # the map tile behind the fence met last
         self.detour = []  # the map tiles of the way around fences he is on, from where it was chosen to its goal
+        self.wide = False  # he goes in a wide circle around the enemies in sight
         self.met = []  # (who, x, y, pace, hour) of the enemies seen on this way, also those the dark hides again
         self.dragged = None  # (names, where they belong) of what follows him along the floor
 
@@ -181,6 +183,7 @@ class Walking(Part):
             self.house.home()
             return
         size, goal, stuck, far, sides, nearing = 24, None, 0, False, set(), False
+        self.wide, asides = False, []
         along = self.people.along(self.game.state())
         if re.fullmatch(r"-?\d+ -?\d+", target.strip()):
             goal = [p // size + int(d) for p, d in zip(self.game.state()["pos"], target.split())]
@@ -218,6 +221,10 @@ class Walking(Part):
                     self.people.regroup(along)
                     self.game.say("arrived")
                     return
+                if self.wide and len(asides) < 12 and (to := self.aside(self.game.state(), goal, asides)):
+                    asides.append(to)
+                    self.game.do(f"goto @{to[0]},{to[1]}")
+                    continue
             if target.startswith("@"):  # one tile, maybe rooms away: look again at each edge of sight
                 before = self.game.state()["pos"]
                 r = self.game.do("goto " + target)
@@ -265,6 +272,31 @@ class Walking(Part):
                 self.game.say(f"arrived: {r.get('note', target)}")
                 return
         raise Stop("too many interruptions on the way")
+
+    def aside(self, s, goal, been=(), clear=12):
+        """The next tile [x, y] of a wide circle around the enemies in sight, on the way to the map tile @p goal; None if the
+        straight way there leads past none of them, or nothing in sight leads around. The marks on the map are 24 tiles
+        wide: with one beside him on every side they only say that there is no way, and the walk went straight on."""
+        (px, py, _z), (rx, ry), rows = s["pos"], s["map_radius"], s["map"]
+        foes = [(c["dx"], c["dy"]) for c in self.foes.hostiles(s, 30)]
+        end = goal[0] * 24 + 12 - px, goal[1] * 24 + 12 - py
+
+        def gap(to, start=(0, 0)):  # how near the straight way from start to there comes to one of them
+            (ax, ay), (bx, by) = start, (to[0] - start[0], to[1] - start[1])
+            much = bx * bx + by * by or 1
+            along = [(f, min(1, max(0, ((f[0] - ax) * bx + (f[1] - ay) * by) / much))) for f in foes]
+            return min(math.hypot(f[0] - ax - t * bx, f[1] - ay - t * by) for f, t in along)
+        if not foes or gap(end) >= clear:
+            return None
+        now, found = min(math.hypot(*f) for f in foes), []
+        for y in range(-ry + 1, ry):
+            for x in range(-rx + 1, rx):
+                if rows[y + ry][x + rx] not in ".`'\"," or math.hypot(x, y) < 6 or \
+                        any(max(abs(px + x - a), abs(py + y - b)) < 5 for a, b in been):
+                    continue
+                if gap((x, y)) >= min(clear, now - 1):  # never nearer than he is
+                    found.append((math.hypot(end[0] - x, end[1] - y) + 4 * max(0, clear - gap(end, (x, y))), x, y))
+        return [px + min(found)[1], py + min(found)[2]] if found else None
 
     def fenced(self, target):
         """Note that the next map tile toward @p target cannot be walked into from this one; False if that is known."""
