@@ -67,11 +67,19 @@ class Kitchen(Part):
                         much = float(m[4]) * 453.6 / self.FLOUR
                     elif m[4] and "nuts" in pattern:
                         much = round(float(m[4]) * 453.6 / self.NUT)
-                    n += int(much) * ("rotten" not in m[5])
+                    n += int(much) * ("rotten" not in m[5] and not re.search(r"\[[\d.]+ L\]", m[5]))  # a puddle is no water
         return n
 
     def to_cook(self):
-        return [(self.at_hand(raw), raw, dish, own) for raw, dish, own in self.DISHES if self.at_hand(raw) and not self.too_few(raw, dish)]
+        return [(self.at_hand(raw), raw, dish, own) for raw, dish, own in self.DISHES
+                if self.at_hand(raw) and not ("nuts" in dish and not self.nuts_now()) and not self.too_few(raw, dish)]
+
+    def nuts_now(self):
+        """How many handfuls of nuts are worth their 24 minutes each: by day only what is needed now, in the evening until bedtime."""
+        clock = self.sky.clock(self.game.state())
+        if clock >= 17:
+            return max(3, int((23 - clock) / .4))
+        return 3 if self.food_left() - self.notes.trips.get("unroasted", 0) < 1 else 0
 
     def too_few(self, raw, dish):
         """Whether it cannot be cooked: not enough for one helping, as 15 sparrow eggs where a boiled egg takes 17, or no pan."""
@@ -126,7 +134,7 @@ class Kitchen(Part):
         self.from_fire()  # what a round that broke off left out there
         at, s, now = self.notes.trips.get("hearth"), self.game.state(), self.sky.hours(self.game.state())
         food = self.to_cook()
-        if not at or not food and self.water.glasses(False) < 4 and not self.water.half_boiled() or not told and (
+        if not at or not food and not self.water.worth_boiling() and not self.water.half_boiled() or not told and (
                 0 <= now - self.notes.trips.get("cook_later", -99) < 3 or self.fire.woodless()):
             return False
         if self.sky.dark(s) and not self.notes.wooden(at[2]) and not self.fire.fuel_count(self.fire.fuel(25, floors=True)):
@@ -201,7 +209,7 @@ class Kitchen(Part):
         """How much there is to drink, and what only waits for a fire."""
         clean, raw = self.water.glasses(True) / 4, self.water.glasses(False) / 4
         return f"Clean water to drink at home: {clean:g} L" + (", nothing else is safe to drink" if clean < 1 else "") + (
-            f"; {raw:g} L of raw water could be boiled" if raw >= 1 else "") + (
+            f"; {raw:g} L of raw water could be boiled" if raw else "") + (
             "; a pot of water stands half boiled and only needs the fire again" if self.water.half_boiled() else "") + "."
 
     def from_fire(self):
@@ -257,15 +265,13 @@ class Kitchen(Part):
             lying = str(self.game.ask("look 1 in progress").get("items"))
             for dish in {dish for _raw, dish, _own in self.DISHES if f"in progress {dish}" in lying}:
                 made += [f"the half done {dish}"] * self.roast(tile, dish)
-            if self.water.glasses(True) < 4 and (self.water.glasses(False) >= 4 or self.water.half_boiled()):
+            if self.water.glasses(True) < 4 and (self.water.worth_boiling() or self.water.half_boiled()):
                 self.water.boil(tile, 16)  # before the last wood goes for nuts: thirst comes sooner than hunger
             for raw, dish, _own in self.DISHES:
                 n = self.at_hand(raw)  # asked as it comes: the slices come before the frying
                 n = min(n, 4) if dish == "boiled noodles" else min(n, 20) if "berries" in dish else n  # cooked they keep no longer
-                if "nuts" in dish:  # 24 minutes a handful: by day only what is needed now, in the evening until bedtime
-                    clock = self.sky.clock(self.game.state())
-                    n = min(n, max(3, int((23 - clock) / .4)) if clock >= 17 else
-                            3 if self.food_left() - self.notes.trips.get("unroasted", 0) < 1 else 0)
+                if n and "nuts" in dish:
+                    n = min(n, self.nuts_now())
                 if dish == "flatbread":  # 11 spoons and two glasses each
                     n = min(n // 11, 3)
                 need = {"boiled noodles": 1, "flatbread": 2}.get(dish, 0)  # glasses for each
@@ -289,7 +295,7 @@ class Kitchen(Part):
                     n -= some
                     made.append(f"{some} {dish}")
             for _ in range(2):  # what is half boiled comes first, then what is raw
-                if self.water.glasses(False) < 4 and not self.water.half_boiled() or not self.water.boil(tile, 16):
+                if not self.water.worth_boiling() and not self.water.half_boiled() or not self.water.boil(tile, 16):
                     break
             self.gear.arm()
         self.game.say("cooked: " + (", ".join(made) or "nothing"))

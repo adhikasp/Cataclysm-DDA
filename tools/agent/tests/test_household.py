@@ -59,6 +59,27 @@ class Household(unittest.TestCase):
         fire.stock_wood()  # no tree is left
         self.assertEqual([], [1 for text, _do in fire.wood_rounds() if "young trees" in text])
 
+    def test_a_little_raw_water_is_boiled_when_nothing_else_is_there(self):
+        water = self.pilot.water
+        for raw, clean, worth in (3, 0, True), (3, 2, False), (4, 9, True), (0, 0, False):
+            water.glasses = lambda c, raw=raw, clean=clean: clean if c else raw
+            self.assertEqual(worth, water.worth_boiling(), (raw, clean))
+
+    def test_a_puddle_is_no_water_to_drink(self):
+        kitchen = self.pilot.kitchen
+        names = ["clean water (dirty) [6.50 L]", "clean water (dirty) [2.75 L]", "0.5 L glass jar > 500mL clean water"]
+        kitchen.game.ask = lambda _c: {"items": [{"dx": 0, "dy": 0, "names": names}]}
+        self.assertEqual(2, kitchen.at_hand("clean water"))
+
+    def test_nobody_walks_to_the_fire_for_nuts_by_day(self):
+        kitchen = self.pilot.kitchen
+        kitchen.at_hand = lambda what: 22 if "nut" in str(what) else 0
+        kitchen.too_few = lambda *_a: False
+        for hour, food, wanted in (12, 8, False), (12, 0, True), (18, 8, True):
+            kitchen.sky.clock = lambda _s, hour=hour: hour
+            kitchen.food_left = lambda food=food: food
+            self.assertEqual(wanted, bool(kitchen.to_cook()), (hour, food))
+
     def test_water_is_boiled_before_the_last_wood_goes_for_nuts(self):
         kitchen, water, did = self.pilot.kitchen, self.pilot.water, []
         have = {True: 0, False: 12}
