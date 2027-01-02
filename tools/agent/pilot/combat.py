@@ -178,6 +178,9 @@ class Combat(Part):
 
     def search_the_dead(self):
         """What the fallen carried: a weapon or armour among their clothes is worth the look."""
+        if quick := self.foes.quick(self.game.state()):  # bent over the first hunter's clothes, he had the second one on his back
+            self.game.say(f"the dead can wait: {quick[0]['name']} {quick[0]['dist']} m away")
+            return
         look = self.game.do("look 5 corpse")
         cx, cy, _z = look["center"]
         fresh = {(cx + i["dx"], cy + i["dy"]) for i in look["items"]} - self.gear.frisked
@@ -256,6 +259,8 @@ class Combat(Part):
             self.game.do("act pause")  # it walks on by itself
         return bool(beside)
 
+    DOORSTEP = 30  # tiles from home: nearer than that, going back in is no loss
+
     def turn_back_from(self, s, foes, nearing=False):
         """Not on against such odds, and remember where that was. @p nearing: the way just led much nearer to one of them,
         or it came: then the dark hides him from it no more than from those close by."""
@@ -277,12 +282,17 @@ class Combat(Part):
         x, y, _z = s["pos"]
         at = [(x + near["dx"]) // 24, (y + near["dy"]) // 24]
         far = max(abs(home[i] - s["pos"][i]) for i in (0, 1)) if home else 0
-        options = {"turn_back": f"give up this errand and walk the {far} tiles home; what is faster than us follows" if home else
+        fast = [c["name"] for c in foes if self.foes.pace(c) >= 1.25]
+        # by day a circle around quick ones is a longer walk in their sight: three steps from his own window he went around a
+        # hunter 50 m off, and a second one had him in the open half a minute later
+        doorstep = bool(home and fast) and odds > 1 and far <= self.DOORSTEP and not self.sky.dark(s)
+        options = {"turn_back": f"give up this errand and go back in, his own walls are only {far} tiles behind him; there they come one at a time"
+                   if doorstep else
+                   f"give up this errand and walk the {far} tiles home; what is faster than us follows" if home else
                    "give up this place and look for another one, away from them; what is faster than us follows",
                    "walk_on": "keep to the way, and fight what comes close"}
-        if at != [x // 24, y // 24]:
+        if at != [x // 24, y // 24] and not doorstep:
             options["go_around"] = "walk on, but in a wide circle around them"
-        fast = [c["name"] for c in foes if self.foes.pace(c) >= 1.25]
         choice = "turn_back" if back else self.mind.judge("way", f"{self.foes.describe(s, foes)} Together they are {odds:.1f} times as strong as the survivor "
                             f"in the open (1 is an even fight). Faster than the survivor: {', '.join(fast) or 'none of them'}. "
                             f"{f'In what state he is: {hurt}; slow and weak, one fight may be the last. ' if hurt else ''}"
@@ -605,7 +615,8 @@ class Combat(Part):
 
     def beset(self):
         """Whether the corpses have to wait. He smashed on at one of them while a soldier walked up to him."""
-        near = self.foes.hostiles(self.game.state(), self.guard.NEAR)
+        s = self.game.state()
+        near = self.foes.hostiles(s, self.guard.NEAR) or self.foes.quick(s)
         if near:
             self.game.say(f"leaves the corpses: {near[0]['name']} {near[0]['dist']} tiles away")
         return bool(near)

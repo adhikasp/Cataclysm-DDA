@@ -94,6 +94,8 @@ class House(Part):
         """On how many sides of that tile they arrive; those with a long way round come too late to count."""
         near = [steps[x + dx, y + dy] for dx in (-1, 0, 1) for dy in (-1, 0, 1)
                 if (dx or dy) and (x + dx, y + dy) in steps]
+        if not near:
+            return 0
         return sum(n <= min(near) + 12 for n in near)
 
     def walls(self, s):
@@ -102,11 +104,34 @@ class House(Part):
         rx, ry = s["map_radius"]
         return sum(s["map"][ry + y][rx + x] in self.BLOCKED for x in (-1, 0, 1) for y in (-1, 0, 1) if x or y)
 
+    def behind_opening(self, s, starts, x, y):
+        """Straight behind a door or window that is their only way in: each that comes through meets him first and stays to fight."""
+        rx, ry = s["map_radius"]
+        return any(0 <= y + b + ry < len(s["map"]) and 0 <= x + a + rx < len(s["map"][0]) and s["map"][y + b + ry][x + a + rx] == "'" and
+                   (x + a, y + b) not in starts and not self.sides(self.spread(s, starts, (x, y), (x + a, y + b)), x, y)
+                   for a, b in ((1, 0), (-1, 0), (0, 1), (0, -1)))
+
+    OPENING = "open window|empty window|window frame|broken"
+
+    def with_openings(self, s):
+        """This state with a "'" for every window one can climb through: on the map they look like shut ones. He fought two hunters
+        in the open, three steps from his own window, where they then came one at a time and died."""
+        (px, py), (rx, ry), rows = s["pos"][:2], s["map_radius"], [list(row) for row in s["map"]]
+        if not any('"' in row[max(0, rx - 14):rx + 15] for row in rows[max(0, ry - 14):ry + 15]):
+            return s
+        look = self.game.ask("look 14 window")
+        cx, cy = (look.get("center") or s["pos"])[:2]
+        for w in look.get("features", []):
+            x, y = cx + w["dx"] - px + rx, cy + w["dy"] - py + ry
+            if re.search(self.OPENING, w["name"]) and 0 <= y < len(rows) and 0 <= x < len(rows[y]) and rows[y][x] == '"':
+                rows[y][x] = "'"
+        return {**s, "map": ["".join(row) for row in rows]}
+
     def narrow(self, s, foes):
         """(on how many sides they can stand next to us here, the nearest tile where that is one, or None)"""
         rx, ry = s["map_radius"]
         starts = [(max(-rx, min(rx, c["dx"])), max(-ry, min(ry, c["dy"]))) for c in foes[:12]]
-        here = self.sides(self.spread(s, starts, (0, 0)), 0, 0)
+        here = 1 if self.behind_opening(s, starts, 0, 0) else self.sides(self.spread(s, starts, (0, 0)), 0, 0)
         if here <= 1:
             return here, None
         theirs, best = self.spread(s, starts), None
@@ -114,7 +139,8 @@ class House(Part):
             if not 0 < n <= 14 or best and n >= best[0] or (x, y) in starts or \
                     s["map"][y + ry][x + rx] not in ".`',!$" or theirs.get((x, y), 99) <= n + 1:
                 continue
-            if self.sides(theirs, x, y) <= 4 and self.sides(self.spread(s, starts, (x, y)), x, y) == 1:
+            if self.behind_opening(s, starts, x, y) or \
+                    self.sides(theirs, x, y) <= 4 and self.sides(self.spread(s, starts, (x, y)), x, y) == 1:
                 best = n, x, y
         return here, best and (best[0], s["pos"][0] + best[1], s["pos"][1] + best[2])
 

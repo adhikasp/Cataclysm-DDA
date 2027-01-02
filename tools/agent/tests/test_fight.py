@@ -50,6 +50,19 @@ class AFight(unittest.TestCase):
         t.away = next((k for k in fight.AWAY if k in t.options), None)
         return fight, t
 
+    def by_his_window(self, kind):
+        """Outside, two steps from a window of a small house."""
+        rows = [list("." * 41) for _ in range(41)]
+        for x in range(12, 19):
+            for y in range(17, 24):
+                rows[y][x] = "#" if x in (12, 18) or y in (17, 23) else "."
+        rows[20][18] = '"'
+        reply = self.g.__class__.__call__
+        window = {"dx": -2, "dy": 0, "name": kind}
+        self.p.game.ask = lambda line: {**reply(self.g, line), "features": [window]} if line == "look 14 window" else reply(self.g, line)
+        foes = [{"dist": 9, "dx": 9, "dy": d, "pace": 1.6} for d in (-2, 2)]
+        return self.turn(*foes, outside=True, map=["".join(r) for r in rows])[1]
+
     def outside_his_door(self, *foes, **state):
         """Where death No. 7 began: he stands six steps from the door in the east wall of his house."""
         rows = [list("." * 41) for _ in range(41)]
@@ -65,6 +78,16 @@ class AFight(unittest.TestCase):
 
     def rule(self, fight, t):
         return next(k for k in fight.rules(t) if k)
+
+    def test_a_window_he_can_climb_through_is_a_narrow_place(self):
+        """Aug 6: in the open against two hunters, three steps from his own open window, and only "approach" and "wait" to choose from."""
+        for kind in ("open window with curtains", "empty window"):
+            t = self.by_his_window(kind)
+            self.assertIn("narrow_place", t.options, kind)
+            self.assertLessEqual(t.gap[1], 98)
+
+    def test_a_shut_window_is_none(self):
+        self.assertNotIn("narrow_place", self.by_his_window("window with curtains").options)
 
     def test_his_own_door_is_nearer_than_they_are(self):
         self.odds, self.p.refuge.plight = 1.5, lambda _s: "has lost much blood"

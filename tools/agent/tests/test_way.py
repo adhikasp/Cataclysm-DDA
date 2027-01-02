@@ -34,10 +34,33 @@ class NearTheWay(unittest.TestCase):
 
     def test_the_quick_are_gone_around(self):
         ruled = []
+        self.p.notes.base_tile = lambda: [0, 100, 0]
         self.p.mind.judge = lambda _kind, _text, _ask, options, rule, **_k: ruled.append((rule, list(options))) or rule
         self.p.foes.pace = lambda _c: 1.5
         self.meet(1.1, 30)
         self.assertEqual("go_around", ruled[0][0])
+
+    def ruled(self, far, odds=1.1, dist=50):
+        """(the rule, what may be chosen, the text of turning back) for a quick one at that distance, by day, that far from home."""
+        out = []
+        self.p.notes.base_tile = lambda: [100 - far, 100, 0]
+        self.p.mind.judge = lambda _kind, _text, _ask, options, rule, **_k: out.append((rule, list(options), options["turn_back"])) or "walk_on"
+        self.p.foes.pace = lambda _c: 1.5
+        self.meet(odds, dist)
+        return out[0]
+
+    def test_on_his_own_doorstep_he_goes_back_in(self):
+        """Aug 6, 10:59: three tiles from his window "a wide circle around them" was chosen for a hunter 50 m off. A second one
+        had him in the open half a minute later."""
+        rule, options, text = self.ruled(3)
+        self.assertEqual(("turn_back", ["turn_back", "walk_on"]), (rule, options))
+        self.assertIn("only 3 tiles behind him", text)
+
+    def test_far_from_home_or_in_the_dark_the_circle_stays(self):
+        self.assertEqual("go_around", self.ruled(60)[0])
+        self.p.combat.weighed = 0
+        self.p.sky.dark, self.g.s["lit_at_night"] = lambda *_a: True, True
+        self.assertIn("go_around", self.ruled(3)[1])
 
     def test_badly_hurt_he_turns_back_at_the_first_one(self):
         """Deaths No. 6 and 7: half his blood gone, he walked on past what he could not outrun, the second time because

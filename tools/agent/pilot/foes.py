@@ -91,6 +91,10 @@ class Foes(Part):
             text += " The weapon is worn and may snap in a long fight."
         return text
 
+    def quick(self, s, within=30):
+        """Those in sight that are upon him before he has finished anything."""
+        return [c for c in self.hostiles(s, within) if self.pace(c) >= 1.25]
+
     @staticmethod
     def pace(foe):
         """How fast it is next to us at a walk: the game's own figure, or what it says about it in words."""
