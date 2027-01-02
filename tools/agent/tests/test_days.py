@@ -62,7 +62,7 @@ class WhatComesFirst(unittest.TestCase):
 
     def test_hurt(self):
         self.assertEqual("Hurt", self.first(hp={"head": "|||||", "torso": "||"}))
-        self.assertEqual("Hurt", self.first(pain="Severe pain"))
+        self.assertEqual("Recovering", self.first(pain="Severe pain"))  # the house is shut, and short stores are a question
 
     def test_hungry(self):
         self.assertEqual("Hungry", self.first(hunger="Very hungry"))

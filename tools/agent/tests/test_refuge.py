@@ -29,6 +29,13 @@ class Fence(unittest.TestCase):
         self.assertTrue(p.game.ask("goto @99,94")["ok"])
         self.assertEqual(["goto @99,94 indoors"], self.walks())
 
+    def test_from_distressing_pain_on_he_stays_in(self):
+        for pain in ("Severe pain", "Intense pain", "Unmanageable pain", "Distressing pain"):
+            r = self.start(pain=pain).game.ask("goto @130,100")
+            self.assertFalse(r["ok"], pain)
+            self.assertIn("too much pain", r["error"])
+        self.assertTrue(self.start(pain="Distracting pain").game.ask("goto @130,100")["ok"])
+
     def test_he_may_always_come_nearer(self):
         p = self.start(**SHOCK, pos=[112, 100, 0])
         self.assertTrue(p.game.ask("goto @106,100")["ok"])
