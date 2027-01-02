@@ -283,7 +283,7 @@ class Water(Part):
         if self.water_known() and (much := self.water_left()) < least:
             self.game.say(f"only {much:.1f} L of water left")
             if not self.walking.away(self.game.state()) and not self.empties():
-                self.game.say("but every bottle is full: more of them are wanted")
+                self.game.say("but there is no empty bottle at home: more of them are wanted")
                 self.notes.trips["water_waits"] = self.sky.hours(s)
                 return
             if not (self.sky.out_hours(s) or self.walking.away(s) or self.water_indoors() or

@@ -31,6 +31,22 @@ class Detour(unittest.TestCase):
         self.assertIn(self.way([(0, y) for y in range(-9, -3)], name="swamp"), ("1 0", "-1 0", "0 -1"))
         self.assertIsNone(self.way([(2, -5), (0, -5)], name="swamp"))
 
+    def test_no_way_leads_through_a_river(self):
+        """Around the dead of a town a survivor was sent into the deep river beside it, four times, and the trip was over."""
+        town, river = [(x, y) for x in (-1, 0, 1, 2) for y in range(-9, -3)], [(x, -2) for x in range(-15, 5)]
+        goal = (0, -12)
+        self.way(town)
+        usual = self.p.game.do
+
+        def do(line, *a, **k):
+            r = usual(line, *a, **k)
+            return {**r, "places": r["places"] + [["river", x, y] for x, y in river]} if line.startswith("overmap") else r
+        self.p.game.do = do
+        self.p.walking.detour = []
+        self.p.walking.past_fences(goal)
+        self.assertTrue(self.p.walking.detour)
+        self.assertFalse(set(self.p.walking.detour) & set(river))
+
     def test_the_next_wood_is_no_swamp(self):
         p = pilot(Game(pos=[12, 12, 0]))
         usual = p.game.do

@@ -206,6 +206,53 @@ class Household(unittest.TestCase):
             kitchen.cook_apart(True)
             self.assertEqual(wanted, [n for n in grabbed if "jug" in n])
 
+    def test_what_was_let_go_on_the_way_from_the_fire_is_fetched(self):
+        """On Aug 3 the heat of the fire made him let go of the load at the second step: it was called brought home, and he
+        went to the pond without a bottle, and slept for eleven hours with nothing to drink."""
+        kitchen, (x, y, z) = self.pilot.kitchen, self.game.s["pos"]
+        fire, store, said = [x, y, z], [x - 5, y, z], []
+        for slips, kept in (1, False), (9, True):
+            lies = {tuple(fire): ["gallon jug > 3.25L clean water (hot)", "2 x boiled egg (hot)", "4 x long stick"], tuple(store): []}
+            slip, load = [slips], []
+            self.pilot.game.ask = lambda line, lies=lies: {"items": [{"dx": 0, "dy": 0, "names": lies[tuple(self.game.s["pos"])]}]}
+            kitchen.foes.hostiles = lambda *_a: []
+            kitchen.game.state = lambda: self.game.s
+            kitchen.game.say = said.append
+            kitchen.notes.store_tile = lambda: store
+            kitchen.walking.to_floor = lambda at: self.game.s.update(pos=list(at))
+            kitchen.work.undisturbed = lambda line: True
+            kitchen.notes.at_base = lambda: True
+            kitchen.walking.grab = lambda names, _to, load=load: load.append(names.split(", "))
+
+            def let_go(slip=slip, lies=lies, load=load):
+                slip[0] -= 1
+                if slip[0] < 0:
+                    gone = [n for n in lies[tuple(fire)] if "stick" not in n]
+                    lies[tuple(store)] += gone
+                    lies[tuple(fire)] = ["4 x long stick"]
+            kitchen.walking.let_go = let_go
+            kitchen.notes.trips["at_fire"] = fire
+            said.clear()
+            kitchen.from_fire()
+            self.assertEqual(kept, "at_fire" in kitchen.notes.trips)
+            self.assertEqual(not kept, any("brought home" in n and "gallon jug" in n for n in said))
+            self.assertIn("did not come along from the fire place: gallon jug, boiled egg (hot)", said)
+
+    def test_the_heat_of_the_fire_does_not_end_a_haul(self):
+        for dragged, answer in (("jug", None), "act IGNORE"), (None, "act YES"):
+            asked = []
+
+            def ask(line, asked=asked):
+                asked.append(line)
+                return {"ok": True, "category": "DEFAULTMODE"} if line.startswith("act") or line == "state" else {
+                    "ok": True, "category": "CANCEL_ACTIVITY_OR_IGNORE_QUERY", "menu": "asks: You are overheating! Stop moving items?"}
+            self.pilot.game.ask, self.pilot.walking.dragged = ask, dragged
+            self.pilot.walking.gait = lambda: None
+            self.pilot.game.question = lambda _r: ""
+            self.pilot.guard.settle = lambda _line, r: r
+            self.pilot.game.do("goto @1,1")
+            self.assertIn(answer, asked)
+
     def test_no_trip_for_water_while_it_stands_at_the_fire(self):
         water = self.pilot.water
         water.notes.trips["at_fire"] = water.notes.base_tile()
