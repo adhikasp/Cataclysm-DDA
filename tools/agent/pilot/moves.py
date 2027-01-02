@@ -171,6 +171,9 @@ def wait(f, t):
 @move
 def approach(f, t):
     c = t.foes[0]
+    # where only one can reach him he lets them come: behind his own window he "walked up" to a zombie, which meant out of it
+    if t.sides == 1 and f.ignored <= 2 and not f.guns.AFAR.search(c["name"]):
+        return
     if not t.near and (2 < c["dist"] <= 12 or f.ignored > 2) and not t.crawls:  # at 2 m, waiting gives the first blow and climbs no window
         yield "approach", f"walk up to the {c['name']}, {c['dist']} m away", lambda: f.game.do(f"goto {c['dx']} {c['dy']} 1 3")["ok"]
 
@@ -179,7 +182,7 @@ def approach(f, t):
 def narrow_place(f, t):
     if t.gap and not t.crawls:
         yield "narrow_place", f"{t.gap[0]} steps to a narrow place where only one of them can reach you at a time", \
-            lambda: f.walking.steps_to(t.s, t.gap[1:], 15)
+            lambda: f.walking.press_on(t.gap[1:], 15)
 
 
 @move

@@ -135,9 +135,12 @@ class House(Part):
         if here <= 1:
             return here, None
         theirs, best = self.spread(s, starts), None
+        # he has to be there first, not by a step more: two steps from the door of his den, with the zombie three from it, he "had
+        # no narrow place" and ran out of the house to six others
+        pace = max([1, *(self.foes.pace(c) for c in foes if c["dist"] <= 6)])
         for (x, y), n in self.spread(s, [(0, 0)]).items():
             if not 0 < n <= 14 or best and n >= best[0] or (x, y) in starts or \
-                    s["map"][y + ry][x + rx] not in ".`',!$" or theirs.get((x, y), 99) <= n + 1:
+                    s["map"][y + ry][x + rx] not in ".`',!$" or theirs.get((x, y), 99) <= n * pace:
                 continue
             if self.behind_opening(s, starts, x, y) or \
                     self.sides(theirs, x, y) <= 4 and self.sides(self.spread(s, starts, (x, y)), x, y) == 1:
@@ -552,10 +555,10 @@ class House(Part):
         """Through that door, and shut it at once. Not tried again soon if it fails: what came in with us has to be fought."""
         before, self.combat.sheltered = self.combat.sheltered, self.sky.hours(self.game.state())
         with self.walking.hurry(run):
-            if not self.walking.steps_to(self.game.state(), behind, steps):
+            if not self.walking.press_on(behind, steps):
                 return False
         s = self.game.state()
-        if s["outside"] and s["pos"][:2] != list(behind):  # stopped on the way by the sight of one more: looked at anew from here
+        if s["pos"][:2] != list(behind):  # stopped on the way by the sight of one more: looked at anew from here
             self.combat.sheltered = before
             return True
         if s["pos"][:2] == list(behind) and not any((s["pos"][0] + c["dx"], s["pos"][1] + c["dy"]) == door[:2]

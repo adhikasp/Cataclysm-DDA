@@ -50,6 +50,69 @@ class AFight(unittest.TestCase):
         t.away = next((k for k in fight.AWAY if k in t.options), None)
         return fight, t
 
+    def test_behind_his_window_he_lets_them_come(self):
+        """Aug 6: "approach" had him open the next window to climb out to a zombie."""
+        for there in (False, True):
+            rows = [list("." * 41) for _ in range(41)]
+            for x in range(18, 25):
+                for y in range(17, 24):
+                    rows[y][x] = "#" if x in (18, 24) or y in (17, 23) else "."
+            rows[20][20] = "@"
+            rows[20][24] = "'"
+            if there:  # a step behind it, and not in the middle of the room
+                rows = [row[3:] + list("...") for row in rows]
+            t = self.turn({"dist": 7, "dx": 7, "dy": 0}, outside=False, map=["".join(r) for r in rows])[1]
+            self.assertEqual(there, "approach" not in t.options, t.options)
+            self.assertIn("wait", t.options)
+
+    def near_his_den(self, *foes):
+        """A room with the door of the small den in its north wall, three steps from him; open to the south."""
+        rows = [list("." * 41) for _ in range(41)]
+        for y in range(14, 27):
+            for x in (15, 25):
+                rows[y][x] = "#"
+        for x in range(15, 26):
+            rows[18][x] = rows[14][x] = "#"
+        for y in range(14, 19):
+            rows[y][19] = rows[y][22] = "#"
+        rows[18][20] = "'"
+        rows[20][20] = "@"
+        return self.turn(*foes, outside=False, map=["".join(r) for r in rows])
+
+    def test_the_door_of_the_den_is_a_narrow_place_with_one_close_behind_him(self):
+        """Aug 6: two steps from it, the zombie three: it was no longer offered, and he ran out of the house to six others."""
+        foes = {"dist": 2, "dx": 2, "dy": 1, "pace": .9}, {"name": "acidic zombie", "dist": 6, "dx": -4, "dy": 6, "pace": .9}
+        t = self.near_his_den(*foes)[1]
+        self.assertIn("narrow_place", t.options)
+        self.assertLess(t.gap[2], self.g.s["pos"][1])
+        t = self.near_his_den({"dist": 2, "dx": 1, "dy": -1, "pace": .9}, foes[1])[1]
+        self.assertFalse(t.gap and t.gap[0] <= 3, "that one is there before him")
+
+    def walk_with_newcomers(self, dist):
+        """Seven steps, and after every second one more zombie comes into view at that distance."""
+        pos, legs = self.g.s["pos"], []
+
+        def steps_to(s, to, _steps):
+            left = to[0] - s["pos"][0]
+            step = min(left, 2)
+            self.g.s["pos"] = [s["pos"][0] + step, *pos[1:]]
+            self.g.s["creatures"] = [{**c, "dx": c["dx"] - step} for c in self.g.s["creatures"]]
+            self.p.walking.refused = ""
+            if left > 2:
+                self.g.s["creatures"].append({**ZOMBIE, "dist": dist, "dx": -dist, "dy": 9 * len(legs)})
+                self.p.walking.refused = "a new hostile came into view: zombie"
+            legs.append(step)
+            return True
+        self.p.walking.steps_to, self.g.s["creatures"] = steps_to, []
+        self.assertTrue(self.p.walking.press_on([pos[0] + 7, pos[1]], 9))
+        return sum(legs)
+
+    def test_what_comes_into_view_far_off_does_not_stop_him_short_of_his_door(self):
+        self.assertEqual(7, self.walk_with_newcomers(24))
+
+    def test_what_comes_into_view_close_by_does(self):
+        self.assertEqual(2, self.walk_with_newcomers(6))
+
     def by_his_window(self, kind):
         """Outside, two steps from a window of a small house."""
         rows = [list("." * 41) for _ in range(41)]

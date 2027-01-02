@@ -52,6 +52,30 @@ class Walking(Part):
         self.refused = r.get("error", "") or r.get("stopped", "")
         return r["ok"] and r["pos"] != s["pos"]
 
+    def press_on(self, pos, steps):
+        """Those steps to cover close by, although more of them come into view far off on the way. Two zombies at 22 and 24 m stopped
+        him three steps from the door of his den, each was thought about anew, and then the one behind him had caught up."""
+        s, moved = self.game.state(), False
+        for _ in range(4):
+            ok, now = self.steps_to(s, pos, steps), self.game.state()
+            moved = moved or ok
+            left = max(abs(pos[0] - now["pos"][0]), abs(pos[1] - now["pos"][1]))
+            if not left or now["pos"] == s["pos"] or "came into view" not in self.refused or \
+                    any(c["dist"] <= 2 * left + 4 for c in self.newcomers(s, now)):
+                break
+            s = now
+        return moved
+
+    def newcomers(self, before, now):
+        """The enemies of the state @p now that were not in view in the one @p before."""
+        def at(s):
+            return [(c["name"], s["pos"][0] + c["dx"], s["pos"][1] + c["dy"], c) for c in self.foes.hostiles(s, 60)]
+        old, new = at(before), []
+        for name, x, y, c in at(now):
+            same = next((o for o in old if o[0] == name and max(abs(o[1] - x), abs(o[2] - y)) <= 6), None)
+            old.remove(same) if same else new.append(c)
+        return new
+
     def unfinished(self, s):
         """Before each leg of a walk: nothing of his is left behind here. @return whether that took him anywhere."""
         if self.settling or not self.away(s) or not self.loose.near(s) and self.gear.sees_by_night(s):
