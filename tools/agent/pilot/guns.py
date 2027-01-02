@@ -300,10 +300,14 @@ class Guns(Part):
         return re.sub(r"^(?:[|\\/.+]+\s)+", "", name)  # the game puts a hard space there
 
     def best_shot(self, aims, foes, options):
-        """The surest aim there is time for before the first of them arrives."""
+        """The surest aim there is time for before the first of them arrives. With time for none that is likely to hit it is the
+        quickest that is: six rounds went at a dog three metres off at one chance in ten each, and it bit all the same."""
         time = 100 * (foes[0]["dist"] - 1) / max(.1, self.foes.pace(foes[0]))
-        ready = [m for m in aims if f"shoot_{m.lower()}" in options and (aims[m][0] <= time or len(aims) == 1)]
-        ready = ready or [min((m for m in aims if f"shoot_{m.lower()}" in options), key=lambda m: aims[m][0])]
+        offered = [m for m in aims if f"shoot_{m.lower()}" in options]
+        ready = [m for m in offered if aims[m][0] <= time or len(aims) == 1]
+        if max((aims[m][1] for m in ready), default=0) < self.NO_BETTER:
+            likely = [m for m in offered if aims[m][1] >= self.NO_BETTER]
+            ready = [min(likely, key=lambda m: aims[m][0])] if likely else ready or [min(offered, key=lambda m: aims[m][0])]
         return "shoot_" + max(ready, key=lambda m: (aims[m][1], -aims[m][0])).lower()
 
     def spray(self, foe):

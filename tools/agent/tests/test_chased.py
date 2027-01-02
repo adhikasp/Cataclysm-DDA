@@ -64,6 +64,17 @@ class Chased(test_fight.AFight):
             self.assertNotIn("the gun falls", texts["shoot_current"])
             self.assertEqual("shoot_current", self.p.guns.best_shot(t.aims, t.foes, texts)) if warned else None
 
+    def test_no_rounds_are_thrown_at_what_they_hardly_hit(self):
+        """Aug 16: an acidic zombie dog three metres off, six snap shots at 8 to 12 in a hundred, one graze."""
+        dog = [{"dist": 3, "speed": 105, "name": "acidic zombie dog"}]
+        offers = dict.fromkeys(("shoot_current", "shoot_regular", "shoot_careful"), "")
+        self.p.foes.pace = lambda _foe: 1.5
+        for snap, regular, best in ((8, 46, "regular"), (48, 100, "current"), (8, 20, "careful"), (24, 100, "regular")):
+            aims = {"Current": (30, snap, ""), "Regular": (360, regular, ""), "Careful": (520, 72, "")}
+            self.assertEqual("shoot_" + best, self.p.guns.best_shot(aims, dog, offers), (snap, regular))
+        aims = {"Current": (30, 8, ""), "Regular": (360, 20, "")}
+        self.assertEqual("shoot_current", self.p.guns.best_shot(aims, dog, offers))
+
     def test_while_the_gas_blinds_it_the_rifle_comes_out(self):
         fight, t = self.armed({**COP, "dist": 1, "dx": 1, "dy": 0})
         self.assertNotIn("draw_gun", t.options)  # not with its baton in his face

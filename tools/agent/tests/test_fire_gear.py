@@ -131,6 +131,19 @@ class Acorns(unittest.TestCase):
         self.assertEqual(2, len(self.left(2, 0)))
 
 
+class Picked(unittest.TestCase):
+    def test_what_lies_there_in_numbers_is_asked_for_by_its_bare_name(self):
+        """Aug 16: "take 20 x wild herbs" was "not there: x wild herbs", and so were eggs and mushrooms, five hundred times."""
+        p, asked = pilot(Game()), []
+        p.game.ask = lambda _cmd, *_a: {"category": "DEFAULTMODE", "messages": ["You harvest: wild herbs."]}
+        p.game.do = lambda cmd: asked.append(cmd) or {"items": [{"names": ["20 x wild herbs", "3 x painted turtle egg (fresh)"]}]}
+        p.game.state = lambda: {"pos": [500, 500, 0]}
+        p.gear.heed_room = lambda _r: None
+        p.wilds.worth_taking = lambda names: names
+        self.assertTrue(p.wilds.pick_plant([501, 500]))
+        self.assertEqual(["take wild herbs", "take painted turtle egg"], asked[1:])
+
+
 class Bags(unittest.TestCase):
     """Jul 31: the first stalk of a cattail, 60 cm long, fitted in no bag, and he went home from a bank full of roots."""
 

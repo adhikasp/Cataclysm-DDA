@@ -141,7 +141,8 @@ class Foes(Part):
 
     @staticmethod
     def short(name):
-        return re.split(r" [>(\[]", re.sub(r"^[^\w]+", "", name))[0].replace(",", " ")
+        """The bare name. The count goes too: "take 3 x sparrow egg" was "not there" to the game five hundred times over."""
+        return re.split(r" [>(\[]", re.sub(r"^[^\w]*(?:\d+ x )?[^\w]*", "", name))[0].replace(",", " ")
 
     def guarded(self, s, foe):
         """Where a turret or its searchlight stands, others do: no way leads past there again."""
