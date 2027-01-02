@@ -57,7 +57,8 @@ class Refuge(Part):
     def beaten(self, s):
         """Whether blows fall on that door, whatever was decided about them. The game names no direction for what he could see
         from where he sits, and from a shut room that is its own door."""
-        return self.house.in_den(s) and not self.foes.hostiles(s, 8) and self.foes.hammered(s, 2)[0] >= Hammered.HERE
+        return self.house.in_den(s) and not self.foes.hostiles(s, 8) and self.foes.hammered(s, 2)[0] >= Hammered.HERE and \
+            not self.house.doorless(s)
 
     def kept_in(self, s):
         """The same, where the house is a refuge at all: not on the way, nor with an enemy in the room already."""
@@ -233,7 +234,7 @@ class Hammered(State):
     def able(self, now):
         """Whether he could open the door to them: in the light, and not hurt."""
         return not now.dark and self.sky.between(now.s, self.FROM, self.TO) and self.house.in_den(now.s) and \
-            not self.refuge.plight(now.s) and self.body.worst_hp(now.s) >= 3
+            not self.refuge.plight(now.s) and self.body.worst_hp(now.s) >= 3 and not self.house.doorless(now.s)
 
     def act(self, now):
         self.refuge.answered = now.hours
