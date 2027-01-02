@@ -117,6 +117,17 @@ class Choice(unittest.TestCase):
         self.menu(acorns).consume(False)
         self.assertIn("acorns", self.took[0])
 
+    def test_the_starving_go_on_with_acorns_when_only_peckish(self):
+        """Underweight, 376 kcal the day before, 16 pounds of acorns at his feet: the first bite made "Peckish" of
+        "Famished" and the meal was over."""
+        acorns = ("16.4lbs of acorns", 85, -5, -20, False)
+        for feeling, little, eaten in (("Underweight", True, 1), ("Underweight", False, 0), ("Normal", True, 0)):
+            k = self.menu(acorns, hunger="Peckish")
+            k.game.state = lambda now={**k.game.state(), "weight_feeling": feeling}: now
+            k.body.ate_little = lambda s, little=little: little
+            k.consume(False)
+            self.assertEqual(len(self.took), eaten, (feeling, little))
+
     def test_raw_water_is_still_drunk_when_there_is_no_other(self):
         self.menu(("water (10L)", 0, 50, 0, False)).consume(True)
         self.assertIn("water", self.took[0])

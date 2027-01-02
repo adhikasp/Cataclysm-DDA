@@ -421,7 +421,7 @@ class Kitchen(Part):
             return None
         if not drink and "eckish" in s["hunger"]:  # who is too light takes sugar too, but no raw flour
             spoons = [a for a in spoons if thin and a[0] > 0 or light and not re.search("flour|starch", a[1])]
-        if not drink and "eckish" in s["hunger"]:
+        if not drink and "eckish" in s["hunger"] and not (light and poor):  # one bite calms the stomach, 300 kcal a day do not feed him
             best, grudged = [a for a in best if a[0] > 0], []
         if drink and best:  # even pond water is worth more than eggs
             spoons = []
