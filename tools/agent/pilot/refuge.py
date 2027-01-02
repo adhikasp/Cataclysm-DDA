@@ -75,7 +75,7 @@ class Recovering(State):
     WATER, FOOD = 1.5, 2  # litres and portions: with less he has to be let out while he can still walk
 
     def start(self):
-        self.was, self.asked, self.counted, self.short = None, -99, -99, None
+        self.was, self.asked, self.counted, self.short, self.night = None, -99, -99, None, True
 
     def wanted(self, now):
         return self.refuge.kept_in(now.s)
@@ -100,11 +100,15 @@ class Recovering(State):
                  "worse than half an hour ago" if self.was is not None and hp < self.was else
                  "parched or starving" if re.search("dehydr|parched|starv", s["thirst"] + s["hunger"], re.I) and self.body.lacking else self.count(now))
         self.was = hp
-        if worse and now.hours - self.asked >= self.AGAIN:
+        fell, self.night = self.sky.dark(s) and not self.night, self.sky.dark(s)  # what had to wait for the dark is asked at once
+        if worse and (fell or now.hours - self.asked >= self.AGAIN):
             self.asked = now.hours
             options = {"stay": "stay in the den and rest on: until he is dehydrated the lost blood comes back, about an eighth of a grave loss in three hours",
                        "go": f"he may leave the house for {self.refuge.LET_OUT} hours"}
             dry = bool(re.search("dehydr|parched", s["thirst"], re.I))  # from here on no blood comes back
+            if dry and not self.night:
+                options["stay"] = (f"rest on in the den until dark, {21.5 - self.sky.clock(s):.0f} hours from now, and ask again then: no blood comes back "
+                                   "without water, but thirst kills only after days, and in the dark few see him")
             # by day they see him from 40 m, and he outruns nobody: a few hours of thirst until dark cost less than that
             due = dry and self.sky.dark(s) or "parched" in s["thirst"].lower()
             if self.water.water_known() and (dry or "of water" in worse):

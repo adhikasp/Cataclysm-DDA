@@ -523,7 +523,9 @@ class Body(Part):
         if news:
             self.game.say("nothing at hand against: " + ", ".join(news))
         dying = [w for w in failed - full if re.search("dehydr|parched|starv", w, re.I)]
-        if dying and not self.walking.away(s) and not self.water.boiling and now - self.begged > 3:  # he would wait at home until it kills him
+        if dying and not self.walking.away(s) and not self.water.boiling and now - self.begged > 3 and \
+                not self.refuge.kept_in(s):  # badly hurt, `Recovering` asks, which knows about waiting for the dark
+            # he would wait at home until it kills him
             self.begged = now
             dry = self.water.water_known() and not re.search("starv", " ".join(dying), re.I)
             if self.mind.handback("dying", f"{', '.join(dying)}, and nothing at home against it",

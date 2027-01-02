@@ -122,6 +122,19 @@ class Waiting(unittest.TestCase):
         self.assertEqual([True], self.trips)
         self.assertIsNone(p.refuge.kept_in(p.game.state()))  # the fence is open for the walk
 
+    def test_dehydrated_by_day_he_is_told_of_the_dark_and_asked_again_when_it_falls(self):
+        """Deaths 6 and 7: sent out for water by day, in shock. The nearer question of `needs` knew only now or never."""
+        g = Game(**{**SHOCK, "thirst": "Dehydrated"})
+        g.minutes = 20.5 * 60
+        p = pilot(g)
+        p.notes.den_file.write_text("[99, 94, 0]")
+        p.water.water_left, p.kitchen.food_left, p.water.water_known = lambda: 0, lambda: 9, lambda: True
+        asked = []
+        p.mind.handback = lambda kind, why, options, _text="", rule=None: asked.append((kind, rule, options["stay"])) or ["stay", 1]
+        p.refuge.sit_out(2)
+        self.assertEqual([("recovering", "stay"), ("recovering", "water")], [a[:2] for a in asked])
+        self.assertIn("until dark", asked[0][2])
+
     def test_unwatched_he_goes_for_water_only_when_no_blood_comes_back_any_more(self):
         self.recovering(0, thirst="Very thirsty")
         self.assertEqual("stay", self.ruled[0])

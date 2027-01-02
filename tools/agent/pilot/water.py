@@ -313,6 +313,7 @@ class Water(Part):
                 if not tried:
                     self.notes.keep_save()
                 here = state["pos"]
+                self.gear.goggles(self.sky.dark(state, -0.5))
                 far = (x // 24 - here[0] // 24, y // 24 - here[1] // 24)
                 if far != (0, 0):
                     self.walking.go(f"{far[0]} {far[1]}")
