@@ -207,6 +207,7 @@ class People(Part):
     def regroup(self, names):
         """A companion who comes along falls behind on a long walk, or stands before a fence: let them catch up, for two minutes
         at most, then walk back to where they were seen last. Who is not there either is noted, and fetched on a trip."""
+        names = [n for n in names if "lost" not in self.notes.trips["people"][n]]  # waited for in vain, further back
         late = self.wait_for(names, 12) if names else []
         for name in late:
             s, known = self.game.state(), self.notes.trips["people"][name]
@@ -222,6 +223,15 @@ class People(Part):
                     continue
             known["lost"] = self.sky.hours(self.game.state())
             self.game.say(f"{name} fell behind and did not catch up")
+
+    def fell_behind(self, r):
+        """Long before the end of a walk the game stops it for a companion who drops back: to wait there still helps."""
+        for name, x, y in re.findall(r"^(.+) falls behind, \d+ m away at @(-?\d+),(-?\d+)", r.get("stopped", "")):
+            if known := self.notes.trips["people"].get(name):
+                s = self.game.state()
+                self.welcome(s)
+                known["last"] = [int(x), int(y), s["pos"][2]]
+                self.regroup([name])
 
     def whereabouts(self, name):
         """The game's own list of followers tells on which map tile each of them is, and how they are. The place where one

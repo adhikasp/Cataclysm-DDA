@@ -48,6 +48,51 @@ class LeftBehind(unittest.TestCase):
         self.assertIn("lost", self.known)
         self.assertEqual(1, self.people.mouths())
 
+    def walk(self, goal="2 22"):
+        """Sep 5: twelve minutes through a wood in one go, and she was five map tiles from home when he looked round at the end."""
+        x, y = self.here[:2]
+
+        def hears(line):
+            if line.startswith("travel") and self.game.s["creatures"]:
+                self.friend(dist=16, dx=-16)
+            if line == "act pause 10":
+                self.friend(dist=2, dx=-2)
+        self.hears, answer = hears, self.pilot.game.do
+
+        def do(line):
+            r = answer(line)
+            return {**r, "ok": True, "stopped": f"{NAME} falls behind, 16 m away at @{x - 16},{y}"} if line.startswith("travel") else r
+        self.pilot.game.do = do
+        return self.pilot.walking.travel(goal, self.pilot.game.state())
+
+    def test_who_drops_back_on_the_way_is_waited_for_there(self):
+        self.walk()
+        self.assertEqual(1, self.asked.count("act pause 10"))
+        self.assertNotIn("lost", self.known)
+
+    def test_he_looks_round_at_each_stretch_of_the_way_to_a_far_tile(self):
+        x, y, z = self.here
+        self.friend(dist=2, dx=-2)
+        waited = []
+        self.people.regroup = lambda names: waited.append((self.game.s["pos"][0] - x, names))
+
+        answer = self.pilot.game.do
+
+        def do(line):
+            if not line.startswith("goto"):
+                return answer(line)
+            self.game.s["pos"] = [min(self.game.s["pos"][0] + 60, x + 130), y, z]
+            return {"ok": True}
+        self.pilot.game.do = do
+        self.pilot.walking.on_and_on(f"@{x + 130},{y}")
+        self.assertEqual([(60, [NAME]), (120, [NAME])], waited)
+
+    def test_who_was_waited_for_in_vain_is_not_waited_for_again_at_the_end(self):
+        self.people.regroup([NAME])
+        self.asked.clear()
+        self.people.regroup([NAME])
+        self.assertEqual([], [a for a in self.asked if "pause" in a])
+
     def asleep(self, **more):
         """Sep 5: she lay beside the store and still "followed": he went up the stairs and out of the house without her."""
         self.friend(asleep=True, **more)

@@ -1178,6 +1178,8 @@ struct running_command {
     int hp = 0;
     // With how far away they were.
     std::map<const Creature *, int> hostiles;
+    // For travel: the companions who set out with him, and have not fallen behind yet.
+    std::vector<character_id> party;
     std::string category;
     tripoint_abs_ms pos;
     bool moving = false;
@@ -1459,6 +1461,38 @@ std::string now_near( const Creature &c, const int dist )
     return string_format( "a hostile is now %d m away: %s", dist, plain( c.get_name() ) );
 }
 
+// Who comes along and is close by: one on guard, asleep or already far off is not waited for.
+std::vector<character_id> walking_party()
+{
+    std::vector<character_id> result;
+    const tripoint_abs_ms pos = get_avatar().pos_abs();
+    for( const npc &person : g->all_npcs() ) {
+        if( person.is_player_ally() && person.is_walking_with() && !person.in_sleep_state() &&
+            person.posz() == pos.z() && rl_dist( person.pos_abs(), pos ) <= 12 ) {
+            result.push_back( person.getID() );
+        }
+    }
+    return result;
+}
+
+// Companions lose the way once they see him no more, and a wood hides him ten steps off: for hours of walking nobody would
+// notice. Said once for each of them on one walk, with the place, as he looks back in time.
+std::string falls_behind( running_command &cmd )
+{
+    const tripoint_abs_ms pos = get_avatar().pos_abs();
+    for( auto it = cmd.party.begin(); it != cmd.party.end(); ++it ) {
+        const npc *const person = g->find_npc( *it );
+        if( !person || person->is_dead() || rl_dist( person->pos_abs(), pos ) <= 15 ) {
+            continue;
+        }
+        const tripoint_abs_ms at = person->pos_abs();
+        cmd.party.erase( it );
+        return string_format( "%s falls behind, %d m away at @%d,%d", plain( person->get_name() ), rl_dist( at, pos ),
+                              at.x(), at.y() );
+    }
+    return "";
+}
+
 // A walk asks for no command until it ends, so each turn: whether it hurts, whether one has come into view
 // close by, and whether one it knows of has come much nearer.
 void watch_the_way( running_command &cmd )
@@ -1480,6 +1514,9 @@ void watch_the_way( running_command &cmd )
         } else if( much_nearer( dist, known->second ) ) {
             cmd.stopped = now_near( *c, dist );
         }
+    }
+    if( cmd.stopped.empty() ) {
+        cmd.stopped = falls_behind( cmd );
     }
     if( !cmd.stopped.empty() ) {
         u.omt_path.clear();
@@ -2280,6 +2317,9 @@ wait_result travel( const std::string &line, const std::vector<std::string> &wor
     running_command cmd;
     cmd.name = "travel";
     cmd.target_omt = to;
+    if( !u.in_vehicle ) {
+        cmd.party = walking_party();
+    }
     cmd.note = string_format( "to %s, %d map tiles of %s",
                               overmap_buffer.ter( to )->get_name( overmap_buffer.seen( to ) ),
                               static_cast<int>( path.size() ) - 1, driving ? "driving" : u.in_vehicle ?
