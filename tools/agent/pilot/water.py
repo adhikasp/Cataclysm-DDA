@@ -33,7 +33,7 @@ class Water(Part):
         sizes = {}
         for line in lines:
             if m := re.match(r"\W*(?:\w )?\W*(?:\d+ )?([a-z].*?)\s{2,}([\d.]+) L", line):
-                if not re.search(r"\bpan|\bpot\b|tin can|coffee|organi|duffel", m[1]):
+                if not re.search(r"\bpan|\bpot\b|tin can|kit box|coffee|organi|duffel", m[1]):
                     sizes[m[1]] = float(m[2])
         if sizes and self.game.choose(re.escape(max(sizes, key=sizes.get).removesuffix("s")), self.game.ask("act DOWN")):
             return self.game.ask("state")
