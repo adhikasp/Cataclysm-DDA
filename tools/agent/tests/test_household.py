@@ -56,6 +56,10 @@ class Household(unittest.TestCase):
         offered[0]()
         self.assertEqual(set(), self.standing)
         self.assertNotIn("cook_later", fire.notes.trips)
+        self.standing.add((x - 60, y))  # not seen from the fire place, only from the west side of the house
+        fire.stock_wood()
+        self.assertEqual(set(), self.standing)
+        self.assertNotIn("treeless", fire.notes.trips)
         fire.stock_wood()  # no tree is left
         self.assertEqual([], [1 for text, _do in fire.wood_rounds() if "young trees" in text])
 
