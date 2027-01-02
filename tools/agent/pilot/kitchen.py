@@ -380,6 +380,8 @@ class Kitchen(Part):
         best, spoons, grudged = [], [], []
         glasses = [h for h in self.notes.trips.get("glasses", []) if now - 6 < h <= now]
         parched = re.search("dehydr|parched|very", s["thirst"], re.I)  # seltzer and beer quench as well as water
+        dry = re.search("dehydr|parched", s["thirst"], re.I)
+        starved = re.search("famish|starv", s["hunger"], re.I)
         for name, kcal, quench, joy, soon in found:
             if re.search(self.TOXIC_RAW, name):
                 continue
@@ -394,6 +396,10 @@ class Kitchen(Part):
                 if raw and self.water.boiling:
                     continue
                 best.append((quench / 5 + joy - 60 * strong - 30 * awake - 20 * raw, name))
+            elif drink and dry and 0 < quench < 10 and not strong:  # no drink in the house: ten raw eggs hold most of a glass
+                spoons.append((quench, name))
+            elif dry and quench < 0 and not starved:  # acorns and crackers take the last water out of him
+                continue
             elif not drink and kcal >= (40 if soon else 50) and quench < 40 and not strong:
                 best.append((kcal / 25 + joy + 10 * soon + min(quench, 0) / 4 + self.wholesome(name), name))
             elif not drink and kcal >= 15 and -10 < quench < 40 and joy > (-10 if light else -6) and not strong:  # bitter greens feed too
@@ -408,6 +414,8 @@ class Kitchen(Part):
             spoons = [a for a in spoons if thin and a[0] > 0 or light and not re.search("flour|starch", a[1])]
         if not drink and "eckish" in s["hunger"]:
             best, grudged = [a for a in best if a[0] > 0], []
+        if drink and best:  # even pond water is worth more than eggs
+            spoons = []
         liked = [a for a in best if a[0] > 0]  # then small bites, and last what tastes awful: bitter acorns fill, at a price
         order = [sorted(part, reverse=True) for part in (liked, spoons, [a for a in best if a[0] <= 0] + grudged)]
         names = [name for part in order for _score, name in part]

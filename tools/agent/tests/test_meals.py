@@ -43,8 +43,8 @@ class Meals(unittest.TestCase):
 
 
 class Choice(unittest.TestCase):
-    def menu(self, *found):
-        game = Game(hunger="Famished", thirst="Thirsty", morale=10)
+    def menu(self, *found, hunger="Famished", thirst="Thirsty"):
+        game = Game(hunger=hunger, thirst=thirst, morale=10)
         p = pilot(game)
         p.kitchen.pantry = lambda: (list(found), 0, {"category": "INVENTORY"})
         self.took = []
@@ -60,6 +60,18 @@ class Choice(unittest.TestCase):
 
     def test_raw_water_is_still_drunk_when_there_is_no_other(self):
         self.menu(("water (10L)", 0, 50, 0, False)).consume(True)
+        self.assertIn("water", self.took[0])
+
+    def test_raw_eggs_when_dried_out_with_nothing_to_drink(self):
+        eggs, acorns = ("7 skink eggs", 3, 4, -8, True), ("18lbs of acorns", 85, -5, -20, False)
+        k = self.menu(acorns, eggs)
+        self.assertIsNone(k.consume(True))
+        self.assertEqual(self.took, [])  # merely thirsty: the eggs are for cooking
+        k = self.menu(acorns, eggs, hunger="Peckish", thirst="Dehydrated")
+        k.consume(True)
+        k.consume(False)
+        self.assertEqual(["eggs" in t for t in self.took], [True])  # and no acorns on top of it
+        self.menu(eggs, ("water (1L)", 0, 50, 0, False), thirst="Dehydrated").consume(True)
         self.assertIn("water", self.took[0])
 
     def test_what_the_game_warns_of_does_not_end_the_meal(self):
