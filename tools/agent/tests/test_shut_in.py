@@ -76,6 +76,17 @@ class Heard(unittest.TestCase):
                     self.assertNotIn("same locked house", dict(asked)["hungry"])
 
 
+    def test_very_thirsty_he_may_go_to_the_store_of_a_whole_and_quiet_house(self):
+        """Aug 10: something had been near an hour before; he sat there very thirsty, with canned fruit eight steps off."""
+        asked = []
+        self.p.mind.judge = lambda key, about, *_more: asked.append(key) or "wait"
+        for said, hole, asks in (((), None, True), ((f"9:55:00 AM {GROAN}",), None, False), ((), [90, 100], False)):
+            with self.subTest(said=said, hole=hole):
+                asked.clear()
+                self.g.said, self.p.house.breach = said, lambda hole=hole: hole
+                self.p.body.stays_in(self.p.game.state(), "Very thirsty")
+                self.assertEqual(asks, "hungry" in asked)
+
     def walks(self):
         return [line for line in self.g.asked if line.startswith(("goto", "travel"))]
 

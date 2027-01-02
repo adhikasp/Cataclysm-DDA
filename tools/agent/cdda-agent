@@ -488,8 +488,13 @@ def main():
         seen = json.loads(cache.read_text())
     except (OSError, ValueError):
         seen = {}
+    from pilot.hand import noted, with_looks
     lines = [by_hand(line) for line in lines]
-    for line, r in zip(lines, ask(lines)):
+    asked = [(line, False) for line in lines] if pilot_alive() else with_looks(lines)  # a running pilot has its own notes in memory
+    for (line, own), r in zip(asked, ask([line for line, _own in asked])):  # all in one go: a second caller would wait for this one
+        if own:
+            noted(STATE, r)
+            continue
         if len(lines) > 1:
             print(f"== {line}")
         print(json.dumps(r, ensure_ascii=False) if raw else

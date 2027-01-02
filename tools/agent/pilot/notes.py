@@ -9,6 +9,16 @@ from .skills import skill
 from .tables import danger_of
 
 
+def lying(seen, look):
+    """Put into `seen` what a look shows, for the autopilot as well as for what is done by hand."""
+    cx, cy, cz = look["center"]
+    for dx in (-1, 0, 1):  # what lay within reach and is not listed any more has been taken or burned
+        for dy in (-1, 0, 1):
+            seen.pop(f"{cx + dx},{cy + dy},{cz}", None)
+    for i in look["items"]:
+        seen[f"{cx + i['dx']},{cy + i['dy']},{cz}"] = i["names"] + i.get("inside", [])
+
+
 class Notes(Part):
     """What is remembered between skills: places, dangers, people, and where home is."""
 
@@ -103,12 +113,8 @@ class Notes(Part):
         self.post_file.write_text(json.dumps(self.game.do("state")["pos"]))
 
     def note_items(self, look):
+        lying(self.seen, look)
         cx, cy, cz = look["center"]
-        for dx in (-1, 0, 1):  # what lay within reach and is not listed any more has been taken or burned
-            for dy in (-1, 0, 1):
-                self.seen.pop(f"{cx + dx},{cy + dy},{cz}", None)
-        for i in look["items"]:
-            self.seen[f"{cx + i['dx']},{cy + i['dy']},{cz}"] = i["names"] + i.get("inside", [])
         for f in look.get("features", []):  # a water heater stood two rooms from the den of a man who dried out
             if re.search(self.water.TANK, f["name"]):
                 self.trips.setdefault("tanks", {}).setdefault(f"{cx + f['dx']},{cy + f['dy']},{cz}", [f["name"], None])

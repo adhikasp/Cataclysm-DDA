@@ -455,6 +455,18 @@ class Water(Part):
                 f"{self.foes.who_is_about()} was near it in the last two hours"
                 if 0 <= now - self.notes.trips.get("stalked", -99) < 2 else None)
 
+    def bottles_seen(self):
+        """[(what it is, how to fetch it)]: full bottles of clean water seen and left somewhere. They need neither empties nor a
+        fire, and yet the question where to get water never named the three that stood next door."""
+        out, home = [], [p // 24 for p in self.notes.base_tile()[:2]]
+        spots = self.looting.food_seen().items()
+        for (x, y), lots in sorted(spots, key=lambda a: max(abs(a[0][0] - home[0]), abs(a[0][1] - home[1]))):
+            full = [n for _x, _y, names in lots for n in names if re.search(self.PURE, n)]
+            if full and len(out) < 2 and not self.places.avoided(x, y) and (facts := self.places.way_facts(x, y)):
+                out.append((f"fetch the full bottles seen there, clean already and {self.counted([{'names': full}]):.1f} L in all: "
+                            f"{', '.join(full)[:120]}; {facts}", lambda x=x, y=y, lots=lots: self.looting.fetch_from(x, y, lots)))
+        return out
+
     def fetch_water(self):
         if not self.walking.away(self.game.state()):  # else he is on the way already, with the jugs
             if self.notes.trips.get("at_fire"):
@@ -480,13 +492,15 @@ class Water(Part):
         home = (hx // 24, hy // 24)
         risk = {(x, y): self.foes.met(home, [(x // 24 - home[0], y // 24 - home[1])], now) for _much, x, y, _z in spots}
         stock = self.water_left()  # counted here: counting means walking to the store
+        bottles = {} if self.walking.away(self.game.state()) else {f"bottles_{i + 1}": a for i, a in enumerate(self.bottles_seen())}
         for tried in range(4):
             px, py, _pz = self.game.state()["pos"]  # out there already, what lies near him counts, not what lies near home
             left = sorted((-min(10, much) / (3 + max(abs(x - px), abs(y - py)) / 24) / (1 + risk[x, y] / 5), x, y)
                           for much, x, y, z in {s[1:]: s for s in spots}.values()  # the amount seen there, if one was
                           if z in (0, hz) and not self.places.avoided(x // 24, y // 24) and not self.notes.owned(x, y)
                           and not 0 <= now - failed.get(f"{x},{y}", -99) <= (2 if self.desperate else 24))
-            if not left:
+            bottles = {} if tried else bottles
+            if not left and not bottles:
                 if tried:
                     break
                 raise Stop("no water known, look at toilets, tubs and streams with `search`")
@@ -504,13 +518,19 @@ class Water(Part):
                     f"wait with it, {stock:.1f} L of clean water are left, {self.glasses(False) / 4:.1f} L of raw water "
                     "wait to be boiled, and about 2 L are drunk a day")
             near = next((k for k, (x, y) in names.items() if (x // 24, y // 24) == home), None)  # no trip, nothing to weigh up
-            told = "" if near or not names else self.house.about(state)
+            told = "" if near or not (names or bottles) else self.house.about(state)
             if told and self.house.put_off and not self.walking.away(state):  # seen only now, while he shut the doors
                 self.not_among_them(state, self.house.put_off)
             first = near or self.mind.judge("water", told, "Where should the survivor fetch water now?" +
                                (" The last place gave none, and the survivor is still out there." if tried else ""),
+                               {k: what for k, (what, _do) in bottles.items()} |
                                {k: "fetch water there: " + facts[at] for k, at in names.items()} | ({} if self.settled and not tried else {"wait": wait}),
-                               "water_1" if self.desperate or stock < 1 and not tried else "wait", up=True) if names else "wait"
+                               next(iter([*bottles, *names])) if self.desperate or stock < 1 and not tried else "wait",
+                               up=True) if names or bottles else "wait"
+            if first in bottles:
+                self.game.say("to the full bottles that were seen")
+                bottles[first][1]()
+                break
             if first not in names:
                 self.game.say("the water waits")
                 self.notes.trips["water_waits"] = now
