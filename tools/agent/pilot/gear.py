@@ -394,6 +394,37 @@ class Gear(Part):
             self.game.ask("key ESC")
         return marked
 
+    HOLDERS = {"holster": "gun", "sheath": "blade", "scabbard": "blade"}
+
+    @skill("quick_draw")
+    def quick_draw(self):
+        """The pocket gun in a holster and the blade in a sheath, whatever of these he owns: from there they are out in half a
+        second, from the bottom of a pack not before the first bites."""
+        refused = self.notes.trips.setdefault("not_in_holder", [])
+
+        def worn(holder):
+            """Those on the body, and the text of all the bags."""
+            kit = [str(line) for line in self.game.ask("inv").get("inventory", [])]
+            return [m for line in kit if (m := re.match(rf"(?!wielding)(?:[^\w\s]\S )?([^>\[]*\b{holder}\b[^>\[]*?)(?: >| \[)(0\.0 of )?", line))], "\n".join(kit)
+        for holder, kind in self.HOLDERS.items():
+            on, kit = worn(holder)
+            own = not on and re.search(rf"[>,:] (?:[^\w\s]\S )?([a-z ]*\b{holder})\b(?! \()", kit)
+            if own and self.game.ask(f"wear {own[1]}").get("ok"):
+                on, kit = worn(holder)
+            free = next((m[1] for m in on if m[2]), None)
+            if not free:
+                continue
+            things = [name for _n, name in self.guns.at_hand() if self.guns.SHORT.search(name)] if kind == "gun" else \
+                [self.guns.plain(name) for _worth, name, where, _cost in self.weapons() if where == "carried" and not re.search(GUN, name, re.I)]
+            held = self.guns.plain(self.game.state()["wielding"])
+            for thing in things[:3]:
+                if thing == held or [thing, free] in refused:
+                    continue
+                if self.put_into(thing, free) and f"{free} [0.0 of" not in str(self.game.ask("inv").get("inventory")):
+                    self.game.say(f"the {thing} is in the {free} now, quick to draw")
+                    break
+                refused.append([thing, free])  # too long, or not made for it: not asked before every trip
+
     def goggles(self, on):
         """Night vision shows a dark house and nobody sees it, unlike a lamp. Answers whether they are on."""
         def lit():

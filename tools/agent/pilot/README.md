@@ -102,7 +102,7 @@ so nothing is forgotten however the work ended.
 
 - *What does he keep on him?* The kit (`KIT` in `tables.py`: each thing with its reason and how many), what he wears and
   wields, the guns with rounds in them and what feeds them. At home everything else is put away (`stash`), and before a
-  trip what is missing is fetched (`pack`).
+  trip what is missing is fetched (`pack`). The pocket gun goes into a holster and the blade into a sheath (`quick_draw`).
 - *What does he take?* What is wanted or valuable, by worth for its weight. All fits: taken, no question. It does not:
   the poorer thing makes room for the better one; when something valuable is at stake and it is not clear which is
   better, the model is asked. One thing too many is no reason to go home: only a nearly full load is, or something
