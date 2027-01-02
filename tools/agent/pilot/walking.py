@@ -334,9 +334,7 @@ class Walking(Part):
         knows a field with a fence around it as shut, the short one finds the stretch of it that lies on the ground, but looks
         some forty steps ahead only. False if that leads nowhere, or was @p tried enough."""
         was = self.game.state()["pos"]
-        here, way = [p // 24 for p in was[:2]], self.game.do("route " + target).get("route") or []
-        if not way and re.fullmatch(r"-?\d+ -?\d+", target):  # no way that is clear of the marks: straight on
-            way = [[0, 0], [max(-1, min(1, int(d))) for d in target.split()]]
+        here, way = [p // 24 for p in was[:2]], self.route(target)
         if len(way) < 2 or not any(way[1]) or tried.count(step := (*here, *way[1])) > 2:
             return False
         tried.append(step)
@@ -364,12 +362,20 @@ class Walking(Part):
                 return True
         return False
 
+    def route(self, target):
+        """The map tiles of the game's way to @p target, counted from here. Straight on if none is clear of the marks: Aug 28, with
+        the pond next to him, no fence was noted for want of a way, and he walked up and down before the wire until he gave up."""
+        way = self.game.do("route " + target).get("route") or []
+        if not way and re.fullmatch(r"-?\d+ -?\d+", target):
+            way = [[0, 0], [max(-1, min(1, int(d))) for d in target.split()]]
+        return way
+
     def fenced(self, target):
         """Note that the next map tile toward @p target cannot be walked into from this one; False if that is known."""
         s = self.game.state()
         x, y = (p // 24 for p in s["pos"][:2])
-        way = self.game.do("route " + target).get("route") or []
-        if len(way) < 2:
+        way = self.route(target)
+        if len(way) < 2 or not any(way[1]):
             return False
         self.barred = x + way[1][0], y + way[1][1]
         edge, now = sorted([[x, y], [x + way[1][0], y + way[1][1]]]), self.sky.hours(s)
