@@ -69,9 +69,12 @@ class Recorder:
         said = " / ".join(r.get("messages") or [])
         menu = r.get("menu")
         title = str(menu.get("title") or menu.get("text") or "") if isinstance(menu, dict) else ""
+        if r.get("category") == "YESNO" and r.get("windows"):  # what the game asks, without frame and buttons
+            title = re.sub(r"\(Case Sensitive\)|\[Y\]es.*|[|>│]|\s+", lambda m: " ", " ".join(map(str, r["windows"][-1].get("lines", []))))
+            title = "asks: " + re.sub(" +", " ", title).strip()
         out = {"s": self.now.get("s"), "clock": self.now.get("clock"), "do": line[:200], "by": on_behalf(), "pos": self.now.get("pos"), **changed,
                "took": self.now["s"] - before if before is not None and now.get("s") is not None else None, "wrong": wrong and str(wrong)[:200],
-               "said": said[-300:], "menu": title[:80] or (r.get("category") if r.get("category", "DEFAULTMODE") != "DEFAULTMODE" else ""),
+               "said": said[-300:], "menu": title[:160] or (r.get("category") if r.get("category", "DEFAULTMODE") != "DEFAULTMODE" else ""),
                "looks": self.looks}
         self.looks = 0
         self.write(**{k: v for k, v in out.items() if v or k in changed or k == "took" and v is not None})
@@ -211,7 +214,7 @@ def told(r, by):
     if "ill" in r:
         what += f"  ({', '.join(r['ill']) or 'nothing wrong'})"
     if r.get("menu"):
-        what += f"  menu: {r['menu'][:50]}"
+        what += f"  menu: {r['menu'][:160]}"
     if r.get("wrong"):
         what += f"  ✗ {r['wrong'][:120]}"
     if r.get("said"):

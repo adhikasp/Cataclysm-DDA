@@ -391,6 +391,8 @@ class Body(Part):
         lean = near and not 0 <= now - self.notes.trips.get("dined", -99) < 4 and self.lean(s)
         if lean:
             self.notes.trips["dined"] = now
+        HUNGRY = "hungry|famish|starv" + ("|peckish" if self.thin(s) else "")
+        drank, came_hungry = False, re.search(HUNGRY, s["hunger"], re.I)  # one glass of water, and the game no longer calls him hungry
         for _ in range(20 if lean else 12):
             s = self.game.state()
             if self.foes.hostiles(s, 15) and self.combat.fight() != "alone":
@@ -398,8 +400,8 @@ class Body(Part):
             wants = []
             if re.search("thirst|dehydr|parched", s["thirst"], re.I):
                 wants.append((s["thirst"], DRINK))
-            if re.search("hungry|famish|starv" + ("|peckish" if self.thin(s) else ""), s["hunger"], re.I):
-                wants.append((s["hunger"], FOOD))
+            if re.search(HUNGRY, s["hunger"], re.I) or came_hungry and wants and not re.search("full|engorged", s["hunger"], re.I):
+                wants.append((s["hunger"] or "came hungry", FOOD))
             elif lean and self.lean(s):
                 wants.append((s["hunger"] or "ate little these days", FOOD))
             if re.search(self.BAD_PAIN, s["pain"], re.I) and self.sky.dose_due(s):
@@ -407,7 +409,10 @@ class Body(Part):
             wants = [w for w in wants if w[0] not in failed]
             if not wants:
                 break
+            if drank and len(wants) > 1 and wants[1][1] is FOOD:  # by turns: water alone fills the stomach
+                wants.insert(0, wants.pop(1))
             why, options = wants[0]
+            drank = options is DRINK
             if options is DRINK and 0 <= now - self.notes.trips.get("dry_house", -99) < 6 and self.water.water_left() < .2:
                 failed.add(why)  # the kitchen was looked through and holds nothing to drink: no need to walk or ask
                 continue

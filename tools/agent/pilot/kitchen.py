@@ -42,13 +42,15 @@ class Kitchen(Part):
     def eat_up(self):
         """Eat and drink what is at hand until the stomach is full."""
         self.notes.at_base()
-        had = []
+        had, drink, hungry = [], False, False
         for _ in range(12):
             s = self.game.state()
-            drink = bool(re.search("thirst|dehydr|parched", s["thirst"], re.I))
+            hungry = hungry or re.search("hungry|famish|starv", s["hunger"], re.I)  # a glass of water takes the word away, not the hunger
+            thirsty = bool(re.search("thirst|dehydr|parched", s["thirst"], re.I))
+            drink = thirsty and not (drink and hungry)  # by turns: water alone fills him
             if self.foes.hostiles(s, 15) or re.search("full|engorged", s["hunger"], re.I):
                 break
-            if not (got := self.consume(drink) or drink and self.consume(False)):
+            if not (got := self.consume(drink) or thirsty and self.consume(not drink)):
                 break
             had.append(got)
         self.game.say("ate up: " + (", ".join(had) or "nothing at hand"))
@@ -290,14 +292,15 @@ class Kitchen(Part):
     def crack_nuts(self):
         """Nuts in the shell feed nobody: twenty at a time are cracked on a large rock or a bench vise."""
         self.notes.trips["anvil"] = anvil = any(self.at_hand(a) for a in self.ANVIL)
-        while anvil and (n := self.at_hand(self.NUTS)) >= 20:
-            try:
-                self.crafts.make("Handful of shelled hickory nuts")
-            except Stop as e:
-                self.game.say(str(e))
-                break
-            if self.at_hand(self.NUTS) >= n:
-                break
+        with self.gear.lamp_at_home():
+            while anvil and (n := self.at_hand(self.NUTS)) >= 20:
+                try:
+                    self.crafts.make("Handful of shelled hickory nuts")
+                except Stop as e:
+                    self.game.say(str(e))
+                    break
+                if self.at_hand(self.NUTS) >= n:
+                    break
 
     def rock_wanted(self):
         """An anvil for the nuts: one large rock, if none lies at home or is carried."""
@@ -374,7 +377,7 @@ class Kitchen(Part):
         if s.get("morale", 0) < 5:  # what tastes good lifts the mood, and what is hated presses it down further
             found = [(name, kcal, quench, 2 * joy, soon) for name, kcal, quench, joy, soon in found]
         self.too_full = False
-        best, spoons = [], []
+        best, spoons, grudged = [], [], []
         glasses = [h for h in self.notes.trips.get("glasses", []) if now - 6 < h <= now]
         parched = re.search("dehydr|parched|very", s["thirst"], re.I)  # seltzer and beer quench as well as water
         for name, kcal, quench, joy, soon in found:
@@ -395,13 +398,20 @@ class Kitchen(Part):
                 best.append((kcal / 25 + joy + 10 * soon + min(quench, 0) / 4 + self.wholesome(name), name))
             elif not drink and kcal >= 15 and -10 < quench < 40 and joy > (-10 if light else -6) and not strong:  # bitter greens feed too
                 spoons.append((kcal / 25 + joy, name))
+            elif not drink and kcal >= 15 and -10 < quench < 40 and not strong:
+                grudged.append((kcal / 25 + joy, name))
         if not drink and today > 3500:  # hunger comes back sooner than the body needs anything
             self.game.close()
             self.too_full = True
             return None
         if not drink and "eckish" in s["hunger"]:  # who is too light takes sugar too, but no raw flour
             spoons = [a for a in spoons if thin and a[0] > 0 or light and not re.search("flour|starch", a[1])]
-        for _score, name in sorted(best or spoons, reverse=True)[:3]:  # sugar, sprinkles, flour: better than nothing
+        if not drink and "eckish" in s["hunger"]:
+            best, grudged = [a for a in best if a[0] > 0], []
+        liked = [a for a in best if a[0] > 0]  # then small bites, and last what tastes awful: bitter acorns fill, at a price
+        order = [sorted(part, reverse=True) for part in (liked, spoons, [a for a in best if a[0] <= 0] + grudged)]
+        names = [name for part in order for _score, name in part]
+        for name in names[:4]:
             if r.get("category") != "INVENTORY":
                 r = self.game.ask("act eat")
             first = len(self.game.messages)
@@ -418,7 +428,7 @@ class Kitchen(Part):
             if self.too_full:
                 self.game.close()
                 return None
-            r = {}
+            r = {}  # the game warned of it ("This is disgusting!"): never mind, there is other food
         self.game.close()
         return None
 
