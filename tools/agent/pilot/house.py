@@ -72,7 +72,7 @@ class House(Part):
                        key=lambda t: (abs(t[0] * to[1] - t[1] * to[0]), t))
         return x, y
 
-    def spread(self, s, starts, wall=None):
+    def spread(self, s, starts, *walls):
         """Steps from the nearest of @p starts to every tile on the map around us that can be walked to."""
         rx, ry = s["map_radius"]
         steps = dict.fromkeys(starts, 0)
@@ -81,7 +81,7 @@ class House(Part):
             for dx in (-1, 0, 1):
                 for dy in (-1, 0, 1):
                     n = x + dx, y + dy
-                    if n in steps or n == wall or abs(n[0]) > rx or abs(n[1]) > ry or \
+                    if n in steps or n in walls or abs(n[0]) > rx or abs(n[1]) > ry or \
                             s["map"][n[1] + ry][n[0] + rx] in self.BLOCKED:
                         continue
                     steps[n] = steps[x, y] + 1
@@ -228,44 +228,91 @@ class House(Part):
             else:
                 self.gaps.discard((x, y))
             self.game.say(f"door to the outside @{x},{y}: {why or 'shut'}")
-        if far := self.breach():
-            if far != self.notes.trips.get("breach"):
-                self.game.say(f"the house stands open: one can walk from here to @{far[0]},{far[1]} without a door")
-            self.notes.trips["breach"] = far
+        for x, y in self.breaches():
+            if [x, y] not in self.notes.trips.get("doors", []):  # those had their turn above
+                self.game.say(f"hole in the wall @{x},{y}{self.block(x, y)}")
+        if hole := self.breach():
+            if hole != self.notes.trips.get("breach"):
+                self.game.say(f"the house stands open at @{hole[0]},{hole[1]}: they walk in there without a door")
+            self.notes.trips["breach"] = hole
         else:
             self.notes.trips.pop("breach", None)
 
     def breach(self):
-        """Where one gets outside from the base through a hole in the walls, all doors being shut; or None."""
+        """The first hole in the walls, all doors being shut; or None."""
+        return next(iter(self.breaches()), None)
+
+    def breaches(self):
+        """Every tile where one gets in from outside without a door. Told the far end of the way out, a meadow, nobody could close it:
+        it is the narrow place on that way, the last before the open."""
         s, home = self.game.state(), self.notes.base_tile()
         px, py = s["pos"][:2]
         rx, ry = s["map_radius"]
         if not home or home[2] != s["pos"][2] or max(abs(home[0] - px), abs(home[1] - py)) > 6:
-            return None
-        inside = self.spread(s, [(0, 0)])
-        for x, y in inside:
-            if max(abs(x), abs(y)) >= min(18, rx, ry) and s["map"][y + ry][x + rx] != " ":
-                return [px + x, py + y]
+            return []
+
+        def solid(x, y):
+            return abs(x) <= rx and abs(y) <= ry and s["map"][y + ry][x + rx] in '#"+FV'
+
+        holes = []
+        for _ in range(6):
+            inside = self.spread(s, [(0, 0)], *holes)
+            at = far = next(((x, y) for x, y in inside if max(abs(x), abs(y)) >= min(18, rx, ry) and s["map"][y + ry][x + rx] != " "), None)
+            if not far:
+                break
+            while inside[at] and not (solid(at[0] - 1, at[1]) and solid(at[0] + 1, at[1]) or solid(at[0], at[1] - 1) and solid(at[0], at[1] + 1)):
+                at = min(((at[0] + a, at[1] + b) for a in (-1, 0, 1) for b in (-1, 0, 1) if (at[0] + a, at[1] + b) in inside), key=inside.get)
+            if not inside[at]:  # a whole wall is gone
+                holes.append(far)
+                break
+            holes.append(at)
         for f in self.game.ask("look 14 window").get("features", []):  # on the map one without glass looks like any other
             if re.search("empty window|window frame|broken", f["name"]) and \
                     any((f["dx"] + a, f["dy"] + b) in inside for a in (-1, 0, 1) for b in (-1, 0, 1)):
-                return [px + f["dx"], py + f["dy"]]
-        return None
+                holes.append((f["dx"], f["dy"]))
+        return [[px + x, py + y] for x, y in holes]
+
+    def heavy_things(self, s):
+        """What nobody climbs over, as (x, y, name): in sight, and if nothing is, in the rooms the map shows furniture in."""
+        def here():
+            look = self.game.do("look 12")
+            cx, cy = look["center"][:2] if look.get("center") else self.game.state()["pos"][:2]
+            return [(cx + f["dx"], cy + f["dy"], f["name"]) for f in look["features"] if re.search(self.HEAVY, f["name"], re.I)
+                    and [cx + f["dx"], cy + f["dy"]] not in self.notes.trips.get("doors", [])]  # that one fills a gap already
+        if some := here():
+            return some
+        (px, py, _z), (rx, ry) = s["pos"], s["map_radius"]
+        rooms = self.spread({**s, "map": [row.replace("+", "'") for row in s["map"]]}, [(0, 0)], *((x - px, y - py) for x, y in self.breaches()),
+                            *((x - px, y - py) for x, y in self.notes.trips.get("doors", [])))
+        marks = sorted((n, x, y) for (x, y), n in rooms.items() if n < 25 and "F" in {
+            s["map"][y + b + ry][x + a + rx] for a in (-1, 0, 1) for b in (-1, 0, 1) if abs(x + a) <= rx and abs(y + b) <= ry})
+        been = []
+        for _n, x, y in marks:
+            if all(max(abs(x - a), abs(y - b)) > 3 for a, b in been):
+                been.append((x, y))
+                self.game.do(f"goto @{px + x},{py + y} indoors")
+                if some := here():
+                    return some
+        return []
 
     def block(self, x, y):
         """Drag the nearest thing that nobody climbs over into that gap; answers how it went."""
         s = self.game.state()
         px, py = s["pos"][:2]
-        some = [f for f in self.game.do("look 12")["features"] if re.search(self.HEAVY, f["name"], re.I)
-                and [px + f["dx"], py + f["dy"]] not in self.notes.trips.get("doors", [])]  # that one fills a gap already
+        tried = self.notes.trips.setdefault("too_heavy", {})  # with an arm that hurts today it may move tomorrow
+        now = self.sky.hours(s)
+        some = [f for f in self.heavy_things(s) if not 0 <= now - tried.get(f"{f[0]},{f[1]}", -99) < 12]
         if some:  # nothing is dragged onto a heap
             self.walking.clear_tile(x, y, (px, py))
-        for f in sorted(some, key=lambda f: ("cabinet" not in f["name"], abs(px + f["dx"] - x) + abs(py + f["dy"] - y)))[:4]:
+        for fx, fy, name in sorted(some, key=lambda f: ("cabinet" not in f[2], abs(f[0] - x) + abs(f[1] - y)))[:4]:
             try:
-                self.push(f"@{px + f['dx']},{py + f['dy']}", f"@{x},{y}")
-                return f", blocked with the {f['name']}"
+                self.push(f"@{fx},{fy}", f"@{x},{y}")
+                return f", blocked with the {name}"
             except Stop as e:
-                self.game.say(f"could not block it with the {f['name']}: {str(e)[:160]}")
+                self.game.say(f"could not block it with the {name}: {str(e)[:160]}")
+                if self.foes.hostiles(self.game.ask("state"), 8):  # that one is not to blame
+                    return ", left open: they are coming"
+                tried[f"{fx},{fy}"] = now
         return " and nothing to block it with"
 
     @unguarded
@@ -300,10 +347,10 @@ class House(Part):
         x, y = door[0] - px + rx, door[1] - py + ry
         return 0 <= y < len(s["map"]) and 0 <= x < len(s["map"][y]) and s["map"][y][x] == "'"
 
-    def shelter(self, s):
-        """The nearest door with room behind it, as (steps, door, the tile behind), or None."""
+    def shelters(self, s):
+        """The doors with room behind them, as (steps, door, the tile behind), the den first and then the nearest."""
         rx, ry = s["map_radius"]
-        steps, best = self.spread(s, [(0, 0)]), None
+        steps, found = self.spread(s, [(0, 0)]), []
         px, py = s["pos"][:2]
         doors = self.game.ask("look 9 door").get("features", [])
         if door := self.den_door(s, doors):  # a room of its own, without windows
@@ -312,27 +359,34 @@ class House(Part):
             # on the very tile it is a shelter only while its door stands open
             if (0 if self.ajar(s, door) else 1) <= steps.get(at, 99) <= 12 and \
                     all(max(abs(c["dx"] - at[0]), abs(c["dy"] - at[1])) > 1 for c in s["creatures"]):
-                return steps[at], door, tuple(den[:2])
+                yield steps[at], door, tuple(den[:2])
         for f in doors:
             x, y = f["dx"], f["dy"]
             if not re.search(r"\bdoor", f["name"], re.I) or re.search("lock|garage|glass|broken|frame", f["name"], re.I):
                 continue
             for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
                 front, behind = (x + dx, y + dy), (x - dx, y - dy)
-                n = steps.get(front, 99)
-                if n <= 7 and (not best or n + 2 < best[0]) and max(map(abs, behind)) <= min(rx, ry) and \
+                if (n := steps.get(front, 99)) <= 7 and max(map(abs, behind)) <= min(rx, ry) and \
                         s["map"][behind[1] + ry][behind[0] + rx] in ".`',!$ ":
-                    best = n + 2, (px + x, py + y, f["name"]), (px + behind[0], py + behind[1])
-        return best
+                    found.append((n + 2, (px + x, py + y, f["name"]), (px + behind[0], py + behind[1])))
+        yield from sorted(found, key=lambda d: d[0])
+
+    def shelter(self, s):
+        """The first of them, or None."""
+        return next(self.shelters(s), None)
 
     def hideout(self, s, foes, run=False):
-        """The door of `shelter` if he is through and has shut it before any of @p foes is there, or None. From inside, the doors
-        to the street are no shelter."""
-        if not (found := self.shelter(s)) or not s["outside"] and list(found[1][:2]) in self.notes.trips.get("doors", []):
-            return None
-        x, y = found[1][0] - s["pos"][0], found[1][1] - s["pos"][1]
+        """The first of the `shelters` that he is through and has shut before any of @p foes is there, or None. From inside, the
+        doors to the street are no shelter. One of them nearer to the first door once meant that no other was looked at, and he
+        ran out into the street, to six more."""
+        street = [] if s["outside"] else self.notes.trips.get("doors", [])
         pace = .5 if run else 1
-        return found if all(max(abs(x - c["dx"]), abs(y - c["dy"])) - found[0] * self.foes.pace(c) * pace > 1 for c in foes) else None
+        for n, door, behind in self.shelters(s):
+            x, y = door[0] - s["pos"][0], door[1] - s["pos"][1]
+            if list(door[:2]) not in street and all(
+                    max(abs(x - c["dx"]), abs(y - c["dy"])) - n * self.foes.pace(c) * pace > 1 for c in foes):
+                return n, door, behind
+        return None
 
     def haven(self, s, foes, run=False):
         """The nearest door of his own house that he is through and has shut before any of @p foes is there, like `shelter`, or None.
@@ -460,13 +514,40 @@ class House(Part):
             {"in": "leave it all and go inside until it is over", "stay": "go on working"}, "in") == "in"
         return self.sheltering
 
+    def map_with(self, spot, goal):
+        """The state beside @p spot, its map wide enough for the way to @p goal: what lies beyond the edge is looked at from there."""
+        def beside(tile):
+            self.game.do(f"goto @{tile[0]},{tile[1]} 1")
+            s = self.game.state()
+            if (by := self.foes.hostiles(s, 8)) and max(abs(a - b) for a, b in zip(tile, s["pos"])) > 1:
+                raise Stop(f"not now: the {by[0]['name']} is {by[0]['dist']} m away")
+            return s
+
+        s, more = beside(spot), None
+        far = [abs(g - p) + 3 for g, p in zip(goal, s["pos"])]
+        if far[0] > s["map_radius"][0] or far[1] > s["map_radius"][1]:
+            more = beside(goal)
+            s = beside(spot)
+        if not more:
+            return s
+        (px, py, _z), wide = s["pos"], [max(a, b) for a, b in zip(far, s["map_radius"])]
+
+        def glyph(x, y):
+            for one in (s, more):  # where we stand now is right in the first
+                rx, ry = one["map_radius"]
+                cx, cy = px + x - one["pos"][0] + rx, py + y - one["pos"][1] + ry
+                if 0 <= cx <= 2 * rx and 0 <= cy <= 2 * ry and one["map"][cy][cx] != " ":
+                    return "." if one is more and one["map"][cy][cx] == "@" else one["map"][cy][cx]
+            return " "
+        return {**s, "map_radius": wide, "map": ["".join(glyph(x, y) for x in range(-wide[0], wide[0] + 1))
+                                                 for y in range(-wide[1], wide[1] + 1)]}
+
     @skill("push TILE TILE")
     @unguarded  # he has to let go of it first
     def push(self, start, end, *full):
         """Drag the furniture on @x,y to another tile, by a way found on the map: to block a gap, or clear one."""
         spot, goal = (tuple(int(n) for n in t.lstrip("@").split(",")) for t in (start, end))
-        self.game.do(f"goto {start} 1")
-        s = self.game.state()
+        s = self.map_with(spot, goal)
         (px, py, _z), (rx, ry) = s["pos"], s["map_radius"]
 
         # the map shows ourselves where we stand, not the stool below us
