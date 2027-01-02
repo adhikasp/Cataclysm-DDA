@@ -31,6 +31,7 @@ class Combat(Part):
         self.held_at = (0, 0, 0)  # where the count of being held up began
         self.shied = []  # (name, metres) of those he turned back from on this way, and that did not come after him
         self.fled = None  # from whom he got away in the last fight, and where they were: {who, at, hour}
+        self.outmatched = -99  # the hour when he last had to leave before somebody stronger
         self.weighed = 0  # the odds at which it was last decided to go on
         self.weighed_at = 0  # and how far off the nearest was
         self.killed = 0
@@ -114,6 +115,8 @@ class Combat(Part):
                  f"(model {self.mind.decider.said} {self.mind.decider.sure:.0%})")
         if odds > 1:
             self.foes.beware(s, foes)
+            if stance == "leave":
+                self.outmatched = self.sky.hours(s)
         return stance, True
 
     def leaving(self, s):
@@ -128,6 +131,16 @@ class Combat(Part):
             dead = " ".join(m for m in fight.news() if fight.DEAD.search(m))
             if left := [c for c in fight.seen_at if c[0] not in dead]:
                 self.fled = {"who": ", ".join(sorted({c[0] for c in left})), "at": [c[1:] for c in left], "hour": self.sky.hours(s)}
+
+    def chased(self, s, within=20):
+        """Those he just got away from, when they come into sight again: they are on his track, and the head start is what he has."""
+        if not self.fled or not 0 <= self.sky.hours(s) - self.fled["hour"] < .5:
+            return []
+        return [c for c in self.foes.hostiles(s, within) if c["name"] in self.fled["who"].split(", ")]
+
+    def outdone(self, s):
+        """Whether he had to leave before somebody stronger in the last half hour: out of sight, they are still about."""
+        return 0 <= self.sky.hours(s) - self.outmatched < .5
 
     def lurks_at(self, s, x, y, clear=8):
         """Whether those he just got away from were last seen near that tile."""

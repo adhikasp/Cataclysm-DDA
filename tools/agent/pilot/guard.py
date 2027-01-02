@@ -97,7 +97,7 @@ class Guard(Part):
             for _ in range(self.ROUNDS):  # one that flies or runs is back before the wounds are seen to
                 self.drive_off()
                 s = self.game.state()
-                if self.threats(s):
+                if self.threats(s) or self.combat.chased(s):
                     continue
                 worse = self.body.unfit(s)
                 if worse and not before:
@@ -116,7 +116,7 @@ class Guard(Part):
 
     def drive_off(self):
         """Fight them, or whatever else is decided; at home the dead are seen to as well, or they get up again in the house."""
-        how = self.combat.fight(self.NEAR)
+        how = self.combat.fight(20 if self.combat.chased(self.game.state()) else self.NEAR)
         s = self.game.state()
         near = self.foes.hostiles(s, self.NEAR)
         self.leave_alone(self.foes.hostiles(s) if how == "alone" else ())
