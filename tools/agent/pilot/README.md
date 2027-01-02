@@ -79,10 +79,16 @@ No part has to look out for enemies or ask who is watching: the guard and the mi
 | | |
 |---|---|
 | how it runs | `pilot` puts the parts together, `part` is what they have in common, `skills` the commands, `game` one command in and one answer out, `machine` the loop, `days` the states, `guard` danger on the way, `mind` who decides, `notes` what is remembered, `loose` unfinished business, `work` long actions, `tables` what things are |
-| danger | `foes` who is about and how strong, `combat` the encounter, `fight` one fight turn by turn, `moves` what can be done in a turn, `guns` firearms, sprays and stun guns |
+| danger | `refuge` where the badly hurt stay and recover, `foes` who is about and how strong, `combat` the encounter, `fight` one fight turn by turn, `moves` what can be done in a turn, `guns` firearms, sprays and stun guns |
 | himself | `inventory` what he carries, takes and drops, `body` wounds, breath, pain and sleep, `care` clean, fed, rested and in good spirits, `gear` worn, wielded and carried, `learning` skills, `people` other survivors |
 | the house | `house` doors and walls, `kitchen`, `fire`, `water`, `crafts` making, building and taking apart |
 | outside | `errands` which trip and how it went, `walking`, `places` the map, `looting`, `hunting`, `wilds` wild food, `sky` time, light and weather |
+
+## Why did that happen?
+
+Everything is written down as it goes: each command, which part asked for it, what the game answered, each decision and what was
+noted. `cdda-agent why` shows the last of it, `cdda-agent why 2h` the last two hours of game time, `cdda-agent why 1h PATTERN` only
+what fits. After a death the whole last stretch lies in `death-DATE-TIME.txt` in the state folder: read that before replaying anything.
 
 ## A video of it
 

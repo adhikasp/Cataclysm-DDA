@@ -15,6 +15,7 @@ class Walking(Part):
     WALKS = ("narrow_place", "over_fence", "indoors", "go_home", "walk_away", "run_away")
     WAY_IN = re.compile(r"closed .*door|locked|window with(out)? curtains|boarded up (door|window)")
     WIRE = "more likely than not a cut of 1 to 10 points, less what the clothes hold off"
+    DAZED = 40  # times 15 turns he waits for a stun to pass before he walks anyway
     LINKS = "chain link fence"
 
     def start(self):
@@ -87,6 +88,16 @@ class Walking(Part):
         """Run or walk, as it should be now; asked before every walk, as the game keeps what was set last."""
         if self.game.ask("state").get("move_mode", wanted := "run" if self.hurried else "walk") != wanted:
             self.game.ask("act toggle_run")
+
+    def steady(self):
+        """Stunned, each step goes off in a random direction: stand still until that has passed, unless somebody comes."""
+        for _ in range(self.DAZED):
+            s = self.game.ask("state")
+            if "Stunned" not in str(s.get("effects")) or self.foes.hostiles(s, 15):
+                break
+            r = self.game.ask("act pause 15")
+            if not r["ok"] or self.game.ask("state")["since_start"] == s["since_start"]:
+                break  # a question is open, or something else holds up the time
 
     def away(self, s):
         """Whether the house is not right here."""
@@ -606,7 +617,7 @@ class Walking(Part):
     def walk_rooms(self):
         """Look into the rooms of the house for wooden furniture, once in six hours; whether some is known now."""
         home, now = self.notes.base_tile(), self.sky.hours(self.game.state())
-        if not home or 0 <= now - self.notes.trips.get("rooms", -99) < 6 or self.body.bars(self.game.state()["stamina"]) < 3 or self.foes.hostiles(self.game.state(), 20):
+        if not home or self.refuge.kept_in(self.game.state()) or 0 <= now - self.notes.trips.get("rooms", -99) < 6 or self.body.bars(self.game.state()["stamina"]) < 3 or self.foes.hostiles(self.game.state(), 20):
             return False
         self.notes.trips["rooms"] = now
         tiles = [(x, y) for x, y, z in (map(int, k.split(",")) for k in self.notes.seen)

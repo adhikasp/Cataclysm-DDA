@@ -76,18 +76,19 @@ class Guard(Part):
             for _ in range(self.ROUNDS):  # one that flies or runs is back before the wounds are seen to
                 self.drive_off()
                 s = self.game.state()
-                if not self.threats(s):
+                if self.threats(s):
+                    continue
+                worse = self.body.unfit(s)
+                if worse and not before:
+                    raise Interrupted(f"{worse} after a fight")
+                if self.house.sheltering:
+                    raise Interrupted("sheltering")
+                if line.startswith("travel"):  # the walk itself goes on from wherever he is
+                    return {**s, "stopped": "a fight"}
+                if self.step_back(stood):
                     break
             else:
                 raise Interrupted("they keep coming")
-            worse = self.body.unfit(s)
-            if worse and not before:
-                raise Interrupted(f"{worse} after a fight")
-            if self.house.sheltering:
-                raise Interrupted("sheltering")
-            if line.startswith("travel"):  # the walk itself goes on from wherever he is
-                return {**s, "stopped": "a fight"}
-            self.step_back(stood)
         return self.game.do(line) if line.startswith("goto") else {**self.game.do("state"), "stopped": "a fight"}
 
     def drive_off(self):
@@ -104,13 +105,17 @@ class Guard(Part):
             self.combat.pulp(self.NEAR)
 
     def step_back(self, stood):
-        """To where the work was: every part counts on standing where it left off."""
+        """To where the work was: every part counts on standing where it left off. @return False if what he got away
+        from waits on the way: then it is met again, by now with a weapon in hand."""
         here = self.game.state()["pos"]
         if here == stood:
-            return
+            return True
         far = max(abs(a - b) for a, b in zip(here[:2], stood[:2]))
         if here[2] == stood[2] and far <= self.BACK:
             self.game.do(f"goto @{stood[0]},{stood[1]}")
-            if self.game.state()["pos"] == stood:
-                return
+            s = self.game.state()
+            if s["pos"] == stood:
+                return True
+            if self.threats(s):
+                return False
         raise Interrupted(f"driven off, {far} tiles away" if here[2] == stood[2] else "driven off to another floor")

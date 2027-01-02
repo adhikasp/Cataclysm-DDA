@@ -100,6 +100,8 @@ class Kitchen(Part):
 
     def cook(self, told=False):
         """Light the hearth beside the store, cook what is raw there, and boil water with what is left of the fire."""
+        if why := self.refuge.kept_in(self.game.state()):
+            raise Stop(f"no cooking: {why}")
         self.house.home()
         with self.gear.lamp_at_home(), self.gear.coat_off(self.gear.THICK):
             self.water.bring_water()

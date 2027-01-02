@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     from .notes import Notes
     from .people import People
     from .places import Places
+    from .refuge import Refuge
     from .sky import Sky
     from .walking import Walking
     from .water import Water

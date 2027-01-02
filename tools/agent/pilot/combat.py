@@ -16,11 +16,13 @@ class Combat(Part):
                "leave": "no fight: get away from them, or put a door or distance between",
                "pass_by": "take no notice of them and go on with the errand, keeping an eye on them"}
     LEAVING = {"over_fence", "walk_away", "run_away", "go_home", "indoors", "shut_door"}
+    BESIDE = 4  # tiles: a body no farther than this is smashed before he lies down
     STEPS = {(0, -1): "UP", (1, -1): "RIGHTUP", (1, 0): "RIGHT", (1, 1): "RIGHTDOWN", (0, 1): "DOWN",
              (-1, 1): "LEFTDOWN", (-1, 0): "LEFT", (-1, -1): "LEFTUP", (0, 0): "pause"}
 
     def start(self):
         self.cornered = False
+        self.burying = False
         self.facing = None  # the encounter that was last decided: who, how strong, and what to do about it
         self.holds = set()  # furniture that did not break
         self.aim = ""  # where the survivor is going, for whoever decides what to do about the enemies on the way
@@ -380,8 +382,8 @@ class Combat(Part):
 
     @skill("pulp [TILES]")
     @unguarded
-    def pulp(self, radius=12):
-        """Smash the corpses around, or they get up again."""
+    def pulp(self, radius=12, how=""):
+        """Smash the corpses around, or they get up again. @p how is added to each walk, as "indoors"."""
         failed = {}
         while True:
             look = self.game.do(f"look {radius} corpse of")
@@ -394,13 +396,27 @@ class Combat(Part):
                 break
             at = min(todo)[1]
             self.body.rest(20, 3, False)
-            r = self.game.do(f"goto @{at[0]},{at[1]}")
+            r = self.game.do(f"goto @{at[0]},{at[1]} {how}".strip())
             if r["ok"] and "stopped" not in r:
                 self.game.ask("act smash")
                 self.work.activity("act pause")
             failed[at] = failed.get(at, 0) + 1
         if failed:
             self.game.say(f"pulped the corpses on {len(failed)} tiles")
+
+    def lay_to_rest(self, pos):
+        """Before he lies down there: no body stays whole in the room or behind the next door. One got up beside him
+        while he rested, badly hurt, behind a door that he had shut on the two of them."""
+        if self.burying or self.foes.hostiles(self.game.state(), 8):
+            return
+        self.burying = True  # pulping takes breath, and a rest leads to the den
+        try:
+            self.pulp(self.BESIDE, "indoors")
+            s = self.game.state()
+            if s["pos"] != pos and s["pos"][2] == pos[2] and not self.foes.hostiles(s, 8):
+                self.walking.steps_to(s, pos, 20)
+        finally:
+            self.burying = False
 
     def obituary(self):
         """Mark where he died as a place to keep away from, with what stood there."""

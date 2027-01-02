@@ -5,6 +5,7 @@ import traceback
 from .loose import TAKEN_OFF
 from .machine import Chore, State
 from .part import Died, Part, Stop
+from .refuge import Recovering
 from .skills import skill
 
 
@@ -79,7 +80,7 @@ class Days(Part):
 
 def day():
     """What a day is made of, the most urgent first."""
-    return [Breath(), Parched(), Undressed(), Leftovers(), Overloaded(), Homeward(), Laden(), Hurt(), Hungry(),
+    return [Breath(), Recovering(), Parched(), Undressed(), Leftovers(), Overloaded(), Homeward(), Laden(), Hurt(), Hungry(),
             Chore("progress", lambda me, now: me.body.no_progress(now.s, now.clock)),
             Chore("health", lambda me, now: me.body.health_watch(now.s, now.clock)),
             Chore("dead weight", lambda me, now: me.gear.dead_weight(now.s)),
@@ -100,7 +101,8 @@ def day():
 
 def ready():
     """What comes before a single trip that was asked for."""
-    return [Breath(), Undressed(), Leftovers(), Overloaded(), Homeward(), Laden(), Hurt(), Hungry(), Chore("water", lambda me, now: me.water.water_low(), 2),
+    return [Breath(), Recovering(), Undressed(), Leftovers(), Overloaded(), Homeward(), Laden(), Hurt(), Hungry(),
+            Chore("water", lambda me, now: me.water.water_low(), 2),
             Chore("cooking", lambda me, now: me.kitchen.serve(), 2), Unready()]
 
 
@@ -354,7 +356,4 @@ class Wait(State):
         return "nothing else to do"
 
     def act(self, now):
-        self.game.ask("act wait")
-        self.game.ask("pick Wait a while")
-        if not self.work.activity("pick 1 hour" if self.minutes >= 60 else "pick 30 minutes"):
-            self.game.do("act pause 30")
+        self.work.wait(60 if self.minutes >= 60 else 30)

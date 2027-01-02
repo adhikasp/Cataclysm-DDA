@@ -99,6 +99,9 @@ def draw_gun(f, t):
 @move
 def take_weapon(f, t):
     plain = f.guns.plain
+    loaded = not t.jammed and any(rounds and plain(gun) in plain(t.s["wielding"]) for rounds, gun in t.guns)
+    if t.in_hand and loaded and t.near and t.odds > .6:
+        return  # a turn with neither hand free, next to one that can kill him
     if t.in_hand and f.weapon and plain(f.weapon) != plain(t.s["wielding"]) and not t.held and "take_weapon" not in f.useless:
         t.near_by = bool(f.game.ask(f"look 1 {plain(f.weapon)}").get("items"))
         if t.near_by or f.gear.carried(plain(f.weapon)):
@@ -167,6 +170,8 @@ def go_home(f, t):
 def walk_away(f, t):
     if t.can_leave and (places := f.house.way_out(t.s, t.slow)):
         close = [c for c in t.foes if c["dist"] <= 3 and f.foes.pace(c) >= .6]
+        if t.breath >= 1.5 and t.s.get("can_run", True) and any(c["dist"] <= 1 and f.foes.pace(c) >= .9 for c in close):
+            return  # at his heels from the first step on, and holds him at the second: at a run or not at all
         yield "walk_away", f"six steps away at a walk, ending {places[0][0]:.0f} m ahead of {'the slow ones' if len(t.slow) < len(t.foes) else 'them'}; " \
             "breath comes back slowly" + (f"; the {close[0]['name']} keeps up with a walk and takes hold again" if close else ""), \
             lambda: f.house.leave(t.s, places)
