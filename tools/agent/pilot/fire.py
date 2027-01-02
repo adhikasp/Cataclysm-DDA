@@ -9,7 +9,7 @@ class Fire(Part):
 
     HEARTH = "oven", "fireplace", "wood stove", "brazier", "fire ring"
     BILLETS = ("splintered wood", "small wood block", "straight stick", "stick")  # a fire burns all that lies in it, so these are counted out
-    FUEL = re.compile(r"(?:\|. |\\. |\|\\ )?(?:(\d+) x )?(splintered wood|small wood block|straight stick|stick|plank)\b")
+    FUEL = re.compile(r"(?:\|. |\\. |\|\\ )?(?:(\d+) x )?(splintered wood|small wood block|straight stick|stick|long stick|plank)\b")
     WOOD = BILLETS + ("long stick", "plank", "wooden panel")
     PLANKS = 12  # as many are dragged at once
 
@@ -173,7 +173,44 @@ class Fire(Part):
         self.notes.at_base()
         return gone or any(at not in self.combat.holds for at in self.notes.wooden(z))
 
-    def cut_tree(self, far=14):
+    def stock_wood(self, most=4):
+        """By day, before it is needed: break young trees around the fire place and drag what they give beside it."""
+        at, cut = self.notes.trips["hearth"], 0
+        with self.errands.meant():
+            try:
+                self.walking.to_floor(at)
+                self.work.undisturbed(f"goto @{at[0]},{at[1]} 1")
+                side = self.game.state()["pos"]
+                while cut < most and self.game.state()["pos"][2] == at[2] and self.cut_tree(back=False):
+                    cut += 1
+                    x, y, z = self.game.state()["pos"]
+                    for (a, b), lot in self.fuel_here(z, x, y).items():
+                        self.work.undisturbed(f"goto @{a},{b}")
+                        if self.game.state()["pos"][:2] == [a, b] and self.walking.grab(", ".join(lot), f"@{side[0]},{side[1]}").get("ok"):
+                            self.drag_to(side)
+                            self.walking.let_go()
+                            self.notes.note_items(self.game.do("look 3"))
+                    self.work.undisturbed(f"goto @{side[0]},{side[1]}")
+            except Died:
+                raise
+            except Stop as why:
+                self.game.say(f"cut short: {why}")
+        if not cut:
+            self.notes.trips["treeless"] = self.sky.hours(self.game.state())
+        self.house.home()
+        self.game.say(f"broke {cut} young trees; firewood at home now: {self.fuel_count(self.fuel(14, floors=True))}")
+
+    def fuel_here(self, z, x, y):
+        """Known wood within two steps of x,y."""
+        out = {}
+        for at, names in self.notes.seen.items():
+            a, b, c = map(int, at.split(","))
+            kinds = [m[2] for n in names if (m := self.FUEL.match(n)) and "burnt" not in n]
+            if c == z and max(abs(a - x), abs(b - y)) <= 2 and kinds:
+                out[a, b] = list(dict.fromkeys(kinds))
+        return out
+
+    def cut_tree(self, far=25, back=True):
         """Break the nearest young tree around the hearth under the open sky: sticks and splinters for the fire."""
         s = self.game.state()
         if not s.get("outside") or s.get("light") != "bright" or self.foes.hostiles(s, 20):
@@ -191,7 +228,8 @@ class Fire(Part):
             if any((look["center"][0] + g["dx"], look["center"][1] + g["dy"]) == at for g in look["features"]):
                 self.combat.holds.add(at)
                 continue
-            self.notes.at_base()
+            if back:
+                self.notes.at_base()
             return True
         return False
 
@@ -322,18 +360,21 @@ class Fire(Part):
 
     def fuel_count(self, lots):
         """How much that is to burn, a plank counts for three; a meal takes about five, an evening of cooking ten to twenty."""
-        return sum(n * (3 if kind == "plank" else 1) for lot in lots.values() for kind, n in lot.items())
+        return sum(n * (3 if kind in ("plank", "long stick") else 1) for lot in lots.values() for kind, n in lot.items())
 
     def wood_rounds(self):
         """Where wood was seen lying, when little is left at home, as (facts, what to call)."""
-        here = self.fuel_count(self.fuel(14))
-        lots = {at: lot for at, lot in self.fuel(110, 15).items() if not self.places.avoided(at[0] // 24, at[1] // 24)}
+        here, out = self.fuel_count(self.fuel(14, floors=True)), []
+        if self.notes.trips.get("hearth") and here < 20 and not 0 <= self.sky.hours(self.game.state()) - self.notes.trips.get("treeless", -99) < 48:
+            out.append((f"break young trees around the fire place at home, for firewood: only {here} pieces are left "
+                        "(without a fire no cooking and no boiled water); an hour or so, never more than 25 steps from the house", self.stock_wood))
+        lots = {at: {kind: n for kind, n in lot.items() if kind != "long stick"} for at, lot in self.fuel(110, 15).items() if not self.places.avoided(at[0] // 24, at[1] // 24)}
         for x, y in self.notes.trips.get("no_haul", []):  # planks that stuck there once, behind a window
             for at in [a for a in lots if max(abs(a[0] - x), abs(a[1] - y)) <= 2]:
                 lots[at].pop("plank", None)
         lots = {at: lot for at, lot in lots.items() if lot}
         if here >= 20 or not lots:
-            return []
+            return out
         hx, hy = self.notes.base_tile()[:2]
         far = lambda a, b: max(abs(a[0] - b[0]), abs(a[1] - b[1]))
         def brings(group):
@@ -342,7 +383,6 @@ class Fire(Part):
                 3 * min(self.PLANKS, sum(lot.get("plank", 0) for lot in group.values()))
 
         best = lambda at: brings({a: lot for a, lot in lots.items() if far(a, at) <= 12}) / (40 + far(at, (hx, hy)))
-        out = []
         while lots and len(out) < 2:
             mid = max(lots, key=best)
             group = {a: lot for a, lot in lots.items() if far(a, mid) <= 12}

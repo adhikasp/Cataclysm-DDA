@@ -2,7 +2,7 @@
 import json
 import re
 
-from .part import Part, Stop
+from .part import Died, Part, Stop
 from .skills import skill
 from .tables import plain_name, vitamin_table
 
@@ -129,6 +129,9 @@ class Kitchen(Part):
         if not at or not food and self.water.glasses(False) < 4 and not self.water.half_boiled() or not told and (
                 0 <= now - self.notes.trips.get("cook_later", -99) < 3 or self.fire.woodless()):
             return False
+        if self.sky.dark(s) and not self.notes.wooden(at[2]) and not self.fire.fuel_count(self.fire.fuel(25, floors=True)):
+            self.game.say("no cooking now: no wood at home, and trees are broken by day")
+            return False
         what = ", ".join(f"{n} {re.sub(r'[(].*?[)]', '', dish)}" for n, _raw, dish, _own in food) or "raw water to boil"
         if self.foes.hostiles(s, 20) or not told and self.mind.judge(
                 "cook", f"{s['time']}, {s.get('weather')}. {self.foes.describe(s, [])} The fire place is {max(abs(at[0] - s['pos'][0]), abs(at[1] - s['pos'][1]))} steps from the "
@@ -152,6 +155,7 @@ class Kitchen(Part):
                         names.append(plain.split(" > ")[0])
         store = self.notes.store_tile()
         self.walking.grab(", ".join(dict.fromkeys(names)), "@{},{}".format(*store))
+        broke = None
         try:
             self.walking.to_floor(at)
             self.work.undisturbed(f"goto @{at[0]},{at[1]} 1")
@@ -166,6 +170,10 @@ class Kitchen(Part):
                 self.game.say("the fire place is gone")
                 return True
             self.cook_on(f"@{at[0]},{at[1]}")
+        except Died:
+            raise
+        except Stop as e:
+            broke = e  # as for want of wood: what was carried there comes home first, or he sits at home without a bottle
         finally:
             # a way that is shut ends the round: nobody goes on his next trip with the larder in tow
             self.walking.let_go(there=not self.walking.dragged or self.game.state()["pos"] == store)
@@ -176,7 +184,14 @@ class Kitchen(Part):
             self.game.say("went in from the storm, the food stays at the fire for now")
             self.days.pass_time(60)
             self.notes.trips["cook_later"] = now - 2
-        self.from_fire()
+        try:
+            self.from_fire()
+        except Died:
+            raise
+        except Stop as e:
+            broke = broke or e
+        if broke:
+            raise broke
         return True
 
     def from_fire(self):

@@ -34,6 +34,34 @@ class Household(unittest.TestCase):
         self.assertTrue(self.pilot.fire.firewood())
         self.assertEqual({(110, 100)}, self.standing)
 
+    def test_wood_is_stocked_by_day_beside_the_fire_place(self):
+        fire, (x, y, z) = self.pilot.fire, self.game.s["pos"]
+        self.trees((x + 5, y), (x + 20, y))
+        fire.notes.trips["hearth"] = [x + 1, y, z]
+        fire.walking.to_floor = lambda _at: True
+        fire.house.home = lambda: None
+        offered = [do for text, do in fire.wood_rounds() if "young trees" in text]
+        self.assertEqual([fire.stock_wood], offered)
+
+        def smash(tile, _name):
+            at = tuple(map(int, tile[1:].split(",")))
+            self.standing.discard(at)
+            fire.notes.seen["{},{},{}".format(*at, z)] = ["2 x long stick", "3 x splintered wood"]
+        self.pilot.crafts.smash_on = smash
+        fire.game.do("state")
+        offered[0]()
+        self.assertEqual(set(), self.standing)
+        fire.stock_wood()  # no tree is left
+        self.assertEqual([], [1 for text, _do in fire.wood_rounds() if "young trees" in text])
+
+    def test_nothing_is_carried_to_the_fire_in_the_dark_without_wood(self):
+        kitchen = self.pilot.kitchen
+        kitchen.notes.trips["hearth"] = self.game.s["pos"]
+        kitchen.to_cook = lambda: [(9, "raw", "dish", True)]
+        kitchen.sky.dark = lambda *_a: True
+        kitchen.walking.grab = lambda *_a: self.fail("carried")
+        self.assertFalse(kitchen.cook_apart(True))
+
     def test_one_that_holds_is_left_for_the_next(self):
         self.trees((105, 100), (110, 100))
         self.pilot.crafts.smash_on = lambda tile, name: tile == "@110,100" and self.standing.discard((110, 100))
@@ -56,6 +84,40 @@ class Household(unittest.TestCase):
         fire.notes.seen.clear()
         clock[0] += 12
         self.assertFalse(fire.woodless())
+
+    def test_what_was_carried_to_a_fire_without_wood_comes_home(self):
+        kitchen, x = self.pilot.kitchen, self.game.s["pos"]
+        kitchen.notes.trips["hearth"] = [x[0] + 1, x[1], x[2]]
+        kitchen.to_cook = lambda: [(9, "raw", "dish", True)]
+        kitchen.walking.grab = kitchen.walking.let_go = lambda *_a, **_k: None
+        kitchen.walking.to_floor = lambda _at: None
+        kitchen.work.undisturbed = lambda *_a, **_k: True
+        kitchen.fire.HEARTH = ["pan"]
+        answer = self.pilot.game.ask
+        self.pilot.game.ask = lambda line: {"features": [{"dx": 1, "dy": 0}]} if line == "look 1 pan" else answer(line)
+        home = []
+        kitchen.from_fire = lambda: home.append(kitchen.notes.trips.get("at_fire"))
+
+        def no_wood(_tile):
+            raise Stop("no wood in the house")
+        kitchen.cook_on = no_wood
+        with self.assertRaisesRegex(Stop, "no wood"):
+            kitchen.cook_apart(True)
+        self.assertEqual(2, len(home))  # once before, and once after it broke off
+        self.assertTrue(home[1])
+        self.assertIsNone(kitchen.fire.fire_side)
+
+    def test_no_trip_for_water_while_it_stands_at_the_fire(self):
+        water = self.pilot.water
+        water.notes.trips["at_fire"] = water.notes.base_tile()
+        water.walking.away = lambda _s: False
+        water.house.home = lambda: None
+        brought = []
+        water.kitchen.from_fire = lambda: brought.append(1)
+        water.water_left = lambda: 4.0
+        water.mind.judge = lambda *_a, **_k: self.fail("asked where to fetch water")
+        water.provide(True)
+        self.assertEqual([1], brought)
 
     def test_no_tree_with_somebody_about_or_in_the_dark(self):
         self.trees((105, 100))
