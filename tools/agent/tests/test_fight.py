@@ -79,6 +79,22 @@ class AFight(unittest.TestCase):
     def rule(self, fight, t):
         return next(k for k in fight.rules(t) if k)
 
+    def test_what_only_swims_is_left_in_the_water(self):
+        """An undead shark at 70 times her strength held her at the river bank: she stood there and stabbed at it, when six steps
+        inland were the end of it."""
+        rows = ["." * 20 + "-" * 3 + "~" * 18 for _ in range(41)]
+        shark = {"name": "jawed terror", "dist": 1, "dx": 1, "dy": 0, "pace": 2.3}
+        self.g.s["creatures"] = [{**ZOMBIE, **shark}]
+        self.g.s.update(outside=True, map=rows, standing_on="shallow water")
+        x = self.g.s["pos"][0]
+        self.assertNotIsInstance(Fight(self.p.combat, 20).look(), Turn)
+        self.assertLessEqual(self.g.s["pos"][0], x - 2)
+        self.assertEqual(self.blows, 0)
+        self.g.s["creatures"] = [{**ZOMBIE, **shark, "dist": 5, "dx": 5}]
+        self.assertTrue(self.p.foes.hostiles(self.g.s))  # still in the water with it
+        self.g.s["standing_on"] = "the grass"
+        self.assertFalse(self.p.foes.hostiles(self.g.s))
+
     def test_a_window_he_can_climb_through_is_a_narrow_place(self):
         """Aug 6: in the open against two hunters, three steps from his own open window, and only "approach" and "wait" to choose from."""
         for kind in ("open window with curtains", "empty window"):

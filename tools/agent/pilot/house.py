@@ -64,6 +64,20 @@ class House(Part):
                         rows[y + ry][x + rx] = "#"
         return self.spread({**s, "map": ["".join(row) for row in rows]}, [(0, 0)])
 
+    def ashore(self, s, foes):
+        """Out of the water and away from it, where none of @p foes that only swim can follow. @return whether he got anywhere."""
+        rx, ry = s["map_radius"]
+        deep = [(x - rx, y - ry) for y, row in enumerate(s["map"]) for x, ch in enumerate(row) if ch == "~"] + [(c["dx"], c["dy"]) for c in foes]
+        steps = self.dry(s) or self.spread(s, [(0, 0)])
+        land = {at: min(4, min(max(abs(at[0] - x), abs(at[1] - y)) for x, y in deep)) for at, n in steps.items()
+                if 0 < n <= 20 and s["map"][at[1] + ry][at[0] + rx] not in "-~"}
+        for x, y in sorted(land, key=lambda at: steps[at] - 6 * land[at])[:3]:
+            dx, dy = self.first_steps(steps, x, y)
+            r = self.game.do(f"goto @{s['pos'][0] + dx},{s['pos'][1] + dy} 0 6")
+            if r["ok"] and r["pos"] != s["pos"]:
+                return True
+        return False
+
     @staticmethod
     def first_steps(steps, x, y, n=6):
         """The tile after the first @p n of those steps to that offset, as straight as they go."""

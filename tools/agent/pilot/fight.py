@@ -44,6 +44,7 @@ class Fight(Part):
         self.closest = 99  # the closest in this stand-off: whoever swings back and forth behind a fence does not come
         self.nearest = None
         self.seen_at = []  # (name, x, y) of them when they were last in sight
+        self.waded = 0  # how often he went for dry land from what only swims
         self.met = {}  # name: (the move, x, y, pace) where each kind was last seen, for when it is out of sight
         self.orders = []  # the next moves, as answered by whoever watches
         self.asked, self.asked_hp = -9, None  # the move of the last such question, and the health then
@@ -129,6 +130,10 @@ class Fight(Part):
             return AGAIN
         if not foes or foes[0]["dist"] > self.within:
             return OVER
+        if all(re.search(self.foes.SWIMMERS, c["name"]) for c in foes) and self.waded < 12:  # no fight: it cannot leave the water, he can
+            self.waded += 1
+            if self.house.ashore(s, foes):
+                return AGAIN
         c = foes[0]
         self.seen_at = [(c["name"], s["pos"][0] + c["dx"], s["pos"][1] + c["dy"]) for c in foes]
         self.met.update({name: (len(self.moves), x, y, self.foes.pace(c)) for c, (name, x, y) in zip(foes, self.seen_at)})
