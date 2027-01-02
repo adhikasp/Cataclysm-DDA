@@ -51,7 +51,7 @@ def zap(f, t):
         if armored or t.in_hand or t.s["wielding"] == "nothing":
             yield f"zap_{i + 1}", f"the stun gun on the {c['name']}: " + ("armor that shrugs off blows does not help it, and" if armored else
                                                                           "does more than what is in hand now does as a club;") + " it is stunned for a moment; " \
-                "often misses when hands are clumsy from pain", lambda c=c: f.guns.zap(c)
+                f"some {200 / max(30, t.s['speed']):.0f} seconds a try, and it often misses when hands are clumsy from pain", lambda c=c: f.guns.zap(c)
 
 
 @move
@@ -100,12 +100,23 @@ def draw_gun(f, t):
 
 
 @move
+def reload_gun(f, t):
+    """Two rounds were left, eighteen in the vest, and he spent the same four seconds on taking the cleaver in hand."""
+    if t.crawls or t.jammed or not (spare := f.guns.spare(t.s["wielding"])) or spare[1] >= 4:
+        return
+    gun, inside, most = spare
+    yield "reload_gun", f"put the fuller magazine into the {gun}, {most} rounds in place of {inside}, some {240 / max(30, t.s['speed']):.0f} seconds: " \
+        "no longer than changing to another weapon" + ("; they strike meanwhile" if t.near else ""), lambda: f.guns.change(gun)
+
+
+@move
 def take_weapon(f, t):
     plain = f.guns.plain
     loaded = not t.jammed and any(rounds and plain(gun) in plain(t.s["wielding"]) for rounds, gun in t.guns)
     if t.in_hand and loaded and t.bare > .6:
         return  # it is the rifle that makes this one beatable, and the change is a turn with neither hand free
-    if t.in_hand and f.weapon and plain(f.weapon) != plain(t.s["wielding"]) and not t.held and "take_weapon" not in f.useless:
+    empty = not t.guns and f.guns.LONG.search(t.s["wielding"])  # shot empty it is only a club
+    if (t.in_hand or empty) and f.weapon and plain(f.weapon) != plain(t.s["wielding"]) and not t.held and "take_weapon" not in f.useless:
         t.near_by = bool(f.game.ask(f"look 1 {plain(f.weapon)}").get("items"))
         if t.near_by or f.gear.carried(plain(f.weapon)):
             yield "take_weapon", f"put the gun away and take up your {f.weapon}" + (
@@ -151,6 +162,10 @@ def behind_a_door(f, t):
     elif not t.crawls and t.pressed and any(re.search(shut_out, c["name"]) for c in t.foes) and \
             not 0 <= f.sky.hours(t.s) - f.combat.sheltered < .5 and (door := f.house.shelter(t.s)):
         yield "indoors", f"{door[0]} steps through a door, and shut it: it cannot open doors", lambda: f.house.go_in(*door[1:])
+    elif not t.crawls and not t.held and not t.near and t.foes[0]["dist"] <= 15 and (t.odds > .8 or f.body.worst_hp(t.s) < 3) and \
+            not 0 <= f.sky.hours(t.s) - f.combat.sheltered < .5 and (door := f.house.hideout(t.s, t.foes, t.runs)):
+        yield "indoors", f"{door[0]} steps through a door, and shut it before they are there: they have to beat it in, which gives time to aim, " \
+            "to load and to see to wounds; often they lose sight and stay away", lambda: f.house.go_in(door[1], door[2], door[0] + 3, t.runs)
 
 
 @move

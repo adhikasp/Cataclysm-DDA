@@ -233,7 +233,7 @@ class Fight(Part):
     def keep_to(self, t):
         """Only the moves that carry out what was decided for this encounter. Whoever is held gets away by a blow or a shot too."""
         getting_out = self.combat.LEAVING & set(t.options)
-        fighting = "hit|stab|zap|wait|approach|narrow" + ("" if t.shoots else "|shoot|hold|draw") + ("" if t.plods else "|carry_on") + ("" if t.near_by else "|take_weapon")
+        fighting = "hit|stab|zap|wait|approach|narrow" + ("" if t.shoots else "|shoot|hold|draw|reload") + ("" if t.plods else "|carry_on") + ("" if t.near_by else "|take_weapon")
         for k in list(t.options):
             if t.stance == "leave" and getting_out and not t.held and re.match(fighting, k) or \
                     t.stance == "fight" and k == "carry_on" or t.stance == "pass_by" and k != "carry_on":
@@ -249,7 +249,8 @@ class Fight(Part):
         yield can("break_free", self.moves[-2:] != ["break_free"] * 2 and (t.choked or t.s["wielding"] == "nothing"))
         yield next((k for k in o if k.startswith("spray") and odds > .5), None)
         yield can("shut_door")
-        yield t.away if t.crowd and not t.held and self.moves[-3:] != [t.away] * 3 else None
+        # nor does he leave a quick one behind that is upon him: with the loaded rifle in hand it is shot
+        yield t.away if t.crowd and not t.held and not (t.aims and t.shoots and t.foes[0]["dist"] <= 3) and self.moves[-3:] != [t.away] * 3 else None
         gun = (odds > .6 or afar or "take_weapon" not in o) and (t.stance != "leave" or t.held or t.shoots)
         sure = max((t.aims[m][1] for m in t.aims if f"shoot_{m.lower()}" in o), default=0) if gun else 0
         if sure >= (30 if afar else self.guns.SURE):
@@ -258,6 +259,7 @@ class Fight(Part):
         if sure >= 30:
             yield self.guns.best_shot(t.aims, t.foes, o)
         yield can("draw_gun", (odds > .6 or afar) and (t.stance == "fight" or t.shoots))
+        yield can("reload_gun", odds > .6 or afar or t.bare > .6 or "take_weapon" not in o)
         yield can("take_weapon", t.near_by)
         yield t.away if t.stance == "leave" else None
         yield can("take_weapon")

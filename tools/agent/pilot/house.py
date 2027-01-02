@@ -255,6 +255,15 @@ class House(Part):
                     best = n + 2, (px + x, py + y, f["name"]), (px + behind[0], py + behind[1])
         return best
 
+    def hideout(self, s, foes, run=False):
+        """The door of `shelter` if he is through and has shut it before any of @p foes is there, or None. From inside, the doors
+        to the street are no shelter."""
+        if not (found := self.shelter(s)) or not s["outside"] and list(found[1][:2]) in self.notes.trips.get("doors", []):
+            return None
+        x, y = found[1][0] - s["pos"][0], found[1][1] - s["pos"][1]
+        pace = .5 if run else 1
+        return found if all(max(abs(x - c["dx"]), abs(y - c["dy"])) - found[0] * self.foes.pace(c) * pace > 1 for c in foes) else None
+
     def haven(self, s, foes, run=False):
         """The nearest door of his own house that he is through and has shut before any of @p foes is there, like `shelter`, or None.
         Away from "them" is no goal: that once led him six steps from his own door all around the house, with the quick ones behind him."""

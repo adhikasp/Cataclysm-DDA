@@ -280,6 +280,34 @@ class Guns(Part):
             return False
         return r.get("category") == "DEFAULTMODE"
 
+    def spare(self, wielding):
+        """The long or short gun in hand and a fuller magazine for it: (its name, rounds in it, rounds in that magazine), or None."""
+        lines = self.game.ask("inv").get("inventory", [])
+        held = next((m for line in lines if (m := re.match(r"\W*wielding (.+?) \[(\d+)/\d+ rounds\]", line))), None)
+        if not held or not (self.LONG.search(wielding) or self.SHORT.search(wielding)):
+            return None
+        name = self.plain(held[1].strip())
+        fits = [n for n in self.feeds(name) if "magazine" in n]
+        most = max((sum(int(n) for n in re.findall(r"(\d+) x ", m[1])) for line in lines if line is not held.string for n in fits
+                    for m in re.finditer(re.escape(n) + r" \(([^()]*)\)", line)), default=0)
+        return (name, int(held[2]), most) if most > int(held[2]) else None
+
+    def change(self, name):
+        """The fullest magazine into the gun while they are there. Blows interrupt it, and half a change is time lost for nothing:
+        it is carried through. @return whether there is more in it than before."""
+        before = self.spare(name)
+        r = self.game.ask("reload " + name)
+        if r.get("category") == "UILIST" or "Choose ammo" in str(r.get("text", r)):
+            self.fullest(r)
+            r = self.game.ask("act CONFIRM")
+        for _ in range(12):
+            self.game.messages += r.get("messages", [])
+            if r.get("category", "DEFAULTMODE") == "DEFAULTMODE":
+                break
+            r = self.game.ask("act NO") if r["category"] == "CANCEL_ACTIVITY_OR_IGNORE_QUERY" else self.game.close() or self.game.ask("state")
+        after = next((n for n, gun in self.at_hand() if gun == self.plain(name)), 0)
+        return after > (before[1] if before else 0)
+
     def fullest(self, r):
         """Moves the mark to the fullest magazine or battery on the list, or to the biggest pile of loose rounds if there is none.
         @return how much that holds."""
