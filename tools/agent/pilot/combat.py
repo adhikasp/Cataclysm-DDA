@@ -74,7 +74,7 @@ class Combat(Part):
             "fight" if "fight" in ways else ways[0]
         ordered = m["stance"] if m and m.get("ordered") and 0 <= now - m["at"] < .25 and m["stance"] in ways else None
         told = {}
-        at_home = not self.walking.away(s)
+        at_home = self.notes.base_tile() and not self.walking.away(s)
         if at_home and odds <= .5 and "fight" in ways and len(foes) <= 2:
             # he ran for days from a crawler in its cocoon in his own corridor, a tenth of his strength
             rule, told["fight"] = "fight", "; it is at his own house, much weaker than he is, and it will still be there tomorrow, " \
@@ -213,15 +213,17 @@ class Combat(Part):
         near = min(foes, key=lambda c: c["dist"])
         # What is at home will keep: in this state nobody is asked, and a "walk on" from before does not count any more.
         # Only whoever dies of thirst or hunger there has something to gain by going on.
-        back = bool(hurt) and not re.search("parched|starving", s["thirst"] + s["hunger"], re.I)
+        # Without a home there is nothing to turn back to: three slow ones far off kept a hurt newcomer from every house.
+        home = self.notes.base_tile()
+        back = bool(hurt and home) and not re.search("parched|starving", s["thirst"] + s["hunger"], re.I)
         # thought over already, and not worse: of a far crowd one more comes into view at every step
         if not back and odds <= (1.25 if near["dist"] < .75 * self.weighed_at else 1.6) * self.weighed:
             return
         x, y, _z = s["pos"]
         at = [(x + near["dx"]) // 24, (y + near["dy"]) // 24]
-        home = self.notes.base_tile() or s["pos"]
-        far = max(abs(home[i] - s["pos"][i]) for i in (0, 1))
-        options = {"turn_back": f"give up this errand and walk the {far} tiles home; what is faster than us follows",
+        far = max(abs(home[i] - s["pos"][i]) for i in (0, 1)) if home else 0
+        options = {"turn_back": f"give up this errand and walk the {far} tiles home; what is faster than us follows" if home else
+                   "give up this place and look for another one, away from them; what is faster than us follows",
                    "walk_on": "keep to the way, and fight what comes close"}
         if at != [x // 24, y // 24]:
             options["go_around"] = "walk on, but in a wide circle around them"
@@ -231,8 +233,9 @@ class Combat(Part):
                             f"{f'In what state he is: {hurt}; slow and weak, one fight may be the last. ' if hurt else ''}"
                             f"{'It is dark, few see farther than 3 tiles.' if self.sky.dark(s) else 'It is light, they see far.'} "
                             f"{'The quick ones cannot be left behind once they have seen him, and shots at them call every one of the dead around. ' if fast else ''}"
-                            f"Food at home: {self.kitchen.food_left()} portions.",
-                            "Enemies near the way. What should the survivor do to come home alive and not with empty hands?",
+                            + (f"Food at home: {self.kitchen.food_left()} portions." if home else "The survivor has no home yet to go back to."),
+                            "Enemies near the way. What should the survivor do to come home alive and not with empty hands?" if home else
+                            "Enemies near the way to what may become a first home. What should the survivor do to stay alive and find one?",
                             options, "turn_back" if hurt or odds > self.body.TOO_MANY or fast and odds > 1 and "go_around" not in options else
                             "go_around" if fast and odds > 1 else "walk_on", grave=odds > 2 * self.body.TOO_MANY)
         self.weighed, self.weighed_at = odds, near["dist"]

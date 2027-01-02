@@ -11,6 +11,7 @@ It only knows what a player can see. What it does not know how to decide, it ask
 does one piece of work. The loop (`machine.py`) takes the first one that is wanted; when something came of it, it starts
 again from the top. So whatever grows urgent meanwhile comes first by itself, and no state has to think of the others.
 
+    no home yet (before any day)      Homeless
     out of breath, thirsty            Breath, Parched
     out for what another one wanted   Outing
     blows at the den by day           Hammered
@@ -46,6 +47,7 @@ for what another one wanted, and when that is done the list is looked at from th
 
 | State | May | Hands over to |
 |---|---|---|
+| Homeless | anything |  |
 | Breath | handle things, the house |  |
 | Outing | anything |  |
 | Recovering | handle things, make or read, sleep, the house | Outing |
@@ -140,6 +142,11 @@ skill or answer. They are no part of a kept save: what was learned from a death 
 Whoever plays somebody else in the same state directory starts with empty notes: home, dangers and people of the one before are put aside in
 `characters/NAME@WORLD/` and come back with them. This needs a game that answers `who`; with an older one there is one character, `unnamed`.
 
+Nobody needs a home set by hand: while there is none, `campaign` is in the state `Homeless` (`auto settle` does it alone). A house near by is
+chosen, its rooms are walked through, and from what was seen come the bed (a room with one door, best without a window), the store (beside what
+holds a fire) and the doors to the outside. A house that stands open or has no such room is noted as unfit, and the next one is tried. `auto base`,
+`auto den` and `auto door @X,Y` still set each of them by hand.
+
 Each setting is a constant of the part that it belongs to, where its usual value stands. To make another constant a setting, add a line to `SETTINGS` in `character.py`.
 
 ## How to add something
@@ -166,7 +173,7 @@ No part has to look out for enemies or ask who is watching: the guard and the mi
 | how it runs | `pilot` puts the parts together, `part` is what they have in common, `skills` the commands, `game` one command in and one answer out, `machine` the loop, `days` the states, `guard` danger on the way, `mind` who decides, `notes` what is remembered, `loose` unfinished business, `work` long actions, `tables` what things are |
 | danger | `refuge` where the badly hurt stay and recover, `foes` who is about and how strong, `combat` the encounter, `fight` one fight turn by turn, `moves` what can be done in a turn, `guns` firearms, sprays and stun guns |
 | himself | `inventory` what he carries, takes and drops, `body` wounds, breath, pain and sleep, `care` clean, fed, rested and in good spirits, `gear` worn, wielded and carried, `learning` skills, `people` other survivors |
-| the house | `house` doors and walls, `kitchen`, `fire`, `water`, `crafts` making, building and taking apart |
+| the house | `lodging` finds the first one, `house` doors and walls, `kitchen`, `fire`, `water`, `crafts` making, building and taking apart |
 | outside | `errands` which trip and how it went, `walking`, `places` the map, `looting`, `hunting`, `wilds` wild food, `sky` time, light and weather |
 
 ## Why did that happen?

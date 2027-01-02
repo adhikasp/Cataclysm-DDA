@@ -492,6 +492,16 @@ class Household(unittest.TestCase):
         self.assertTrue(self.pilot.work.long_work("use it", "stop", "DEFAULTMODE"))
         self.assertEqual("act pause", lines[-1])
 
+    def test_a_noise_while_catching_breath(self):
+        """"Heard thump!" begins with a capital letter, and the one who watched was asked what to do about it."""
+        reply, lines = self.game.reply, []
+        says = {"travel 0 -1": reply(category="UILIST", menu={"title": "You struggle to continue.", "entries": []}),
+                "pick Continue after a break": reply(category="CANCEL_ACTIVITY_OR_IGNORE_QUERY",
+                                                     windows=[{"name": "QUERY_POPUP", "lines": ["Heard thump! Stop catching breath? (Case Sensitive)"]}])}
+        self.pilot.game.ask = lambda line: lines.append(line) or says.get(line, reply())
+        self.assertIn("heard", self.pilot.game.do("travel 0 -1")["stopped"])
+        self.assertIn("act YES", lines)
+
     def broken_off(self, line, question, foes=()):
         """Whether long work that the game asks about once is broken off."""
         reply, lines = self.game.reply, []

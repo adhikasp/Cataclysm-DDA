@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     from .mind import Mind
     from .notes import Notes
     from .people import People
+    from .lodging import Lodging
     from .places import Places
     from .refuge import Refuge
     from .sky import Sky
@@ -91,6 +92,7 @@ class Part:
     mind: Mind
     notes: Notes
     people: People
+    lodging: Lodging
     places: Places
     sky: Sky
     walking: Walking

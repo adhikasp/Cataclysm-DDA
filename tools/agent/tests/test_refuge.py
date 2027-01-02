@@ -98,6 +98,35 @@ class Waiting(unittest.TestCase):
             p.body.rest(60)
         self.assertIn("no time passes", str(stop.exception))
 
+    def test_who_comes_back_while_he_catches_breath_is_fought(self):
+        """After a fight on the road he sat down and pressed `pause` forty times, while two of them held and bit him."""
+        foe = {"name": "zombie", "attitude": "hostile", "health": "|||||", "dist": 2, "dx": 2, "dy": 0, "pace": .7}
+        g, fights = Game(stamina="|", outside=True, pos=[300, 300, 0], creatures=[foe]), []
+        p = pilot(g)
+        p.mind.started = True
+
+        def fight(_within=20):
+            fights.append(g.minutes)
+            g.s["creatures"] = []
+            if len(fights) == 1:
+                g.events.append(("act pause", lambda g: g.s.update(creatures=[{**foe, "dist": 1, "dx": 1}])))
+            else:
+                g.s["stamina"] = "|||||"
+        p.combat.fight = fight
+        p.game.do("state")
+        self.assertEqual(2, len(fights))
+        self.assertLessEqual(fights[1] - fights[0], 1)
+
+    def test_slower_pursuers_are_outwalked(self):
+        foe = {"name": "zombie", "attitude": "hostile", "health": "|||||", "dist": 21, "dx": 21, "dy": 0, "pace": .7}
+        for more, goes_on in (({}, True), ({"pace": 1.2}, False), ({"dist": 4}, False)):
+            p = pilot(Game(stamina="||", creatures=[{**foe, **more}]))
+            s = p.game.ask("state")
+            p.combat.facing = {"stance": "leave", "at": p.sky.hours(s), "names": {"zombie"}, "odds": 2, "hp": 5}
+            self.assertEqual(goes_on, p.walking.outwalked(s))
+        p.combat.facing = None
+        self.assertFalse(p.walking.outwalked(s))
+
     def test_recovering_passes_the_time_near_the_den(self):
         g = Game(**SHOCK)
         p = pilot(g)

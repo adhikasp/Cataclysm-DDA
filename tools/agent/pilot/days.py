@@ -20,9 +20,6 @@ class Days(Part):
 
     def campaign(self, hours):
         """The states of `day` until that many hours have passed. What no state can solve goes to whoever watches."""
-        if not self.notes.base_file.exists():  # nearly every errand starts and ends there
-            raise Stop("no base yet: stand in the house to live in, beside what holds a fire, and call `auto base`; then `auto den`"
-                       " in a room with a door and no window, and `auto door @X,Y` for each door to the outside")
         with self.guard.off_duty():  # who is attacked right now is seen to by the states, and not here
             self.notes.one_horde()
             start = self.sky.hours(self.game.state())
@@ -30,6 +27,8 @@ class Days(Part):
         states = self.machine.made(day())
         while True:
             try:
+                if not self.notes.store_tile():  # nearly every errand starts and ends there
+                    self.machine.run(self.machine.made(newcomer()), start + hours)
                 if not self.machine.run(states, start + hours):
                     self.game.say("nothing left to do")
                 return
@@ -102,6 +101,11 @@ def day():
             StayIn(), Errand(), Siege(), Unready(), Trip()]
 
 
+def newcomer():
+    """What comes before any day: without a home there is nowhere to rest, and nothing to come back to."""
+    return [Outing(), Undressed(), Leftovers(), Homeless()]
+
+
 def ready():
     """What comes before a single trip that was asked for."""
     return [Breath(), Outing(), Recovering(), Undressed(), Leftovers(), Overloaded(), Homeward(), Laden(), Hurt(), Hungry(),
@@ -125,6 +129,18 @@ class Breath(State):
 
     def act(self, now):
         self.body.get_breath(now.s, now.clock)
+
+
+class Homeless(State):
+    """The first hours of a new character, or of one whose home is given up."""
+    may = ALL
+    lasting = True
+
+    def wanted(self, now):
+        return None if self.notes.store_tile() else "no home yet"
+
+    def act(self, now):
+        self.lodging.find_home()
 
 
 class Parched(State):
@@ -185,7 +201,7 @@ class NightEyes(State):
 def table():
     """Every state and what may be done from it, as it stands in README.md."""
     seen, rows = set(), ["| State | May | Hands over to |", "|---|---|---|"]
-    for state in [*day(), *before_a_step(), *rest(60, True)]:
+    for state in [Homeless(), *day(), *before_a_step(), *rest(60, True)]:
         if state.name not in seen:
             seen.add(state.name)
             rows.append(f"| {state.name} | {told(state.may)} | {', '.join(state.then)} |")
