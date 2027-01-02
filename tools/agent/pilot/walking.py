@@ -25,6 +25,7 @@ class Walking(Part):
         self.climbs = None  # whether he steps over wire, once that was asked
         self.hurried = False  # whether he runs for now, see hurry()
         self.refused = ""  # why the last walk was not possible
+        self.barred = None  # the map tile behind the fence met last
         self.detour = []  # the map tiles of the way around fences he is on, from where it was chosen to its goal
         self.met = []  # (who, x, y, pace, hour) of the enemies seen on this way, also those the dark hides again
         self.dragged = None  # (names, where they belong) of what follows him along the floor
@@ -256,6 +257,7 @@ class Walking(Part):
         way = self.game.do("route " + target).get("route") or []
         if len(way) < 2:
             return False
+        self.barred = x + way[1][0], y + way[1][1]
         edge, now = sorted([[x, y], [x + way[1][0], y + way[1][1]]]), self.sky.hours(s)
         known = self.notes.trips.setdefault("fences", {"edges": [], "areas": {}})
         if any(e[:2] == edge and now - e[2] < 1 for e in known["edges"]):
@@ -481,6 +483,17 @@ class Walking(Part):
             self.notes.trips["climbs"] = self.climbs or self.notes.trips.get("climbs", False)  # and on later trips, while he is well
         return bool(over and self.climbs and self.step_over(*over))
 
+    def out_of_field(self, s, goal, target):
+        """Over the fence he goes to and fro behind: the one that barred the way last, which can lie on the far side from
+        the map tile @p goal, or else one toward it. Whether he is across."""
+        here = [p // 24 for p in s["pos"][:2]]
+        if self.barred and max(abs(a - b) for a, b in zip(self.barred, here)) == 1 and (self.wire(s, self.barred) or self.link(s, self.barred)):
+            goal = self.barred
+        elif not self.wire(s, goal) and not self.link(s, goal):
+            self.straight_on(s, goal)
+            s = self.game.state()
+        return self.over_wire(s, goal, target, "over")
+
     def links(self):
         """The tiles of chain link fence in sight, as offsets: no step leads over them, but hands do."""
         return {(f["dx"], f["dy"]) for f in self.game.ask("look 25 " + self.LINKS).get("features", []) if f["name"] == self.LINKS}
@@ -531,14 +544,15 @@ class Walking(Part):
 
     @staticmethod
     def across(s, goal, line):
-        """Where to stand, and which way, to get over the nearest part of @p line toward the map tile @p goal."""
+        """Where to stand, and which way, to get over the nearest part of @p line toward the map tile @p goal: a part
+        ahead of him, for one behind him is stepped over from a side he is not on."""
         (rx, ry), (px, py, _z), rows, ground = s["map_radius"], s["pos"], s["map"], ".`',\""
         found = []
         for dx, dy, way in ((0, goal[1] - py // 24, "UP" if goal[1] < py // 24 else "DOWN"),
                             (goal[0] - px // 24, 0, "LEFT" if goal[0] < px // 24 else "RIGHT")):
             dx, dy = (dx > 0) - (dx < 0), (dy > 0) - (dy < 0)
             for x, y in line if dx or dy else ():
-                if abs(x) < rx and abs(y) < ry and rows[y - dy + ry][x - dx + rx] in ground + "@" and \
+                if x * dx + y * dy > 0 and abs(x) < rx and abs(y) < ry and rows[y - dy + ry][x - dx + rx] in ground + "@" and \
                         rows[y + dy + ry][x + dx + rx] in ground and {(x + dy, y + dx), (x - dy, y - dx)} <= line:  # across the way
                     found.append((max(abs(x - dx), abs(y - dy)), [px + x - dx, py + y - dy], way))
         return min(found)[1:] if found else None
@@ -643,12 +657,9 @@ class Walking(Part):
             if been[px, py] > 20:  # waiting for smoke to clear takes eight of them, a fight or two some more
                 raise Stop("no way there from here that was found")
             if been[px, py] in (2, 4) and pz == 0:  # to and fro inside a fence: up to it, straight on, and over
-                goal = x // 24, y // 24
-                if not self.wire(s, goal) and not self.link(s, goal):
-                    self.straight_on(s, goal)
-                    s = self.game.state()
-                if self.over_wire(s, goal, f"@{x},{y}", "over"):
+                if self.out_of_field(s, (x // 24, y // 24), f"@{x},{y}"):
                     continue
+                s = self.game.state()
             if self.foes.hostiles(s, 15):
                 self.combat.delayed(s, f"to @{x},{y}" + (" (home)" if [x, y, z] == list(self.notes.base_tile() or ()) else ""))
                 if self.combat.fight() != "alone":

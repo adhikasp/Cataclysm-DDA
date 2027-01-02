@@ -63,6 +63,25 @@ class Household(unittest.TestCase):
         fire.stock_wood()  # no tree is left
         self.assertEqual([], [1 for text, _do in fire.wood_rounds() if "young trees" in text])
 
+    def test_trees_are_broken_with_the_club_and_tried_again_when_too_weak(self):
+        fire, (x, y, z) = self.pilot.fire, self.game.s["pos"]
+        self.trees((x + 5, y))
+        fire.notes.trips["hearth"] = [x + 1, y, z]
+        self.game.s["wielding"] = "fire-hardened wooden spear"
+        hands, struck = [], []
+        crafts = self.pilot.crafts
+        crafts.fetch_heavy = lambda: re.search(crafts.HEAVY, "cudgel")
+        crafts.gear.wield = lambda w: self.game.s.update(wielding=w) or hands.append(w) or True
+        crafts.gear.recover = crafts.gear.wield
+        crafts.smash_on = lambda _tile, _name: struck.append(self.game.s["wielding"])
+        fire.walking.to_floor = lambda _at: True
+        fire.house.home = lambda: None
+        fire.stock_wood()
+        self.assertEqual({"cudgel"}, set(struck))
+        self.assertEqual(["cudgel", "fire-hardened wooden spear"], hands)
+        self.assertEqual(set(), fire.combat.holds)  # it may break once he is stronger
+        self.assertEqual(36, fire.sky.hours(self.game("state")) - fire.notes.trips["treeless"])
+
     def test_a_little_raw_water_is_boiled_when_nothing_else_is_there(self):
         water = self.pilot.water
         for raw, clean, worth in (3, 0, True), (3, 2, False), (4, 9, True), (0, 0, False):
