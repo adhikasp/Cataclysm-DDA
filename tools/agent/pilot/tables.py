@@ -27,6 +27,9 @@ HABITS = [("pupating", "armoured and its flesh closes faster than a light weapon
            "speed, and then everything catches up: get out of its sight, or at it while nothing else is near"),
           ("nomex|firefighter", "its coat takes most of every blow: a long fight, and it is as fast as a walker"),
           ("hunter", "fast, cannot be outrun, leaps from afar"),
+          ("pouncer", "much faster than anyone runs and leaps from afar: running only takes the breath and it is there all the same. Stand still "
+           "as soon as it comes, get the breath back, strike when it is next to you: a decayed one, rated at five times our strength, was "
+           "dead after ten seconds of spear blows, for eight scratches"),
           ("spitter", "spits acid from afar"), ("boomer", "bursts into bile when killed next to you"),
           ("shocker", "shoots lightning"), ("runner", "fast, cannot be outrun"),
           ("dog", "fast, cannot be outrun"), ("grabber", "grabs and holds"),
