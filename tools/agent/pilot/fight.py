@@ -39,6 +39,7 @@ class Fight(Part):
         self.lurking, self.unseen = False, 0
         self.gas = "tear gas sprayer" in " ".join(self.game.ask("inv tear").get("inventory", []))
         self.stunner = "stun gun" in " ".join(self.game.ask("inv stun gun").get("inventory", [])) and self.guns.charged("stun gun")
+        self.homeward = [99, 0]  # the nearest to the house that going there has brought him, and the steps since that brought him no nearer
         self.sprayed = {}  # name: the turn it got the gas
         self.ignored, self.last = 0, 99  # waits and steps toward them in a row in which nothing came closer
         self.closest = 99  # the closest in this stand-off: whoever swings back and forth behind a fence does not come
@@ -57,6 +58,13 @@ class Fight(Part):
         self.dents = []  # health of the nearest one, turn by turn: blows that change nothing are given up
 
     AWAY = "hide", "to_den", "indoors", "go_home", "walk_away", "run_away"  # unseen where he is, or his own door: every other way only goes on
+
+    def came_nearer(self, before):
+        """After some steps toward the house: whether they led there, or only on around the crowd."""
+        home, at = self.notes.base_tile(), self.game.ask("state")["pos"]
+        best, vain = self.homeward
+        off = lambda a, b: max(abs(a[0] - b[0]), abs(a[1] - b[1]))
+        self.homeward = [off(at, home), 0] if off(at, home) < best else [best, vain + off(at, before)]
 
     def news(self):
         """The game's messages since it began."""
@@ -462,6 +470,8 @@ class Fight(Part):
         if t.held and self.mine is None:
             self.mine = self.loose.carried()
         done = t.calls[choice]()
+        if choice == "go_home":
+            self.came_nearer(s["pos"])
         if (torn := sum("something comes loose" in m for m in self.news())) > self.torn:
             before, self.torn, self.mine = self.mine, torn, self.loose.carried()
             self.loose.fell(before or {}, self.mine, s["pos"])
