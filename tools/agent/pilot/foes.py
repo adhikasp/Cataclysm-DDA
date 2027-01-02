@@ -66,6 +66,10 @@ class Foes(Part):
         strength = min(1, s.get("lowered_stats", {}).get("str", 8) / 8)
         return max(.08, .5 * strength ** 1.5) if s["wielding"] == "nothing" else .4 + .6 * strength
 
+    def glances(self, c):
+        """Whether blows with what is in his hand do next to nothing to this one: the game's own figure, else what was seen."""
+        return c["harm"] < 3 if "harm" in c else self.shrugged.get(c["name"], 0) >= 2 or bool(re.search(self.ARMORED, c["name"], re.I))
+
     def weakness(self, s):
         """What the bars do not show: strength, pace and a weapon about to break."""
         low, text = s.get("lowered_stats", {}), ""

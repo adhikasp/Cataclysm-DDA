@@ -66,7 +66,8 @@ class Gear(Part):
         after = self.game.do("state")["wielding"]
         if after != before:
             self.dropped[self.guns.plain(before)] = s["pos"]
-            if before != "nothing" and not broken and not self.carried(self.guns.plain(before)):
+            if before != "nothing" and not broken and not self.carried(self.guns.plain(before)) and \
+                    not any(e["kind"] == ARMS and self.guns.plain(before) in e["what"] for e in self.loose.open):
                 self.loose.note(ARMS, [self.guns.plain(before)], at=s["pos"])  # too long for the bags: he walked on without it
             self.changed = self.sky.hours(s)
             self.game.say(f"{before} -> {after} for the {first['name']}")
@@ -276,8 +277,11 @@ class Gear(Part):
             self.notes.trips_file.write_text(json.dumps(self.notes.trips))
 
     def wield(self, weapon):
-        """Take the weapon in hand; the one held before goes to its holster or bag, else to the ground."""
-        if self.guns.plain(self.game.do("state")["wielding"]).lower() == self.guns.plain(weapon).lower():
+        """Take the weapon in hand; the one held before goes to its holster or bag, else to the ground. To the ground at once
+        with an enemy beside him: the empty rifle went into the bag for 17 seconds while three of them struck."""
+        s = self.game.do("state")
+        before = self.guns.plain(s["wielding"])
+        if before.lower() == self.guns.plain(weapon).lower():
             return True  # asked again the game would put it away
         r = self.game.ask("wield " + weapon)
         if "within reach" in r.get("error", "") and not self.foes.hostiles(self.game.do("state"), 30):  # a few steps away in the same house
@@ -287,9 +291,13 @@ class Gear(Part):
             if spots and self.game.do("goto @{},{} 1".format(*min(spots)[1:])).get("ok"):
                 r = self.game.ask("wield " + weapon)
         entries = [re.sub(r"^>? *\d+: ", "", e) for e in r.get("menu", {}).get("entries", []) if "(disabled)" not in e]
-        put = next((e for start in ("Store in ++", "Store", "Drop") for e in entries if e.startswith(start)), None)
+        ways = ("Store in ++", "Store", "Drop")
+        put = next((e for start in (ways[::-1] if self.foes.hostiles(s, 2) else ways) for e in entries if e.startswith(start)), None)
         if put:
             self.game.do("pick " + put.split("|")[0].strip())
+            if put.startswith("Drop") and before != "nothing" and not any(e["kind"] == ARMS and before in e["what"] for e in self.loose.open):
+                self.dropped[before] = s["pos"]
+                self.loose.note(ARMS, [before], at=s["pos"])
         elif entries:
             self.game.ask("act QUIT")
         return weapon.lower() in self.game.do("state")["wielding"].lower()

@@ -198,10 +198,11 @@ class Combat(Part):
         for m in self.game.messages[before:]:  # what this weapon does to them is learnt by using it
             if m.startswith("You ") and foe["name"] in m and \
                     not re.match(r"You (punch|kick|elbow|knee|headbutt|bite|slap|jab|claw)", m):  # fists prove nothing
-                self.useless = self.useless + 1 if "no damage" in m else 0
+                glanced = bool(re.search(r"no damage|for [12] damage", m))  # one point through a vest counts as little as none
+                self.useless = self.useless + 1 if glanced else 0
                 if self.gear.against is True or re.search(self.gear.BROKEN, self.game.last["wielding"] if self.game.last else ""):
                     continue
-                self.foes.shrugged[foe["name"]] = max(0, self.foes.shrugged.get(foe["name"], 0) + (1 if "no damage" in m else -1))
+                self.foes.shrugged[foe["name"]] = max(0, self.foes.shrugged.get(foe["name"], 0) + (1 if glanced else -1))
         return not any("No hostile creature in reach" in m for m in self.game.messages[before:])
 
     def just_sheltered(self, s, badly=False):

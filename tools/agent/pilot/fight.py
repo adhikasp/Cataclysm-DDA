@@ -298,6 +298,8 @@ class Fight(Part):
         if sure >= 30:
             yield self.guns.best_shot(t.aims, t.foes, o)
         yield can("draw_gun", (odds > .6 or afar or t.empty and (odds > .4 or "take_weapon" not in o)) and (t.stance == "fight" or t.shoots))
+        # with them upon him it is the gun at his side, if blows will not do it
+        yield can("draw_side_gun", odds > (.4 if t.empty or t.jammed or all(self.foes.glances(c) for c in t.near) else .8))
         yield can("reload_gun", odds > .6 or afar or t.bare > .6 or "take_weapon" not in o)
         yield can("take_weapon", t.near_by)
         yield t.away if t.stance == "leave" else None
@@ -307,7 +309,8 @@ class Fight(Part):
         if t.futile or odds > 1 and t.stance != "fight" or t.swarm and self.moves[-3:] != [t.away] * 3 or t.breath < 2 and not t.near:
             yield t.away
         yield can("carry_on", t.foes[0]["dist"] > 8 and (odds <= 1 or self.foes.shied_from(t.foes)))
-        yield min(hits, default=None, key=lambda k: self.body.bars(t.near[int(k[4:]) - 1]["health"]))  # the weakest
+        # the weakest of those that feel it: the hatchet went on the vest of the weakest, a point a blow, and the other two bit him
+        yield min(hits, default=None, key=lambda k: (self.foes.glances(t.near[int(k[4:]) - 1]), self.body.bars(t.near[int(k[4:]) - 1]["health"])))
         yield can("stab")
         yield from (k for k in ("wait", "approach", t.away, *o) if k in o)
 

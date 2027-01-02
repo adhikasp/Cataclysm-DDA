@@ -832,8 +832,9 @@ class House(Part):
         return bool(den) and den[2] == s["pos"][2] and max(abs(den[i] - s["pos"][i]) for i in (0, 1)) <= 1
 
     def shut_in(self, s):
-        """Whether he sits in the den for a reason: then nothing that only wants to know something leads him out of it."""
-        return self.in_den(s) and (self.foes.stalked(s) or bool(self.refuge.kept_in(s)))
+        """Whether he sits in the den for a reason: then nothing that only wants to know something leads him out of it.
+        Just gone into hiding is such a reason: he went out again to count the water, and came back with the runner behind him."""
+        return self.in_den(s) and (bool(self.put_off) or self.foes.stalked(s) or bool(self.refuge.kept_in(s)))
 
     def bright_spot(self):
         """Walk to where there is light enough to work at home by day: a room without a window is black even at noon."""

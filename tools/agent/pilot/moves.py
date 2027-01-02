@@ -27,7 +27,8 @@ def hit(f, t):
     for i, c in enumerate(t.near):
         yield f"hit_{i + 1}", f"strike the {c['name']} next to you, its health is {f.body.bars(c['health'])} of 5" + \
             ("; with the gun as a club, which does little" if t.in_hand or t.empty else "") + \
-            ("; what is in hand does it no harm" if c.get("harm", 9) < 1 else "") + \
+            ("; what is in hand does it no harm" if c.get("harm", 9) < 1 else
+             "; blows with what is in hand hardly hurt it" if f.foes.glances(c) else "") + \
             (f"; one blow takes {blow:.0f} seconds now, and they strike all the while" if blow >= 2.5 else ""), \
             lambda c=c: f.combat.strike(c)
 
@@ -118,6 +119,18 @@ def draw_gun(f, t):
 
 
 @move
+def draw_side_gun(f, t):
+    """Aug 6: three of them upon him, the rifle empty, then a hatchet that did the armoured one no harm, and thirteen rounds in the
+    holster at his side all the while. It is the one weapon that is in hand within a second."""
+    ready = [g for g in t.guns if f.guns.SHORT.search(g[1]) and f.guns.plain(g[1]) not in f.guns.plain(t.s["wielding"])]
+    if ready and t.near and not t.crawls and not t.dazed and (not t.in_hand or t.jammed) and "draw_side_gun" not in f.moves[-4:]:
+        rounds, gun = ready[0]
+        yield "draw_side_gun", f"pull the {gun}, {rounds} rounds in it, and shoot them at arm's length" \
+            f"{'' if t.s['wielding'] == 'nothing' else '; what is in hand now falls to the floor'}; each bang is heard far around", \
+            lambda: f.gear.wield(gun)
+
+
+@move
 def reload_gun(f, t):
     """Two rounds were left, eighteen in the vest, and he spent the same four seconds on taking the cleaver in hand."""
     if t.crawls or t.jammed or not (spare := f.guns.spare(t.s["wielding"])) or spare[1] >= 4:
@@ -130,8 +143,8 @@ def reload_gun(f, t):
 @move
 def take_weapon(f, t):
     plain = f.guns.plain
-    if t.keeps:
-        return  # the change is a turn with neither hand free, and the next one needs the rifle
+    if t.keeps or t.in_hand and not t.jammed and t.near and "draw_side_gun" in f.moves:
+        return  # the change is a turn with neither hand free, and the next one needs the gun
     # held, the change is worth it only for a gun without rounds: its blows take as long and do nothing
     if (t.in_hand or t.empty) and f.weapon and plain(f.weapon) != plain(t.s["wielding"]) and (t.empty or not t.held) and \
             "take_weapon" not in f.useless:

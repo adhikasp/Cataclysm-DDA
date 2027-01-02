@@ -155,7 +155,7 @@ class Blow(unittest.TestCase):
         p = pilot(Game())
         p.game.ask = lambda line: {"info": f"Base moves per attack: 88\nAdjusted moves per attack: {moves}\n"} if line.startswith("info") else {}
         foe = {**ZOMBIE, "dist": 1, "dx": 1, **foe}
-        f = type("F", (), {"body": p.body, "combat": p.combat})
+        f = type("F", (), {"body": p.body, "combat": p.combat, "foes": p.foes})
         t = type("T", (), {"s": {"wielding": "|. meat cleaver", "speed": 66}, "near": [foe], "in_hand": False, "empty": False})
         return next(iter(hit(f, t)))[1]
 
