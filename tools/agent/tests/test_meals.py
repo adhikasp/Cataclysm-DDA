@@ -127,6 +127,12 @@ class Choice(unittest.TestCase):
             k.body.ate_little = lambda s, little=little: little
             k.consume(False)
             self.assertEqual(len(self.took), eaten, (feeling, little))
+        for morale, hunger, eaten in ((-30, "Satisfied", 0), (-30, "Hungry", 1), (-10, "Satisfied", 1)):
+            k = self.menu(acorns, hunger=hunger)
+            k.game.state = lambda now={**k.game.state(), "morale": morale, "weight_feeling": "Underweight"}: now
+            k.body.ate_little = lambda s: True
+            k.consume(False)
+            self.assertEqual(len(self.took), eaten, (morale, hunger))
 
     def test_raw_water_is_still_drunk_when_there_is_no_other(self):
         self.menu(("water (10L)", 0, 50, 0, False)).consume(True)

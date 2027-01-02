@@ -423,6 +423,8 @@ class Kitchen(Part):
             spoons = [a for a in spoons if thin and a[0] > 0 or light and not re.search("flour|starch", a[1])]
         if not drink and "eckish" in s["hunger"] and not (light and poor):  # one bite calms the stomach, 300 kcal a day do not feed him
             best, grudged = [a for a in best if a[0] > 0], []
+        if not drink and s.get("morale", 0) < -20 and not re.search("hungry|famish|starv", s["hunger"], re.I):
+            best, grudged = [a for a in best if a[0] > 0], []  # seven handfuls of acorns in a row brought the mood to -45
         if drink and best:  # even pond water is worth more than eggs
             spoons = []
         liked = [a for a in best if a[0] > 0]  # then small bites, and last what tastes awful: bitter acorns fill, at a price
