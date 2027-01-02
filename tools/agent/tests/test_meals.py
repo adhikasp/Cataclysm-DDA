@@ -60,6 +60,16 @@ class Parched(unittest.TestCase):
         p.kitchen.consume(drink)
         return took
 
+    def test_the_food_is_counted_only_where_the_menu_reaches_it(self):
+        """Aug 11: beside the store, two steps from the cupboard, the menu was empty, and the house had "0 portions of food"."""
+        for beside, portions in ((1, 9), (0, 1)):
+            p = pilot(Game(pos=[100 + beside, 100, 0]))
+            p.notes.base_tile = lambda: [100, 100, 0]
+            p.notes.trips["portions"] = 9
+            ask, menu = p.game.ask, [] if beside else self.MENU
+            p.game.ask = lambda line, *a, **k: {"category": "INVENTORY", "text": menu} if line == "act eat" else ask(line, *a, **k)  # noqa: B023
+            self.assertEqual(portions, p.kitchen.food_left())
+
     def test_the_famished_eat_whatever_breakfast_was(self):
         self.assertTrue(self.tried(False, 4100, hunger="Famished", thirst="Dehydrated"))
         self.assertTrue(self.tried(False, 4100, hunger="Hungry", thirst="", weight_feeling="Underweight"))

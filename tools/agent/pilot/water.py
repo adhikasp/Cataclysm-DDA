@@ -244,8 +244,14 @@ class Water(Part):
             self.game.say(f"not made clean: {e}")
         return True
 
+    def standing_by(self):
+        """Where beside him water stands that somebody could count: a pond or a tap is told without litres."""
+        return [(i["dx"], i["dy"]) for i in self.game.ask("look 1 water").get("items", [])
+                if any(re.match(r"(?:\d+ x )?(?:clean )?water \[", n) for n in i["names"])]
+
     def draw(self, tank=None):
         done, odd, drained, beside = {}, False, False, None
+        stands = bool(self.standing_by())
         for _ in range(60):
             s = self.game.state()  # so that what comes near is seen to between two bottles
             if done and self.gear.load(s) > self.LADEN and not (self.house.shut_in(s) and self.glasses(False) < 4):  # he drinks it here
@@ -254,9 +260,7 @@ class Water(Part):
             r = self.game.ask("act examine")
             if "Examine terrain" in str(r.get("windows")):  # which tile: his own, or that of the tank
                 if beside is None:  # a toilet is drawn from as well from the next tile, and his own holds nothing then
-                    wet = [(i["dx"], i["dy"]) for i in self.game.ask("look 1 water").get("items", [])
-                           if any(re.match(r"(?:\d+ x )?(?:clean )?water \[", n) for n in i["names"])]
-                    beside = min(wet, key=lambda d: max(map(abs, d)), default=(0, 0))
+                    beside = min(self.standing_by(), key=lambda d: max(map(abs, d)), default=(0, 0))
                 r = self.game.ask("act " + self.combat.STEPS[(tank[0] - s["pos"][0], tank[1] - s["pos"][1]) if tank else beside])
             if "belongs to" in (r := self.notes.theirs(r)).get("stopped", ""):
                 raise Stop("no water to draw here: " + r["stopped"])
@@ -305,8 +309,10 @@ class Water(Part):
             spots = self.notes.trips.setdefault("water", [])
             if tank:  # the tank itself is noted, with what is left in it
                 pass
-            elif drained:  # a toilet or a tub: nothing flows in again
+            elif drained or stands:  # a toilet or a tub: nothing flows in again. Half a litre drawn from one was "10 L or more" the day after
                 spots[:] = [s for s in spots if s != at]
+                if (look := self.game.ask("look 1")).get("items") is not None:
+                    self.notes.note_items(look)
             elif at not in spots:
                 spots.append(at)
         self.game.say("filled: " + (", ".join(f"{n} {name}" for name, n in done.items()) or "nothing"))

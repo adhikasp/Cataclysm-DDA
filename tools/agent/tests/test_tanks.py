@@ -48,6 +48,34 @@ class House(Game):
         return r
 
 
+class Toilet(House):
+    """He stands beside a toilet, or at the edge of a @p pond, which the game tells without litres."""
+
+    def __init__(self, litres, pond=False):
+        super().__init__(litres, bottles=1)
+        self.pond = pond
+
+    def __call__(self, line):
+        if line == "act examine":
+            self.at = "pour"
+            return self.reply(category="UILIST", menu={"title": "What to do with the water?", "entries": ["Pour into a container", "Have a drink"]})
+        r = super().__call__(line)
+        if line.startswith("look 1"):
+            r = {**r, "center": self.s["pos"], "items": [] if self.pond or not self.left else [{"dx": 1, "dy": 1, "names": [f"water [{self.left:.2f} L]"]}]}
+        return r
+
+
+class Springs(unittest.TestCase):
+    def test_only_what_flows_in_again_is_a_spring(self):
+        """Aug 11: one jar filled from a toilet, and the toilet was "10 L or more", the nearest water of all."""
+        for pond in (False, True):
+            p = pilot(Toilet(5, pond))
+            p.notes.owned = lambda *_a: False
+            p.water.draw()
+            self.assertEqual([[1472, 1040, 0]] if pond else [], p.notes.trips["water"])
+            self.assertEqual([] if pond else [1.25], [one[0] for one in p.water.standing() if not one[4]])  # the heater aside
+
+
 class Tanks(unittest.TestCase):
     def home(self, *args, **state):
         self.g = House(*args, **state)
