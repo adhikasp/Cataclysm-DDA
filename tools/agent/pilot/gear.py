@@ -406,8 +406,7 @@ class Gear(Part):
             return False
         marked = False
         for name, last in (holder, False), (thing, True):
-            for command in "act INVENTORY_FILTER", "type " + name, "act TEXT.CONFIRM":
-                r = self.game.ask(command)
+            r = self.game.filtered(name)
             if name not in str(r.get("highlighted")):
                 break
             if last:

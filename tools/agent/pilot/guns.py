@@ -65,19 +65,21 @@ class Guns(Part):
     def sling(self, gun):
         """The long gun in his hands goes over the shoulder: no bag holds it, and with it in hand the spear stayed at home. One
         without a strap gets a sling, tied from three patches of cloth. @return whether it hangs there and his hands are free."""
+        name = re.sub(r"\+\d+$", "", self.plain(gun))  # the strap itself makes it one better: a +1 is a +2 then
+
         def held():
-            return self.plain(self.game.ask("state").get("wielding", "")).startswith(self.plain(gun))
+            return self.plain(self.game.ask("state").get("wielding", "")).startswith(name)
 
         def hung():
-            return not held() and self.gear.has_on(gun)
+            return not held() and self.gear.has_on(name)
         if not held() or not self.gear.for_blows(near=True):  # with nothing else to fight with it stays where it is
             return False
-        self.game.ask(f"wear {gun}")
+        self.game.ask(f"wear {name}")
         self.game.close()
         if hung():
             return True
-        refused = self.notes.trips.setdefault("no_sling", [])
-        if gun in refused:
+        refused = self.notes.trips.setdefault("takes_no_sling", [])
+        if name in refused:
             return False
         if not self.gear.carried(self.SLING):
             try:
@@ -89,14 +91,19 @@ class Guns(Part):
                 return False
             self.game.ask(f"take {self.SLING}")
         r = self.game.ask(f"use {self.SLING}")
-        if r.get("category") == "INVENTORY" and gun in str(r.get("highlighted")):
+        # By its name: the list opens on the pistol, that takes none, and the rifle counted as one without a place for it. It was
+        # dropped for the hatchet in the next fight and stayed behind (Aug 7).
+        asked = r.get("category") == "INVENTORY"
+        found = asked and name in str(r.get("highlighted")) or asked and name in str(self.game.filtered(name).get("highlighted"))
+        if found:
             self.game.ask("act CONFIRM")
             self.game.ask("act CONFIRM")  # the figures with and without it
         self.game.close()
-        self.game.ask(f"wear {gun}")
+        self.game.ask(f"wear {name}")
         self.game.close()
         if not hung():
-            refused.append(gun)
+            if found:  # only what was really tried
+                refused.append(name)
             return False
         self.game.say(f"the {gun} hangs on a sling now, and his hands are free")
         return True

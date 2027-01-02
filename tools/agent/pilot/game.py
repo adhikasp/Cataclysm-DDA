@@ -216,6 +216,12 @@ class Game(Part):
             if r.get("category", "DEFAULTMODE") == "DEFAULTMODE":
                 break
 
+    def filtered(self, name):
+        """Only what has that name in the item menu that is open; the cursor is on the first of them. @return the menu"""
+        for command in "act INVENTORY_FILTER", "type " + name, "act TEXT.CONFIRM":
+            r = self.ask(command)
+        return r
+
     def choose(self, text, r, take=True):
         """Put the cursor of an item menu on that line and take it; r is the answer that opened the menu."""
         first, last, rounds = None, None, 0
