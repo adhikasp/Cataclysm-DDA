@@ -125,7 +125,7 @@ class Loose(Part):
             return
         there = [c for c in self.foes.hostiles(s, 20) if self.foes.pace(c) >= .3 and  # by the time we are there, so is it
                  max(abs(at[i] - s["pos"][i] - c[d]) for i, d in ((0, "dx"), (1, "dy"))) <= clear]
-        if there or self.foes.hostiles(s, clear) or not self.game.do(f"goto @{at[0]},{at[1]}")["ok"] or \
+        if there or self.combat.lurks_at(s, *at[:2]) or self.foes.hostiles(s, clear) or not self.game.do(f"goto @{at[0]},{at[1]}")["ok"] or \
                 self.foes.hostiles(self.game.state(), 4):
             self.game.say(f"LEFT BEHIND at @{at[0]},{at[1]}: " + ", ".join(bags))
             return

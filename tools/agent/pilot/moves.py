@@ -193,7 +193,8 @@ def walk_away(f, t):
 @move
 def run_away(f, t):
     if t.can_leave and t.breath >= 1.5 and t.s.get("can_run", True) and (places := f.house.way_out(t.s, t.slow, True)):
-        yield "run_away", f"six steps away at a run, ending {places[0][0]:.0f} m ahead of them; costs breath", \
+        yield "run_away", f"six steps away at a run, ending {places[0][0]:.0f} m ahead of them; costs breath" + \
+            ("" if t.s["outside"] else "; six steps rarely lead out of a building, and they know where you went in"), \
             lambda: f.house.leave(t.s, places, True)
     elif not t.can_leave and not t.crawls and not t.held and t.breath >= 3 and t.s.get("can_run", True) and \
             all(f.foes.pace(c) < 1.9 for c in t.foes) and (places := f.house.way_out(t.s, t.foes, True)):

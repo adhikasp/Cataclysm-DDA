@@ -169,6 +169,8 @@ class Looting(Part):
                 if bad := self.body.unfit(s):
                     self.snatch(radius)
                     raise Stop(f"leaving, {bad}: {self.foes.describe(s, [])}")
+                if self.combat.fled:  # three times he went back to the window the crowd stood behind, and the third time it was broken
+                    raise Stop(f"leaving this place to those he got away from: {self.combat.fled['who']}")
                 self.snatch(8)
                 self.combat.turn_back_from(s, self.foes.hostiles(s))
                 self.body.rest(20, 4, False)  # the next one comes soon, and meets us with breath
@@ -186,13 +188,13 @@ class Looting(Part):
                     shut.add(at)
                 if re.search(r"\bdoor", f["name"]) and "open" not in f["name"] and "locked" not in f["name"]:
                     doors.add(at)
-                elif CONTAINER.search(f["name"]) and f"{at[0]},{at[1]},{z}" not in self.notes.seen:
+                elif CONTAINER.search(f["name"]) and at not in bodies and f"{at[0]},{at[1]},{z}" not in self.notes.seen:
                     hidden.add(at)
             # rooms behind open doors, corners the light did not reach
             gaps = [(cx + g["dx"], cy + g["dy"]) for g in look.get("unexplored", [])]
             gaps = [g for g in gaps if (cx, cy) != g and
                     all(max(abs(g[0] - x), abs(g[1] - y)) > 1 for x, y in walked)]
-            goals = [(4, at, None) for at in doors] + [(5, at, []) for at in hidden]
+            goals = [(4, at, None) for at in doors] + [(5, at, []) for at in hidden - bodies]
             goals += [(3, at, None) for at in gaps]
             for key, names in self.notes.seen.items():
                 x, y, iz = map(int, key.split(","))
@@ -210,7 +212,7 @@ class Looting(Part):
                 if wanted:
                     goals.append((sum(9 if text else self.inventory.worth(n) or 7 for n in wanted), (x, y), wanted))
             goals = [(value / (3 + max(abs(at[0] - cx), abs(at[1] - cy))), at, wanted)
-                     for value, at, wanted in goals if at not in done
+                     for value, at, wanted in goals if at not in done and not self.combat.lurks_at(s, *at)
                      and max(abs(at[0] - start[0]), abs(at[1] - start[1])) <= radius]
             if not goals:
                 if inside or text or tried >= 4:

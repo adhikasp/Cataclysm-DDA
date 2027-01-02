@@ -41,6 +41,7 @@ class Fight(Part):
         self.ignored, self.last = 0, 99  # waits and steps toward them in a row in which nothing came closer
         self.closest = 99  # the closest in this stand-off: whoever swings back and forth behind a fence does not come
         self.nearest = None
+        self.seen_at = []  # (name, x, y) of them when they were last in sight
         self.orders = []  # the next moves, as answered by whoever watches
         self.asked, self.asked_hp = -9, None  # the move of the last such question, and the health then
         self.asked_limb = self.body.worst_limb(self.game.state())
@@ -66,11 +67,13 @@ class Fight(Part):
 
     def run(self):
         """@return "alone" if they were left alone, or None."""
+        self.combat.fled = None
         for _ in range(400):
             how = self.turn()
             if how == "alone":
                 return how
             if how == OVER:
+                self.combat.got_away(self)
                 return self.wrap_up()
         self.mind.handback("fight", "this fight does not end", {"go": "leave this fight and carry on"})
         raise Stop("this fight does not end")
@@ -122,6 +125,7 @@ class Fight(Part):
         if not foes or foes[0]["dist"] > self.within:
             return OVER
         c = foes[0]
+        self.seen_at = [(c["name"], s["pos"][0] + c["dx"], s["pos"][1] + c["dy"]) for c in foes]
         if not self.lamp and not self.gear.torch and not s["outside"] and c["dist"] <= 6 and self.sky.dark(s, -0.5):
             self.lamp = True
             self.gear.flashlight(True)
@@ -151,6 +155,8 @@ class Fight(Part):
         # not for one far off: most never come, and the bags must be fetched again
         # and not for one a step or two away: it takes hold while the hands are at the straps
         bagged = re.search(GUN, s["wielding"], re.I) and self.weapon != s["wielding"]  # what he needs next is in there
+        # nor before those he will leave anyway: the rifle stayed behind in the pack, and he came back to them for it
+        bagged = bagged or self.combat.leaving(s) or self.foes.odds(s, foes) > 1
         if self.bags_at is None and not bagged and not {"break_free", *self.walking.WALKS} & set(self.moves) and 3 <= c["dist"] <= 7 and \
                 (c["dist"] - 1) / max(.1, self.foes.pace(c)) >= 2:
             self.bags_at = s["pos"]

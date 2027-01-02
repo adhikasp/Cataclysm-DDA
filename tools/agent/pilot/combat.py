@@ -30,6 +30,7 @@ class Combat(Part):
         self.bound = None  # the place he is on the way to
         self.held_at = (0, 0, 0)  # where the count of being held up began
         self.shied = []  # (name, metres) of those he turned back from on this way, and that did not come after him
+        self.fled = None  # from whom he got away in the last fight, and where they were: {who, at, hour}
         self.weighed = 0  # the odds at which it was last decided to go on
         self.weighed_at = 0  # and how far off the nearest was
         self.killed = 0
@@ -105,6 +106,24 @@ class Combat(Part):
         if odds > 1:
             self.foes.beware(s, foes)
         return stance, True
+
+    def leaving(self, s):
+        """Whether to leave is what was decided about those around a moment ago."""
+        m = self.facing
+        return bool(m) and m["stance"] == "leave" and 0 <= self.sky.hours(s) - m["at"] < .25
+
+    def got_away(self, fight):
+        """Out of sight is not gone: they stand where they were last seen, and whoever goes back there meets them again."""
+        s = self.game.state()
+        if self.leaving(s) and set(fight.moves) & self.LEAVING and self.walking.away(s):
+            dead = " ".join(m for m in fight.news() if fight.DEAD.search(m))
+            if left := [c for c in fight.seen_at if c[0] not in dead]:
+                self.fled = {"who": ", ".join(sorted({c[0] for c in left})), "at": [c[1:] for c in left], "hour": self.sky.hours(s)}
+
+    def lurks_at(self, s, x, y, clear=8):
+        """Whether those he just got away from were last seen near that tile."""
+        return bool(self.fled) and 0 <= self.sky.hours(s) - self.fled["hour"] < .5 and \
+            any(max(abs(x - a), abs(y - b)) <= clear for a, b in self.fled["at"])
 
     def search_the_dead(self):
         """What the fallen carried: a weapon or armour among their clothes is worth the look."""
