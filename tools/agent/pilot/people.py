@@ -224,13 +224,23 @@ class People(Part):
             known["lost"] = self.sky.hours(self.game.state())
             self.game.say(f"{name} fell behind and did not catch up")
 
+    def up_the_stairs(self, names):
+        """Who was with the survivor in the cellar comes up only once the stairs are free, and not at all after one who is
+        gone by then: step aside, and wait for them half a minute."""
+        s = self.game.state()
+        rx, ry = s["map_radius"]
+        free = [(x - rx, y - ry) for y, line in enumerate(s["map"]) for x, ch in enumerate(line)
+                if ch == "." and max(abs(x - rx), abs(y - ry)) in (2, 3)]
+        if names and any(self.game.do(f"goto {x} {y}")["ok"] for x, y in free[:4]):
+            self.wait_for(names, 3)
+
     def fell_behind(self, r):
         """Long before the end of a walk the game stops it for a companion who drops back: to wait there still helps."""
-        for name, x, y in re.findall(r"^(.+) falls behind, \d+ m away at @(-?\d+),(-?\d+)", r.get("stopped", "")):
+        for name, x, y, z in re.findall(r"^(.+) falls behind, \d+ m away at @(-?\d+),(-?\d+),(-?\d+)", r.get("stopped", "")):
             if known := self.notes.trips["people"].get(name):
                 s = self.game.state()
                 self.welcome(s)
-                known["last"] = [int(x), int(y), s["pos"][2]]
+                known["last"] = [int(x), int(y), int(z)]
                 self.regroup([name])
 
     def whereabouts(self, name):

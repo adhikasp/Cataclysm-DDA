@@ -1461,14 +1461,14 @@ std::string now_near( const Creature &c, const int dist )
     return string_format( "a hostile is now %d m away: %s", dist, plain( c.get_name() ) );
 }
 
-// Who comes along and is close by: one on guard, asleep or already far off is not waited for.
+// Who comes along and is close by, be it on the cellar stairs still: one on guard, asleep or already far off is not waited for.
 std::vector<character_id> walking_party()
 {
     std::vector<character_id> result;
     const tripoint_abs_ms pos = get_avatar().pos_abs();
     for( const npc &person : g->all_npcs() ) {
         if( person.is_player_ally() && person.is_walking_with() && !person.in_sleep_state() &&
-            person.posz() == pos.z() && rl_dist( person.pos_abs(), pos ) <= 12 ) {
+            std::abs( person.posz() - pos.z() ) <= 1 && rl_dist( person.pos_abs(), pos ) <= 15 ) {
             result.push_back( person.getID() );
         }
     }
@@ -1487,8 +1487,8 @@ std::string falls_behind( running_command &cmd )
         }
         const tripoint_abs_ms at = person->pos_abs();
         cmd.party.erase( it );
-        return string_format( "%s falls behind, %d m away at @%d,%d", plain( person->get_name() ), rl_dist( at, pos ),
-                              at.x(), at.y() );
+        return string_format( "%s falls behind, %d m away at @%d,%d,%d", plain( person->get_name() ),
+                              rl_dist( at, pos ), at.x(), at.y(), at.z() );
     }
     return "";
 }

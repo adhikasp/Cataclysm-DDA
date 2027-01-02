@@ -61,7 +61,7 @@ class LeftBehind(unittest.TestCase):
 
         def do(line):
             r = answer(line)
-            return {**r, "ok": True, "stopped": f"{NAME} falls behind, 16 m away at @{x - 16},{y}"} if line.startswith("travel") else r
+            return {**r, "ok": True, "stopped": f"{NAME} falls behind, 16 m away at @{x - 16},{y},{self.here[2]}"} if line.startswith("travel") else r
         self.pilot.game.do = do
         return self.pilot.walking.travel(goal, self.pilot.game.state())
 
@@ -69,6 +69,27 @@ class LeftBehind(unittest.TestCase):
         self.walk()
         self.assertEqual(1, self.asked.count("act pause 10"))
         self.assertNotIn("lost", self.known)
+
+    def out_of_the_cellar(self):
+        """Sep 6: up from the store and off to the wood in one go, with them still at the foot of the stairs."""
+        self.game.s["pos"][2] = -1
+        self.friend(dist=3, dx=-3)
+
+        def climb(_s, z):
+            self.game.s["pos"][2] = z
+            self.friend(dist=3, dx=-3, dz=-1)
+        self.pilot.walking.climb = climb
+
+        def hears(line):
+            if line == "act pause 10":
+                self.friend(dist=2, dx=-2)
+        self.hears = hears
+        self.pilot.walking.travel("2 22", self.pilot.game.state())
+
+    def test_who_is_still_in_the_cellar_is_waited_for_at_the_top_of_the_stairs(self):
+        self.out_of_the_cellar()
+        steps = [a for a in self.asked if a.split()[0] in ("goto", "travel") or a == "act pause 10"]
+        self.assertEqual(["goto", "act pause 10", "travel"], [a if "pause" in a else a.split()[0] for a in steps])
 
     def test_he_looks_round_at_each_stretch_of_the_way_to_a_far_tile(self):
         x, y, z = self.here
