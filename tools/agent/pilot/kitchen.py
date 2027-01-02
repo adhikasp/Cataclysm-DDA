@@ -257,6 +257,8 @@ class Kitchen(Part):
             lying = str(self.game.ask("look 1 in progress").get("items"))
             for dish in {dish for _raw, dish, _own in self.DISHES if f"in progress {dish}" in lying}:
                 made += [f"the half done {dish}"] * self.roast(tile, dish)
+            if self.water.glasses(True) < 4 and (self.water.glasses(False) >= 4 or self.water.half_boiled()):
+                self.water.boil(tile, 16)  # before the last wood goes for nuts: thirst comes sooner than hunger
             for raw, dish, _own in self.DISHES:
                 n = self.at_hand(raw)  # asked as it comes: the slices come before the frying
                 n = min(n, 4) if dish == "boiled noodles" else min(n, 20) if "berries" in dish else n  # cooked they keep no longer
