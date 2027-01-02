@@ -5,7 +5,7 @@ from contextlib import nullcontext
 
 from .part import Died, Part, Stop
 from .skills import skill
-from .tables import BAG, BEARER, CHEAP, CONTAINER, FOOD, PRECIOUS, RUBBISH, WORTH, edible, first_match
+from .tables import BAG, BEARER, CHEAP, CONTAINER, FOOD, PRECIOUS, RUBBISH, WORTH, edible, first_match, plain_name
 
 
 class Looting(Part):
@@ -321,8 +321,10 @@ class Looting(Part):
         for at, names in self.notes.seen.items():
             x, y, z = map(int, at.split(","))
             far = max(abs(x - base[0]), abs(y - base[1]))
+            dens = self.notes.trips.get("provisions", {}) if (stock := self.refuge.of_den(x, y, z)) else {}  # that stays where it is
             if (1 < far <= 14 if z == base[2] else far <= 24) and now - been.get(at, -999) > 48 and \
-                    (good := self.food_among(names) or [n for n in names if re.search(r"> (?:[\d.]+ ?m?L )?clean water\b", n)]):
+                    (good := [n for n in self.food_among(names) if plain_name(n) not in dens] or
+                     [n for n in names if not stock and re.search(r"> (?:[\d.]+ ?m?L )?clean water\b", n)]):
                 lots.append((z, x, y, good))
                 been[at] = now
         if not lots:

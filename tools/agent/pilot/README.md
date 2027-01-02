@@ -16,6 +16,7 @@ again from the top. So whatever grows urgent meanwhile comes first by itself, an
     out for what another one wanted   Outing
     the house cannot be held          Untenable: asked before he lies down to heal in it; on to Homeless, which a fight does not end
     something lies in a doorway       Threshold: dragged out while it is quiet, before he lies down behind a door that does not shut
+    the den lacks food or water       Provisions: carried there from the store while it is quiet, for the hours he cannot leave it
     blows at the den by day           Hammered
     undressed, things lying about     Undressed, Leftovers
     on a walk in the dark             NightEyes: goggles on the helmet and lit (before each leg, like the two above)
@@ -54,6 +55,7 @@ for what another one wanted, and when that is done the list is looked at from th
 | Outing | anything |  |
 | Untenable | anything |  |
 | Threshold | handle things, the house |  |
+| Provisions | handle things, the house |  |
 | Recovering | handle things, make or read, sleep, the house | Outing |
 | Hammered | anything |  |
 | Parched | only look | Outing |

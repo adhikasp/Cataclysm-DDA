@@ -8,7 +8,7 @@ import time
 from functools import lru_cache
 from pathlib import Path
 
-LOOKS = re.compile(r"(state|look|inv|gear|route|overmap|recipes|find|screen|shot|weigh)\b")
+LOOKS = re.compile(r"(state|look|inv|gear|route|overmap|recipes|find|screen|shot|weigh|messages)\b")
 ILL = re.compile(r"hypovol|bleed|infect|bitten|poison|venom|winded|downed|grabbed|stunned|asleep|dehydrat|starv|parched", re.I)
 PLUMBING = {"game", "guard", "machine", "part", "pilot", "skills", "mind"}  # they pass things on, and are not why
 MOST, KEPT = 20_000_000, 3  # bytes in a file, and older files beside it

@@ -11,6 +11,7 @@ from .machine import State
 from .may import ALL, INSIDE, May
 from .part import Part
 from .skills import skill
+from .tables import plain_name
 
 
 class Refuge(Part):
@@ -59,6 +60,23 @@ class Refuge(Part):
         from where he sits, and from a shut room that is its own door."""
         return self.house.in_den(s) and not self.foes.hostiles(s, 8) and self.foes.hammered(s, 2)[0] >= Hammered.HERE and \
             not self.house.doorless(s)
+
+    def apart(self):
+        """The den's tile if it is in another room than the store, so that it needs a stock of its own; or None."""
+        den, base = self.notes.den_tile(), self.notes.base_tile()
+        return den if den and base and den[2] == base[2] and 1 < max(abs(den[i] - base[i]) for i in (0, 1)) <= 20 else None
+
+    def of_den(self, x, y, z):
+        """Whether that tile is where the den's own stock lies. Nobody carries that back to the store."""
+        den = self.apart()
+        return bool(den) and z == den[2] and max(abs(x - den[0]), abs(y - den[1])) <= 1
+
+    def laid_by(self):
+        """What the den holds for the hours he cannot leave it, as (kcal, litres), by what was last seen to lie there."""
+        names = [n for at, names in self.notes.seen.items() if self.of_den(*map(int, at.split(","))) for n in names]
+        worth = self.notes.trips.get("provisions", {})
+        kcal = sum(worth.get(plain_name(n), 0) * int((re.match(r"\W*(\d+) x ", n) or [0, 1])[1]) for n in names if "rotten" not in n)
+        return kcal, self.water.counted([{"names": names}])
 
     def kept_in(self, s):
         """The same, where the house is a refuge at all: not on the way, nor with an enemy in the room already."""
@@ -151,6 +169,87 @@ class Threshold(State):
         self.tried = now.hours
         x, y = self.house.clogged(now.s)
         self.game.say(f"--- {now.clock}: clears the doorway @{x},{y}: " + ("shut" if self.house.clear_doorway(x, y) else "it still does not shut"))
+
+
+class Provisions(State):
+    """Food, water and something for pain lie ready in the den before he needs them there. Groans at the wall once kept him in an
+    empty one from eleven in the morning to nine at night, hungry and thirsty, ten steps from his own store."""
+    may = INSIDE
+    CLEAR, AGAIN = 20, 6  # metres without an enemy; hours until another try
+    SPARE = 1  # litres that stay at the store for the day
+
+    def start(self):
+        self.tried = -99
+
+    def wanted(self, now):
+        fresh = 0 <= now.hours - self.refuge.errand < self.refuge.ERRAND  # let out of the den for this very thing
+        if now.away or not self.refuge.apart() or 0 <= now.hours - self.tried < (self.refuge.ERRAND if fresh else self.AGAIN) or \
+                self.foes.hostiles(now.s, self.CLEAR) or self.body.bleeding(now.s) or not fresh and self.foes.stalked(now.s):
+            return None
+        food, water = self.short()
+        return " and ".join(["no food"] * food + ["no water"] * water) + " in the den" if food or water else None
+
+    def short(self):
+        """Whether the den lacks (food, water) that the store can spare: of the last of it nothing is carried about."""
+        kcal, litres = self.refuge.laid_by()
+        trips, meals = self.notes.trips, self.refuge.MEALS
+        return kcal < 400 * meals and trips.get("portions", 0) > meals, \
+            litres < self.refuge.LITRES and trips.get("stock", 0) >= self.refuge.LITRES + self.SPARE
+
+    def food(self, lying, lacks):
+        """What he takes of the food at the store, as [(how many, name, kcal of one)]: what he likes and what keeps, first."""
+        count, picks = {}, []
+        for n in lying:
+            count[plain_name(n)] = count.get(plain_name(n), 0) + int((re.match(r"\W*(\d+) x ", n) or [0, 1])[1])
+        found = self.kitchen.pantry()[0]
+        self.game.close()
+        for entry in sorted(found, key=lambda e: (e[0] in self.kitchen.brief, e[4], -e[1])):
+            name, kcal = plain_name(entry[0]), entry[1]
+            total, raw, _brief = self.kitchen.tally([entry], {})
+            if lacks <= 0 or name not in count or total < 50 or raw or re.search(r"\([\d.]+m?L\)", entry[0]):
+                continue
+            one = total if re.match(r"[\d.]+lbs", entry[0]) and count[name] == 1 else kcal
+            n = min(count[name], -int(-lacks // one))
+            picks.append((n, name, one))
+            lacks -= n * one
+        return picks
+
+    def water_for(self, lying, lacks):
+        """The smallest bottles that hold what is lacking, as [(how many, name)]."""
+        full = sorted((self.water.counted([{"names": [re.sub(r"^\W*\d+ x ", "", n)]}]), n) for n in lying if "clean water" in n)
+        picks = []
+        for litres, n in full:
+            if lacks > 0 and litres > 0:
+                many = min(int((re.match(r"\W*(\d+) x ", n) or [0, 1])[1]), -int(-lacks // litres))
+                picks.append((many, re.sub(r"^\W*(\d+ x )?\W*", "", n)))
+                lacks -= many * litres
+        return picks
+
+    def act(self, now):
+        self.tried = now.hours
+        self.notes.at_base()
+        s, base, den = self.game.state(), self.notes.base_tile(), self.refuge.apart()
+        if max(abs(s["pos"][i] - base[i]) for i in (0, 1)) > 1 or (look := self.game.ask("look 1")).get("items") is None:
+            return
+        self.notes.note_items(look)
+        lying = [n for i in look["items"] for n in i["names"] + i.get("inside", [])]
+        (kcal, litres), (food, water) = self.refuge.laid_by(), self.short()
+        eats = self.food(lying, 400 * self.refuge.MEALS - kcal) if food else []
+        picks = [(n, name) for n, name, _one in eats] + (self.water_for(lying, self.refuge.LITRES - litres) if water else [])
+        if pill := next((p for p in self.body.PILLS if any(p in n for n in lying)), None):
+            picks.append((6, pill))
+        if bottle := next((n for n in lying if self.water.EMPTY.search(n.strip())), None):  # the den's own tap or toilet needs one
+            picks.append((1, plain_name(bottle)))
+        took = [(n, name) for n, name in picks if self.game.ask(f"take {n} {name}").get("ok")]
+        if not took or not self.work.undisturbed(f"goto @{den[0]},{den[1]}"):
+            return
+        for n, name in took:
+            self.game.ask(f"drop {n} {name}")
+        self.notes.trips.setdefault("provisions", {}).update({name: one for _n, name, one in eats})
+        if (look := self.game.ask("look 1")).get("items") is not None:
+            self.notes.note_items(look)
+        kcal, litres = self.refuge.laid_by()
+        self.game.say(f"--- {now.clock}: laid by in the den: " + ", ".join(f"{n} {name}" for n, name in took) + f"; now {kcal:.0f} kcal and {litres:.1f} L lie there")
 
 
 class Recovering(State):
