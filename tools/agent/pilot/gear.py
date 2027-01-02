@@ -16,6 +16,7 @@ class Gear(Part):
     BLADES = r"knife|cleaver|machete|sword|dagger|hatchet"  # as good as nothing against armour
     NEVER = ""  # weapons this character does not fight with
     TRIED = 12  # weapons, one after the other: with one good arm the game refuses the heavy ones, which takes no time
+    SHAFT = "long pointy stick|long stick"
     BROKEN = r"no handle|broken"
     LAST_LIGHT = 21  # hour by which work in the open is to be done, late in July
     BREAKING = r"\|\.|\\\.|\."  # how the bars before the name begin when little is left of it
@@ -632,13 +633,42 @@ class Gear(Part):
         """What could be made at the fire place outside, where its wood lies and the store is out of reach, if only the fire burned."""
         at = self.notes.trips.get("hearth")
         if not at or re.search("rain|drizzle|storm|snow", s.get("weather") or "", re.I) or self.fire.fuel_count(self.fire.fuel(25, floors=True)) < 8 or \
-                not any("nearby fire" in e.get("missing", "") for e in known.values()) or not self.to_fire(at):
+                not any("nearby fire" in e.get("missing", "") for e in known.values()):
+            return {}
+        self.shaft(at)
+        if not self.to_fire(at):
             return {}
         there = self.game.ask("recipes gear").get("gear", {})
         self.notes.at_base()
         lacks = {n: e.get("missing", "") for n, e in there.items()}
         return {n: {"what": there[n]["what"], "time": "about 2 hours beside the fire place, which is seen from far", "uses": "wood that lies there", "pieces": []}
-                for n, lack in lacks.items() if "nearby fire" in lack and lack.count("missing") == 1 and " and " not in lack}
+                for n, lack in lacks.items() if ("nearby fire" in lack and lack.count("missing") == 1 and " and " not in lack) or
+                (not lack and "nearby fire" in there[n].get("pieces", []))}  # the fire may burn already
+
+    def shaft(self, at):
+        """Without a spear: a long stick to the fire place, where the point of a new one is hardened. One lay in the next room,
+        others thirty tiles off, and a rock stayed his weapon as none was within reach of the fire."""
+        if any("spear" in w and not re.search(self.BROKEN, w) for w in self.game.ask("gear").get("weapons", [])):
+            return
+        found = []
+        for tile, names in self.notes.seen.items():
+            x, y, z = map(int, tile.split(","))
+            far = max(abs(x - at[0]), abs(y - at[1]))
+            if z == at[2] and far <= 50:
+                # a pointed one is no firewood and is still there when the fire burns
+                found += [(far > 4, "pointy" not in m[0], far, m[0], x, y) for n in names if (m := re.search(self.SHAFT, n)) and "burnt" not in n]
+        for elsewhere, _plain, _far, name, x, y in sorted(found)[:3]:
+            if not elsewhere:
+                return
+            self.walking.to_floor(at)
+            if self.work.undisturbed(f"goto @{x},{y} 1") and self.game.do(f"goto @{x},{y}")["ok"] and self.walking.grab(name).get("ok"):
+                self.game.say(f"a {name} for a new spear goes to the fire place")
+                try:
+                    self.to_fire(at)
+                finally:
+                    self.walking.let_go()
+                return
+            self.notes.note_items(self.game.do("look 1"))  # it lies there no more
 
     def to_fire(self, at):
         """Walk beside the fire place on that tile. @return whether he stands there."""
@@ -652,6 +682,8 @@ class Gear(Part):
         at, made = self.notes.trips["hearth"], False
         self.body.needs()  # the water is down in the store, and the fire burns on while somebody drinks there
         try:
+            if self.fire.fuel_count(self.fire.fuel(14, floors=True)) < 8:  # a tree takes minutes now, and no walk for sticks while the fire goes out
+                self.fire.stock_wood(2)
             if self.to_fire(at):
                 self.fire.fire_side = self.game.state()["pos"]
                 made = self.kitchen.roast(f"@{at[0]},{at[1]}", name)

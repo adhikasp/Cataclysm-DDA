@@ -27,11 +27,82 @@ class AtTheFire(unittest.TestCase):
     def test_something_else_is_missing_too(self):
         self.assertEqual([], self.offered(NO_FIRE + " These components are missing: 1 long stick"))
 
+    def test_the_fire_burns_already(self):
+        """Aug 9: embers of the morning still glowed, nothing was missing beside them, and the spear was not offered."""
+        known = {SPEAR: {"what": "a weapon", "missing": NO_FIRE}}
+        self.p.game.ask = lambda _line: {"gear": {SPEAR: {"what": "a weapon", "pieces": ["long pointy stick", "nearby fire"]}, "bone shiv": {"what": "a weapon", "pieces": ["bone"]}}}
+        self.assertEqual([SPEAR], list(self.p.gear.by_fire({"weather": "Clear"}, known)))
+
+    def test_wood_first_when_little_is_left(self):
+        done = []
+        self.p.body.needs = lambda *_a: None
+        self.p.fire.stock_wood = lambda _n: done.append("wood")
+        self.p.kitchen.roast = lambda _tile, name: done.append(name)
+        self.p.gear.make_by_fire(SPEAR, "a weapon")
+        self.p.fire.fuel = lambda *_a, **_k: {(500, 500): {"stick": 3}}
+        self.p.gear.make_by_fire(SPEAR, "a weapon")
+        self.assertEqual([SPEAR, "wood", SPEAR], done)
+
+    def test_thirsty_at_the_fire_she_goes_in_for_a_drink(self):
+        """Aug 9: dehydrated beside the fire, five litres stood in the store, and "nothing at home against it"."""
+        store, side, drunk = [480, 500, 0], [500, 500, 0], []
+        self.p.notes.store_tile = lambda: store
+        self.p.fire.fire_side = side
+        self.p.notes.at_base = lambda: self.p.game.do("goto @{},{}".format(*self.p.notes.base_tile()))["ok"]
+        self.p.body.treat = self.p.people.nurse = self.p.guns.fill = lambda *_a: None
+        self.p.body.lean = lambda _s: False
+        self.game.s["thirst"] = "Dehydrated"
+        self.p.mind.handback = lambda *_a: self.fail("asked though there is water")
+
+        def consume(_drink):
+            if self.game.s["pos"] != store:
+                return None
+            drunk.append("clean water")
+            self.game.s["thirst"] = ""
+            return "clean water"
+        self.p.kitchen.consume = consume
+        self.p.body.meet_needs()
+        self.assertEqual((["clean water"], side, side), (drunk, self.game.s["pos"], self.p.fire.fire_side))
+
+    def test_back_to_the_fire_when_a_meal_led_away_from_it(self):
+        """Counting the water left took her down to the store; she drank there, and the spear waited at the fire."""
+        side = [500, 500, 0]
+        self.p.fire.fire_side = side
+        self.p.refuge.kept_in = lambda _s: False
+        self.p.notes.at_base = lambda: self.p.game.do("goto @{},{}".format(*self.p.notes.base_tile()))["ok"]
+        self.p.body.meet_needs = lambda: self.game.s.update(pos=[480, 500, 0])
+        self.p.body.needs()
+        self.assertEqual(side, self.game.s["pos"])
+
     def test_not_in_the_rain_and_not_without_wood(self):
         gear = {SPEAR: {"what": "a weapon", "missing": NO_FIRE}}
         self.assertEqual({}, self.p.gear.by_fire({"weather": "Light rain"}, gear))
         self.p.fire.fuel = lambda *_a, **_k: {}
         self.assertEqual({}, self.p.gear.by_fire({"weather": "Clear"}, gear))
+
+    def fetched(self, seen, weapons=()):
+        """@return what was asked of the game to have a long stick beside the fire"""
+        lines, reply = [], self.game.reply
+        self.p.notes.seen = seen
+        self.p.walking.to_floor = lambda _at: True
+        self.p.notes.note_items = lambda _r: None
+
+        def call(line):
+            lines.append(line)
+            return {**reply(), "weapons": list(weapons)}
+        self.p.game.ask = self.p.game.do = call
+        self.p.work.undisturbed = lambda line: lines.append(line) or True
+        self.p.gear.shaft([501, 500, 0])
+        return [line for line in lines if line.startswith("haul ")]
+
+    def test_a_long_stick_is_fetched_for_a_new_spear(self):
+        """Aug 9: a rock in hand, and the sharpened long stick lay in the next room."""
+        far = {"470,500,0": ["5 x long stick"], "490,500,0": ["|\\ long pointy stick"], "495,500,-1": ["long stick"], "505,500,0": ["2 x burnt long stick"]}
+        self.assertEqual(["haul long pointy stick"], self.fetched(far))
+        self.assertEqual(["haul long stick"], self.fetched({"470,500,0": ["5 x long stick"]}))
+        self.assertEqual([], self.fetched({"400,500,0": ["5 x long stick"]}))  # not half a day's walk for it
+        self.assertEqual([], self.fetched({**far, "502,500,0": ["long stick"]}))  # one lies there
+        self.assertEqual([], self.fetched(far, ["fire-hardened wooden spear (wielded): damage"]))
 
 
 class Acorns(unittest.TestCase):
