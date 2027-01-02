@@ -2,7 +2,7 @@
 import json
 import re
 
-from .part import Part
+from .part import Part, Stop
 from .tables import among
 
 
@@ -16,6 +16,7 @@ class Guns(Part):
     LAST = 10  # rounds: about what one more of them at the door costs
     TOY = re.compile("toy|airsoft|BB gun|nail gun|paint|broken|holster$", re.I)
     JAM = re.compile(r"Your .*?(?:malfunctions|misfires)", re.I)
+    SLING = "two point sling"
     AIMED = {"Current": "FIRE", "Regular": "AIMED_SHOT", "Careful": "CAREFUL_SHOT", "Precise": "PRECISE_SHOT"}
 
     def start(self):
@@ -56,8 +57,49 @@ class Guns(Part):
                 if fits or not loaded:
                     self.game.say(f"{'armed with' if loaded else 'could not load'} the {gun}: {', '.join(fits)}")
                 if loaded:
+                    if kind is self.LONG and self.sling(gun):
+                        self.gear.arm()
                     break
                 self.gear.arm()  # an empty one is no weapon to hold
+
+    def sling(self, gun):
+        """The long gun in his hands goes over the shoulder: no bag holds it, and with it in hand the spear stayed at home. One
+        without a strap gets a sling, tied from three patches of cloth. @return whether it hangs there and his hands are free."""
+        def held():
+            return self.plain(self.game.ask("state").get("wielding", "")).startswith(self.plain(gun))
+
+        def hung():
+            return not held() and self.gear.has_on(gun)
+        if not held() or not self.gear.for_blows(near=True):  # with nothing else to fight with it stays where it is
+            return False
+        self.game.ask(f"wear {gun}")
+        self.game.close()
+        if hung():
+            return True
+        refused = self.notes.trips.setdefault("no_sling", [])
+        if gun in refused:
+            return False
+        if not self.gear.carried(self.SLING):
+            try:
+                self.crafts.make(self.SLING)
+            except Stop as e:  # no cloth or no light today: another time
+                self.game.say(f"no sling for the {gun}: {e}")
+                return False
+            if not held() and not self.gear.wield(gun):
+                return False
+            self.game.ask(f"take {self.SLING}")
+        r = self.game.ask(f"use {self.SLING}")
+        if r.get("category") == "INVENTORY" and gun in str(r.get("highlighted")):
+            self.game.ask("act CONFIRM")
+            self.game.ask("act CONFIRM")  # the figures with and without it
+        self.game.close()
+        self.game.ask(f"wear {gun}")
+        self.game.close()
+        if not hung():
+            refused.append(gun)
+            return False
+        self.game.say(f"the {gun} hangs on a sling now, and his hands are free")
+        return True
 
     def fill(self):
         """Every magazine at hand full: changing one is quick in a fight, pressing rounds into one is not. Not only before a

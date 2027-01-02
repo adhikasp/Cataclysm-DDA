@@ -34,6 +34,7 @@ class RifleInHand(unittest.TestCase):
         """Before the door, with the hatchet in hand and the rifle on the floor; no bag holds it."""
         self.g.s["wielding"], self.p.guns.feeds = "hatchet", lambda _gun: []
         self.p.guns.reload = lambda *_a, **_k: False
+        self.p.guns.sling = lambda _gun: False
         self.rounds = loads
         self.p.game.ask = lambda line, *_a, **_k: {"ok": True, "items": [{"names": [M4]}]} if line.startswith("look") else \
             {"ok": False} if line.startswith("take") else self.g.s

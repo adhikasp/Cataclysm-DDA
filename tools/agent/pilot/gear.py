@@ -94,9 +94,10 @@ class Gear(Part):
         held = self.guns.plain(self.game.ask("state").get("wielding", ""))
         return bool(self.guns.LONG.search(held)) and any(n >= self.ENOUGH and self.guns.plain(name) == held for n, name in self.guns.at_hand())
 
-    def for_blows(self):
-        """His own weapon while a gun is in hand: the best one that he carries, or None."""
-        return next((name for _score, name, where, _cost in self.weapons() if where == "carried" and not re.search(GUN, name, re.I)), None)
+    def for_blows(self, near=False):
+        """His own weapon while a gun is in hand: the best one that he carries, or with @p near that lies in reach, or None."""
+        return next((name for _score, name, where, _cost in self.weapons()
+                     if (where == "carried" or near and where == "nearby") and not re.search(GUN, name, re.I)), None)
 
     def weapons(self, hard=False, tired=False):
         """Those in reach, the best first: [(worth, name, where, breath)], by the figures that the game shows for them. The
@@ -291,7 +292,7 @@ class Gear(Part):
             if spots and self.game.do("goto @{},{} 1".format(*min(spots)[1:])).get("ok"):
                 r = self.game.ask("wield " + weapon)
         entries = [re.sub(r"^>? *\d+: ", "", e) for e in r.get("menu", {}).get("entries", []) if "(disabled)" not in e]
-        ways = ("Store in ++", "Store", "Drop")
+        ways = ("Store in ++", "Wear", "Store", "Drop")  # a gun on a sling goes back over the shoulder
         put = next((e for start in (ways[::-1] if self.foes.hostiles(s, 2) else ways) for e in entries if e.startswith(start)), None)
         if put:
             self.game.do("pick " + put.split("|")[0].strip())
