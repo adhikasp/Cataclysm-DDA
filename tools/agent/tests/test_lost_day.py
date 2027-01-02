@@ -128,6 +128,20 @@ class OutOfSight(unittest.TestCase):
         self.assertEqual([103, 99], self.g.s["pos"][:2])
         self.assertEqual([[97, 99], [97, 100]], sorted(self.p.house.breaches()))
 
+    def test_a_house_once_called_whole_is_looked_at_again_when_a_hole_is_known(self):
+        self.p.house.look_round()
+        self.p.notes.trips["whole"] = self.p.sky.hours(self.p.game.state())
+        self.g.s["pos"] = [103, 103, 0]
+        self.p.house.mend()
+        self.assertEqual(["deconstruct", "board"], self.built)
+
+    def test_who_stays_behind_the_door_has_seen_nothing(self):
+        self.g.s["pos"] = [103, 103, 0]
+        self.p.walking.steps_to = lambda *_: False  # blows were heard near the house
+        self.p.house.breaches = lambda: []  # his den is shut
+        self.p.house.mend()
+        self.assertEqual((None, None), tuple(map(self.p.notes.trips.get, ("round", "whole"))))
+
     def test_the_round_is_not_made_again_all_day(self):
         self.g.open = set()
         self.p.house.mend()

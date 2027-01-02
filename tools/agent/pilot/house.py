@@ -478,9 +478,12 @@ class House(Part):
         if self.sky.dark(s) or self.body.worst_hp(s) < 3 or self.walking.away(s) or not home or self.later():
             return
         if max(abs(home[i] - s["pos"][i]) for i in (0, 1)) > 2:  # from behind the shut door of the den no hole is seen
-            if self.notes.trips.get("whole", -99) >= self.sky.hours(s) - 6:
+            now, trips = self.sky.hours(s), self.notes.trips
+            if trips.get("whole", -99) >= now - 6 and trips.get("round", -99) >= now - 12 and not trips.get("bare"):
                 return
             self.walking.steps_to(s, home, 60)
+            if max(abs(a - b) for a, b in zip(home, self.game.state()["pos"])) > 2:
+                return  # he stays behind that door: what cannot be seen from there is not whole for that
         tried = self.notes.trips.setdefault("unmended", {})
         if not (holes := self.breaches()) and self.notes.trips.get("round", -99) < self.sky.hours(s) - 12:
             self.look_round()
