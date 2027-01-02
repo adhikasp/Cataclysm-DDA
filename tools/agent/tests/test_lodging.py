@@ -210,6 +210,24 @@ class Settles(unittest.TestCase):
         self.assertEqual(6, len(found))
         self.assertIn("right around it", found["house2"][0] + found["house6"][0])
 
+    def test_a_house_behind_a_crowd_comes_after_one_the_other_way(self):
+        g, p = newcomer(at=(LEFT, TOP), place="field")
+        x, y = LEFT // 24, TOP // 24
+        g.places = [["house", 4, 0], ["house", -6, 0]]
+        do = p.game.do
+
+        def route(line, *a, **k):
+            if not line.startswith("route "):
+                return do(line, *a, **k)
+            far = int(line.split()[1])
+            return {"route": [[i if far > 0 else -i, 0] for i in range(1, abs(far) + 1)]}
+        p.game.do = route
+        self.assertEqual([x + 4, y], [*p.lodging.houses()["house1"][1:]])
+        p.notes.trips["hazards"] += [[x + 1, y, 27, p.sky.hours(p.game.state()), "feral human"]]
+        found = p.lodging.houses()
+        self.assertEqual([x - 6, y], [*found["house1"][1:]])
+        self.assertIn("feral human", found["house2"][0])
+
     def test_the_next_house_when_the_way_to_the_first_is_barred(self):
         g, p = newcomer(at=(LEFT, TOP), place="field")
         g.places = [["house", 0, 0], ["house", 1, 0]]

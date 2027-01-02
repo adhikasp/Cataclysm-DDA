@@ -302,8 +302,7 @@ class Combat(Part):
             self.facing = {"names": {c["name"] for c in foes}, "odds": odds, "hp": self.body.worst_hp(s), "at": self.sky.hours(s), "stance": "pass_by"}
         if choice == "walk_on":
             return
-        self.notes.trips["hazards"].append([*at, round(sum(danger_of(c["name"]) * self.body.bars(c["health"]) / 5 for c in foes), 1), round(self.sky.hours(s), 2),
-                                     near["name"]])
+        self.foes.write_down(s, foes)
         if choice == "go_around":
             self.walking.detour = []  # chosen before these were known
             self.notes.mark()

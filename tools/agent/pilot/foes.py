@@ -172,6 +172,19 @@ class Foes(Part):
         """The bare name. The count goes too: "take 3 x sparrow egg" was "not there" to the game five hundred times over."""
         return re.split(r" [>(\[]", re.sub(r"^[^\w]*(?:\d+ x )?[^\w]*", "", name))[0].replace(",", " ")
 
+    def write_down(self, s, foes):
+        """Each of them where it stands, by map tiles. All under the tile of the nearest one put a crowd of 22 at his own feet,
+        for one straggler there, and the next house he chose lay straight behind the crowd."""
+        now, there = round(self.sky.hours(s), 2), {}
+        for c in foes:
+            there.setdefault(tuple((p + c[d]) // 24 for p, d in zip(s["pos"], ("dx", "dy"))), []).append(c)
+        for at, them in there.items():
+            first = max(them, key=lambda c: danger_of(c["name"]))["name"]
+            power = round(sum(danger_of(c["name"]) * self.body.bars(c["health"]) / 5 for c in them), 1)
+            same = [h for h in self.notes.trips["hazards"] if h[:2] == [*at] and h[4] == first and abs(now - h[3]) < 24]
+            self.notes.trips["hazards"] = [h for h in self.notes.trips["hazards"] if h not in same] + \
+                [[*at, max([power, *(h[2] for h in same)]), now, first]]
+
     def guarded(self, s, foe):
         """Where a turret or its searchlight stands, others do: no way leads past there again."""
         at = [(p + foe[d]) // 24 for p, d in zip(s["pos"], ("dx", "dy"))]

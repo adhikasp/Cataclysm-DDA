@@ -97,6 +97,23 @@ class NearTheWay(unittest.TestCase):
     def test_in_pain_with_a_home_he_does_not(self):
         self.assertNotEqual("pass_by", self.passing([1, 1, 0]))
 
+    def test_a_crowd_is_written_down_where_it_stands(self):
+        """Not all of it under the nearest one's tile: a straggler by him took the crowd's place, and the way behind it looked clear."""
+        s = self.p.game.state()
+        here = [q // 24 for q in s["pos"][:2]]
+        self.p.foes.odds, self.p.notes.base_tile = lambda *_a, **_k: 12, lambda: None
+        self.p.mind.judge = lambda *_a, **_k: "turn_back"
+        foes = [{"name": "zombie", "dist": abs(dx), "dx": dx, "dy": 0, "health": "|||||"} for dx in [0] + [48] * 20]
+        with self.assertRaises(Stop):
+            self.p.combat.turn_back_from(s, foes)
+        power = {tuple(h[:2]): h[2] for h in self.p.notes.trips["hazards"]}
+        self.assertEqual({(here[0], here[1]), (here[0] + 2, here[1])}, set(power))
+        self.assertGreater(power[here[0] + 2, here[1]], 15 * power[here[0], here[1]])
+        with self.assertRaises(Stop):  # seen a second time it is not twice as many
+            self.p.combat.weighed = 0
+            self.p.combat.turn_back_from(s, foes)
+        self.assertEqual(2, len(self.p.notes.trips["hazards"]))
+
     def test_few_are_no_question(self):
         self.assertEqual(0, self.meet(.5, 10))
 
