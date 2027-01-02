@@ -1,6 +1,9 @@
 """Enemies near the way: thought over once, and again only when it gets worse."""
 import unittest
+from types import SimpleNamespace
 
+from pilot.fight import Fight, Turn
+from pilot.moves import carry_on
 from pilot.part import Stop
 
 from .fake import Game, pilot
@@ -49,6 +52,27 @@ class NearTheWay(unittest.TestCase):
     def test_badly_hurt_and_dying_of_thirst_he_may_go_on(self):
         self.g.s["thirst"], self.p.refuge.plight = "Parched", lambda _s: "has lost much blood"
         self.assertEqual(1, self.meet(.3, 25))
+
+    def passing(self, home):
+        """A way around them was chosen, in pain: is that still what he does when the fight looks at them?"""
+        self.g.s["pain"] = "Distressing pain"
+        self.p.notes.base_tile, self.p.walking.away = lambda: home, lambda _s: True
+        self.p.combat.aim = "to the map tile -5 8 from here"
+        self.p.mind.decider = SimpleNamespace(said="leave", sure=.5)
+        self.p.mind.judge = lambda _kind, _text, _ask, ways, *_a, **_k: "leave" if "leave" in ways else "fight"
+        foe = {"name": "zombie", "dist": 11, "dx": 11, "dy": 0, "health": "||"}
+        turn = Turn(s=self.p.game.state(), foes=[foe], breaking=False, held=False, crawls=False)
+        options = {"draw_gun": "", "walk_away": ""} | {key: text for key, text, _call in carry_on(Fight(self.p.combat, 20), turn)}
+        self.p.combat.facing = {"names": {"zombie"}, "odds": 3.5, "hp": 5, "at": self.p.sky.hours(turn.s), "stance": "pass_by"}
+        return self.p.combat.encounter(turn.s, [foe], options, 3.5)[0]
+
+    def test_in_pain_and_without_a_home_he_still_passes_by(self):
+        """Aug 6: "go around them" was answered four times on one spot. In pain nobody was to carry on, so the answer
+        was no longer among the ways, and the same two dead became a fight."""
+        self.assertEqual("pass_by", self.passing(None))
+
+    def test_in_pain_with_a_home_he_does_not(self):
+        self.assertNotEqual("pass_by", self.passing([1, 1, 0]))
 
     def test_few_are_no_question(self):
         self.assertEqual(0, self.meet(.5, 10))

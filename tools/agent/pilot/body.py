@@ -62,8 +62,9 @@ class Body(Part):
                 "bitten, with nothing to clean it" if self.festers and "Bite (" in str(s["effects"]) and self.walking.away(s) else None)
 
     def sore_abroad(self, s):
-        """Hurt enough on the way out that the next fight starts badly: the way on is for another day."""
-        return "pain has grown on the way out" if not self.water.desperate and self.walking.away(s) and not re.search(self.TOO_SORE, self.sore, re.I) and \
+        """Hurt enough on the way out that the next fight starts badly: the way on is for another day.
+        Not for one without a home: there is nothing to turn back to, and a door to shut lies further on."""
+        return "pain has grown on the way out" if self.notes.base_tile() and not self.water.desperate and self.walking.away(s) and not re.search(self.TOO_SORE, self.sore, re.I) and \
             re.search(("" if "distract" in self.sore.lower() else "distract|") + self.TOO_SORE, s["pain"], re.I) else None
 
     @staticmethod
