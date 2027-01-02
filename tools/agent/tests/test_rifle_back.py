@@ -79,5 +79,17 @@ class RifleBack(Turns):
         self.p.gear.suit([soldier])
         self.assertEqual([True], armed)
 
+    def test_the_blade_that_hurts_it_is_taken_up_at_close_quarters_too(self):
+        """Aug 6: the hatchet did 1 a second to a SWAT zombie, and the bayonet that killed it lay two steps off."""
+        armed, self.rounds, answer = [], 0, self.p.game.ask
+        self.p.gear.arm = lambda hard, tired, **_k: armed.append(hard)
+        line = "{} ({}): damage per second Best 9, Vs. Agile 6.6, Vs. Armored 0.2, against the SWAT zombie here {}, 75 moves, 1.4% of stamina per blow"
+        swat = {"name": "SWAT zombie", "dist": 1, "dx": 1, "harm": 1.1}
+        for there, taken in ((2.0, []), (6.5, [True])):
+            self.p.game.ask = lambda q, there=there: {"weapons": [line.format("hatchet", "wielded", 1.1), line.format("Army bayonet", "nearby", there)]} \
+                if q == "gear" else answer(q)
+            self.p.gear.suit([swat])
+            self.assertEqual(taken, armed)
+
 
 del Turns

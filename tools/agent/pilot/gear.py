@@ -57,6 +57,8 @@ class Gear(Part):
             hard, self.combat.useless = hard or not broken, 0
         elif tired:
             pass  # blows without breath are slow and weak
+        elif first["dist"] <= 2 and self.outclassed(first):
+            hard = True
         elif first["dist"] <= 1 or hard == self.against or sum(c["dist"] <= 4 for c in foes) > 1 or \
                 0 <= self.sky.hours(s) - self.changed < .1:  # else it costs more than it gives; not to and fro in one fight
             return
@@ -72,6 +74,13 @@ class Gear(Part):
                 self.loose.note(ARMS, [self.guns.plain(before)], at=s["pos"])  # too long for the bags: he walked on without it
             self.changed = self.sky.hours(s)
             self.game.say(f"{before} -> {after} for the {first['name']}")
+
+    def outclassed(self, foe):
+        """Whether something else in reach hurts that one far more than what is in his hand, so much that the turn it takes is well
+        spent with the enemy beside him: the hatchet did 1 a second to a vest, and the bayonet that killed it lay two steps off."""
+        return foe.get("harm", 9) < 3 and any(
+            m[1] != "wielded" and float(m[2]) >= max(3, 3 * foe["harm"]) and not re.search(f"stun gun|{self.TOOLS}|{self.BROKEN}", text, re.I) and not among(self.NEVER, text)
+            for text in self.game.ask("gear").get("weapons", []) if (m := re.search(r"\((wielded|carried|nearby)\): .*against the .*? here ([\d.]+)", text)))
 
     def arm(self, hard=False, tired=False, fight=False):
         """Take up the best weapon in reach. @p hard is for armour, @p tired wants the light weapon. Outside of a @p fight a

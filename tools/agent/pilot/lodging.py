@@ -405,6 +405,7 @@ class Untenable(State):
     NIGHT = 3  # hours of dark that the way and the look through a new house need
 
     def wanted(self, now):
+        self.house.doorless(now.s)  # the door of the den itself may be the one that is gone
         s, holes, storms = now.s, self.lodging.open_at(), self.lodging.storms(now.s)
         if now.away or not self.notes.store_tile() or 0 <= now.hours - self.notes.trips.get("move_asked", -99) < self.AGAIN:
             return None
@@ -437,7 +438,9 @@ class Untenable(State):
                 + (f"Dark for {(self.sky.daylight(s)[0] - self.sky.clock(s)) % 24:.0f} more hours: most of them see 40 m by day and 3 m in the dark." if now.dark else ""))
         answer = self.mind.judge("move_out", text, "Can this house still be lived in, or does he move out now?", {
             "move": "give this house up and look for another one right now, with what he can carry; the rest is fetched later. No safe place to sleep until one is found",
-            "stay": "stay in the den behind its one door and heal first: whoever comes through the open house stands at that door, and there is no second way out"},
+            "stay": "stay in the den and heal first, though its door is smashed and nothing but the empty frame is between him and whoever comes in"
+                    if self.house.doorless(s) else
+                    "stay in the den behind its one door and heal first: whoever comes through the open house stands at that door, and there is no second way out"},
             "move" if holes and storms or storms >= self.OFTEN else "stay", up="either way")
         if answer == "move":
             with self.errands.meant():  # the rules that keep a hurt man in the house are about this house

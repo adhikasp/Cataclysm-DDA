@@ -134,6 +134,33 @@ class WaterInTheDen(Behind):
         self.assertEqual((None, None), (self.drawn_at, self.drank))
 
 
+class DoorGone(Behind):
+    """Aug 6, noon: the door he sat behind was smashed, and for an hour all went on as if it were shut."""
+    def setUp(self):
+        super().setUp()
+        self.named, answer = "empty door frame", self.g.__call__
+        self.g.s["map"] = [row.replace("+", ".") for row in ROOM]
+        self.g.said = ["9:59:30 AM You hear whump! x 9"]
+        self.p.game.ask = lambda line: {"features": [{"dx": 0, "dy": 1, "name": self.named}]} if line == "look 9 door" else answer(line)
+        self.p.foes.stalked = lambda _s: True
+
+    def test_an_empty_frame_is_no_door(self):
+        s = self.p.game.state()
+        self.assertEqual((100, 102), self.p.house.doorless(s))
+        self.assertIsNone(self.p.house.den_door(s))
+        self.assertFalse(self.p.house.shut_in(s) or self.p.refuge.beaten(s))
+        self.assertIsNone(self.round())
+        self.assertEqual("@100,102", self.p.lodging.open_at())
+
+    def test_a_new_door_in_it_is_one(self):
+        self.p.house.doorless(self.p.game.state())
+        self.named = "closed makeshift door"
+        s = self.p.game.state()
+        self.assertIsNone(self.p.house.doorless(s))
+        self.assertTrue(self.p.house.shut_in(s) and self.p.refuge.beaten(s))
+        self.assertEqual("", self.p.lodging.open_at())
+
+
 class Hammering(Behind):
     def test_what_beats_at_the_room_is_told_from_what_beats_elsewhere(self):
         self.g.said = ["9:50:00 AM You hear whump! x 4", "9:55:00 AM From the north you hear crash! x 2", "9:10:00 AM You hear whack! x 9",

@@ -447,11 +447,25 @@ class House(Part):
             return None
         at = den[0] - px, den[1] - py
         doors = self.game.ask("look 9 door").get("features", []) if doors is None else doors
-        frame = [f for f in doors if re.search(r"\bdoor", f["name"]) and max(abs(f["dx"] - at[0]), abs(f["dy"] - at[1])) <= 2]
+        frame = [f for f in doors if re.search(r"\bdoor(?! frame)", f["name"]) and max(abs(f["dx"] - at[0]), abs(f["dy"] - at[1])) <= 2]
         if not frame:  # round a corner or in the dark the door is not seen, but the map remembers it
             frame = [{"dx": at[0] + x, "dy": at[1] + y, "name": "open"} for x in range(-2, 3) for y in range(-2, 3)
                      if abs(at[0] + x) <= rx and abs(at[1] + y) <= ry and s["map"][at[1] + y + ry][at[0] + x + rx] in "+'"]
         return (px + frame[0]["dx"], py + frame[0]["dy"], frame[0]["name"]) if len(frame) == 1 else None
+
+    def doorless(self, s):
+        """The empty frame where the door of his den was, as (x, y), or None. It was smashed while he sat behind it, and for an hour
+        on everything went on as if it were shut: he waited behind it, was kept in by it and was asked whether to open it."""
+        if not self.in_den(s):
+            return None
+        den, (px, py, _z), doors = self.notes.den_tile(), s["pos"], self.game.ask("look 9 door").get("features", [])
+        frames = {(px + f["dx"], py + f["dy"]) for f in doors if "door frame" in f["name"]
+                  and max(abs(px + f["dx"] - den[0]), abs(py + f["dy"] - den[1])) <= 2}
+        if self.den_door(s, doors):
+            self.gaps -= frames | {d for d in self.gaps if max(abs(d[0] - den[0]), abs(d[1] - den[1])) <= 2}
+            return None
+        self.gaps |= frames
+        return min(frames, default=None)
 
     @staticmethod
     def ajar(s, door):
@@ -928,7 +942,7 @@ class House(Part):
     def shut_in(self, s):
         """Whether he sits in the den for a reason: then nothing that only wants to know something leads him out of it.
         Just gone into hiding is such a reason: he went out again to count the water, and came back with the runner behind him."""
-        return self.in_den(s) and (bool(self.put_off) or self.foes.stalked(s) or bool(self.refuge.kept_in(s)))
+        return self.in_den(s) and not self.doorless(s) and (bool(self.put_off) or self.foes.stalked(s) or bool(self.refuge.kept_in(s)))
 
     def bright_spot(self):
         """Walk to where there is light enough to work at home by day: a room without a window is black even at noon."""
