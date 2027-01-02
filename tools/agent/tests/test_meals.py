@@ -54,11 +54,24 @@ class Choice(unittest.TestCase):
     def test_bitter_acorns_come_last(self):
         acorns, nuts = ("18lbs of acorns", 85, -5, -20, False), ("28 handfuls of ground nuts", 21, 0, 0, False)
         self.menu(acorns, nuts).consume(False)
-        self.assertEqual(len(self.took), 1)
-        self.assertIn("nuts", self.took[0])
+        self.assertEqual(["nuts" in t for t in self.took], [True, False])
         self.menu(acorns).consume(False)
         self.assertIn("acorns", self.took[0])
 
     def test_raw_water_is_still_drunk_when_there_is_no_other(self):
         self.menu(("water (10L)", 0, 50, 0, False)).consume(True)
         self.assertIn("water", self.took[0])
+
+    def test_what_the_game_warns_of_does_not_end_the_meal(self):
+        k = self.menu(("honeydew", 67, 4, 2, False), ("2 chicory roots", 32, 0, -8, True), ("28 handfuls of ground nuts", 21, 0, -3, True))
+        k.game.choose = lambda name, r, take=False: self.took.append(name) or True
+        k.game.state = lambda now={**k.game.state()}: now
+        k.game.ask = lambda line: {"ok": True, "category": "INVENTORY"}
+
+        def eat(line, other="stop"):
+            if "honeydew" in self.took[-1]:
+                return False
+            k.game.messages.append("You eat your food.")
+            return True
+        k.work.activity = eat
+        self.assertIn("nuts", k.consume(False))

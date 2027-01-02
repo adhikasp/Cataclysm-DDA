@@ -33,6 +33,11 @@ class Recording(unittest.TestCase):
         self.assertEqual(len(seen), 2)
         self.assertEqual((seen[1]["foes"], seen[1]["looks"]), (["feral soldier+3-2"], 5))
 
+    def test_what_the_game_asks_is_written_down(self):
+        self.r.command("act CONFIRM", answer(10, category="YESNO", windows=[{"name": "QUERY_POPUP", "lines": [
+            "  This is disgusting!", "  Eat your honeydew anyway? (Case Sensitive)", ">      [Y]es  [N]o"]}]))
+        self.assertEqual(self.written()[0]["menu"], "asks: This is disgusting! Eat your honeydew anyway?")
+
     def test_the_next_process_knows_what_was_last(self):
         self.r.command("goto @101,100", answer(10))
         later = recorder.Recorder(self.dir)

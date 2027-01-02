@@ -377,7 +377,7 @@ class Kitchen(Part):
         if s.get("morale", 0) < 5:  # what tastes good lifts the mood, and what is hated presses it down further
             found = [(name, kcal, quench, 2 * joy, soon) for name, kcal, quench, joy, soon in found]
         self.too_full = False
-        best, spoons = [], []
+        best, spoons, grudged = [], [], []
         glasses = [h for h in self.notes.trips.get("glasses", []) if now - 6 < h <= now]
         parched = re.search("dehydr|parched|very", s["thirst"], re.I)  # seltzer and beer quench as well as water
         for name, kcal, quench, joy, soon in found:
@@ -398,14 +398,20 @@ class Kitchen(Part):
                 best.append((kcal / 25 + joy + 10 * soon + min(quench, 0) / 4 + self.wholesome(name), name))
             elif not drink and kcal >= 15 and -10 < quench < 40 and joy > (-10 if light else -6) and not strong:  # bitter greens feed too
                 spoons.append((kcal / 25 + joy, name))
+            elif not drink and kcal >= 15 and -10 < quench < 40 and not strong:
+                grudged.append((kcal / 25 + joy, name))
         if not drink and today > 3500:  # hunger comes back sooner than the body needs anything
             self.game.close()
             self.too_full = True
             return None
         if not drink and "eckish" in s["hunger"]:  # who is too light takes sugar too, but no raw flour
             spoons = [a for a in spoons if thin and a[0] > 0 or light and not re.search("flour|starch", a[1])]
-        liked = [a for a in best if a[0] > 0]  # bitter acorns fill, at a price: only when there are no small bites either
-        for _score, name in sorted(liked or spoons or best, reverse=True)[:3]:  # sugar, sprinkles, flour: better than nothing
+        if not drink and "eckish" in s["hunger"]:
+            best, grudged = [a for a in best if a[0] > 0], []
+        liked = [a for a in best if a[0] > 0]  # then small bites, and last what tastes awful: bitter acorns fill, at a price
+        order = [sorted(part, reverse=True) for part in (liked, spoons, [a for a in best if a[0] <= 0] + grudged)]
+        names = [name for part in order for _score, name in part]
+        for name in names[:4]:
             if r.get("category") != "INVENTORY":
                 r = self.game.ask("act eat")
             first = len(self.game.messages)
@@ -422,7 +428,7 @@ class Kitchen(Part):
             if self.too_full:
                 self.game.close()
                 return None
-            r = {}
+            r = {}  # the game warned of it ("This is disgusting!"): never mind, there is other food
         self.game.close()
         return None
 
