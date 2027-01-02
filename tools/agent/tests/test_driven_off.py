@@ -47,6 +47,23 @@ class DrivenOff(unittest.TestCase):
         self.assertIn("skeletal zombie", str(stop.exception))
         self.assertFalse([a for a in self.g.asked if a.startswith("goto")])
 
+    def test_it_ends_when_the_flight_led_home(self):
+        """Aug 9: two dozen steps home with four behind him, then through his own store as if it were the strange house."""
+        self.g.enemy(dist=8, dx=8, name="zombie")
+        self.p.combat.fight = lambda *_a: (self.g.quiet(), self.g.s.update(pos=[101, 100, 0]))
+        self.p.notes.seen["101,101,0"] = ["cooked lentils"]
+        with self.assertRaises(Stop) as stop:
+            self.p.looting.search_in(24, "", True)
+        self.assertIn("led home", str(stop.exception))
+        self.assertFalse([a for a in self.g.asked if a.startswith("take")])
+
+    def test_a_bag_with_water_in_it_stays_where_it_is(self):
+        bag = {"category": "UILIST", "menu": {"title": "Can't stash shopping bag > clean water while it's not empty", "entries": ["> 0: Wield", "1: Spill"]}}
+        ask, self.p.game.ask = self.p.game.ask, lambda line, *a, **k: {**self.g.reply(), **bag} if line.startswith("take") else ask(line, *a, **k)
+        r = self.p.game.do("take @201,200 shopping bag")
+        self.assertFalse(r["ok"])
+        self.assertIn("not empty: shopping bag", r["error"])
+
     def test_it_goes_on_when_they_are_dead_or_were_fought(self):
         for stance, said in (("leave", ["The skeletal zombie dies!"]), ("fight", ())):
             self.p.combat.fled = None
