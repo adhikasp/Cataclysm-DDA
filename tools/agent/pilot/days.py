@@ -297,7 +297,7 @@ class Errand(State):
 
     def wanted(self, now):
         s = now.s
-        if self.sky.dark(s, -1) or self.sky.dusk() and self.sky.clock(s) >= 17 or self.errands.thought_over(now.hours) or self.places.storm(s):
+        if self.sky.dark(s, -1) or self.sky.dusk() and self.sky.clock(s) >= self.sky.at(s, 17) or self.errands.thought_over(now.hours) or self.places.storm(s):
             return None
         return "daylight" if not self.sky.out_hours(s) or self.places.unready(s) else None  # else it is the time for real trips
 
@@ -313,7 +313,7 @@ class Siege(State):
     def wanted(self, now):
         s, clock = now.s, self.sky.clock(now.s)
         self.slot = f"{s['date']}{int(clock) // 2}"
-        return "they roam near by" if 7 <= clock <= 18.5 and not self.sky.out_hours(s) and self.notes.trips.get("siege", [""])[0] != self.slot and \
+        return "they roam near by" if self.sky.between(now.s, 7, 18.5) and not self.sky.out_hours(s) and self.notes.trips.get("siege", [""])[0] != self.slot and \
             self.body.worst_hp(s) >= 4 and self.body.bars(s["stamina"]) >= 4 and not self.places.sore(s) and \
             "storm" not in str(s.get("weather")).lower() and self.body.carried_bandages() else None
 

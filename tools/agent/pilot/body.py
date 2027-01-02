@@ -246,11 +246,11 @@ class Body(Part):
             if not re.search("tired|exhaust|sleep", s["tiredness"], re.I):
                 self.game.say(f"not tired: {s['tiredness'] or 'wide awake'}, {s['time']}")
                 return
-            if self.sky.dusk() and self.sky.BEFORE_TRIP <= self.sky.clock(s) <= 20 and not re.search("dead|exhaust", s["tiredness"], re.I):
+            if self.sky.dusk() and self.sky.between(s, self.sky.BEFORE_TRIP, 20) and not re.search("dead|exhaust", s["tiredness"], re.I):
                 return  # the trip first
             self.needs()
             self.house.to_den()
-            left = 17.5 - self.sky.clock(s)  # a trip at dusk is slept away by whoever went to bed in the forenoon
+            left = self.sky.at(s, 17.5) - self.sky.clock(s)  # a trip at dusk is slept away by whoever went to bed in the forenoon
             alarm = min(9, int(left)) if self.sky.dusk() and 3 <= left <= 13 else 0
             if not alarm and self.worst_hp(s) >= 4 and self.kitchen.food_left() < 12:
                 alarm = 8  # with nothing to heal and little to eat he slept twelve hours, and the day for gathering with them
