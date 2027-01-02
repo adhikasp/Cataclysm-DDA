@@ -43,6 +43,8 @@ class Household(unittest.TestCase):
         fire.house.home = lambda: None
         offered = [do for text, do in fire.wood_rounds() if "young trees" in text]
         self.assertEqual([fire.stock_wood], offered)
+        fire.water.glasses = lambda clean: 0 if clean else 8
+        self.assertIn("8 glasses of raw water", fire.wood_rounds()[0][0])
 
         def smash(tile, _name):
             at = tuple(map(int, tile[1:].split(",")))
