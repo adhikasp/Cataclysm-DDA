@@ -120,6 +120,51 @@ class LeftBehind(unittest.TestCase):
         self.assertRaises(Stop, self.people.fetch_back, NAME)
         self.assertEqual([True], chosen)
 
+    def followers(self, *places):
+        """The game's list of followers, where she is on the next of those map tiles each time it is opened."""
+        places, tab, answer = list(places), [], self.pilot.game.ask
+        head = {"name": "Faction", "lines": ["  Faction", "  Your Faction  Your Followers  Other Factions Creatures"]}
+
+        def call(line):
+            if line == "act factions":
+                tab[:] = ["Your Faction"]
+                return {"ok": True, "category": "default", "windows": [head, {"name": "Faction", "lines": ["  You have no camps"]}]}
+            if line in ("act NEXT_TAB", "act DOWN") and tab:
+                tab.append(line)
+                x, y = (places.pop(0) if len(places) > 1 else places[0]) if line == "act DOWN" else (1, 1)
+                names = ["  Somebody Else", f"> {NAME}"] if line == "act DOWN" else ["> Somebody Else", f"  {NAME}"]
+                return {"ok": True, "category": "default", "windows": [head, {"name": "Faction", "lines": names}, {"name": "Faction", "lines": [
+                    f"  Location: ({x},{y},0)", "  Status: Following", "  Condition: She is moderately injured."]}]}
+            return answer(line)
+        self.pilot.game.ask = call
+
+    def test_the_game_tells_where_they_are_now(self):
+        """Sep 3: gone to where she was seen last, two days before; the game's own list had her five map tiles nearer home."""
+        self.game.s["creatures"], self.known["lost"] = [], 0
+        self.known["last"] = [self.here[0] - 400, self.here[1], 0]
+        tile = [(self.here[0] - 200) // 24, self.here[1] // 24]
+        self.followers(tile)
+        self.pilot.places.way_facts = lambda *at: str(at)
+        (text, _fetch), = self.people.left_behind()
+        self.assertEqual([t * 24 + 12 for t in tile] + [0], self.known["last"])
+        self.assertIn("moderately injured now", text)
+        self.assertIn(str(tuple(tile)), text)
+
+    def test_who_walked_on_meanwhile_is_followed(self):
+        self.game.s["creatures"], self.known["lost"], went = [], 0, []
+        x, y = (self.here[0] - 200) // 24, self.here[1] // 24
+        self.followers((x, y), (x + 3, y))
+        self.pilot.house.home = lambda: went.append("home")
+
+        def go(target):
+            went.append(target)
+            if len(went) == 2:
+                self.friend(dist=2, dx=-2)
+        self.pilot.walking.go = go
+        self.people.fetch_back(NAME)
+        self.assertEqual([f"@{x * 24 + 12},{y * 24 + 12}", f"@{x * 24 + 84},{y * 24 + 12}", "home"], went)
+        self.assertNotIn("lost", self.known)
+
     def test_at_home_nobody_is_lost_even_behind_a_wall(self):
         self.known["lost"], self.known["sought"] = 0, 1
         self.pilot.notes.base_tile = lambda: self.here

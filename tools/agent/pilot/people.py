@@ -209,32 +209,73 @@ class People(Part):
             known["lost"] = self.sky.hours(self.game.state())
             self.game.say(f"{name} fell behind and did not catch up")
 
+    def whereabouts(self, name):
+        """The game's own list of followers tells on which map tile each of them is, and how they are. The place where one
+        was seen last is stale soon: who fell asleep walks on alone once awake.
+        @return ([x, y, z] of the middle of that tile, their condition), or None."""
+        r, found = self.game.ask("act factions"), None
+        for key in ["NEXT_TAB"] * 3 + ["DOWN"] * 9:  # the tabs first, then down the names
+            lines = [line.strip() for w in r.get("windows", []) for line in w["lines"]]
+            if f"> {name}" in lines:
+                text = "\n".join(lines)
+                if at := re.search(r"Location: \((-?\d+), ?(-?\d+), ?(-?\d+)\)", text):
+                    how = re.search(r"Condition: \S+ \S+ (.*?)\.?$", text, re.M)
+                    found = [int(at[1]) * 24 + 12, int(at[2]) * 24 + 12, int(at[3])], how[1] if how else ""
+                break
+            if key == "DOWN" or not any(line.startswith("> ") for line in lines):
+                r = self.game.ask(f"act {key}")
+        self.game.close()
+        return found
+
+    def look_up(self, name):
+        """Put right where that companion was seen last, by what the game knows. @return their condition, as far as it is told."""
+        known, told = self.notes.trips["people"][name], self.whereabouts(name)
+        if not told:
+            return ""
+        at, how = told
+        if "last" not in known or [p // 24 for p in known["last"][:2]] != [p // 24 for p in at[:2]]:
+            known["last"] = at
+        return how
+
     def left_behind(self):
         """Companions who fell behind on a trip: [(what it is, how to do it)], for the errands."""
         s, out = self.game.state(), []
         now, home = self.sky.hours(s), self.notes.base_tile() or s["pos"]
         here = {c["name"] for c in self.mates(s, 60)}
         for name, known in self.notes.trips["people"].items():
-            if not known["follower"] or name in here or "last" not in known or known.get("sought", 0) >= 3 or \
-                    "lost" not in known and now - known.get("seen", now) < 3 or \
+            if not known["follower"] or name in here or "last" not in known or known.get("sought", 0) >= 3:
+                continue
+            how = self.look_up(name)
+            if "lost" not in known and now - known.get("seen", now) < 3 or \
                     max(abs(known["last"][i] - home[i]) for i in (0, 1)) < 30:  # on guard upstairs
                 continue
             if facts := self.places.way_facts(*(p // 24 for p in known["last"][:2])):
                 out.append((f"fetch {name}, the companion who fell behind and was seen last {now - known.get('seen', now):.0f} hours ago "
-                            f"(helps to fight and carry, teaches, and eats as much as the survivor); {facts}", lambda name=name: self.fetch_back(name)))
+                            f"(helps to fight and carry, teaches, and eats as much as the survivor){how and ', ' + how + ' now'}; {facts}",
+                            lambda name=name: self.fetch_back(name)))
         return out
 
     def fetch_back(self, name):
         """To where a companion was seen last, and home again together."""
         known = self.notes.trips["people"][name]
         known["sought"] = known.get("sought", 0) + 1
-        try:
-            with self.errands.meant():  # the marks of danger beside the way were told of before this was chosen
-                self.walking.go("@{},{}".format(*known["last"][:2]))
-        except Stop as e:
-            pos = self.game.state()["pos"]
-            if "cannot get to" not in str(e) or max(abs(known["last"][i] - pos[i]) for i in (0, 1)) > 60:  # nobody can be seen from there
-                raise
+        for _ in range(3):  # who walks about is on another map tile by the time one gets there
+            self.look_up(name)
+            at = known["last"]
+            try:
+                with self.errands.meant():  # the marks of danger beside the way were told of before this was chosen
+                    self.walking.go("@{},{}".format(*at[:2]))
+            except Stop as e:
+                pos = self.game.state()["pos"]
+                if "cannot get to" not in str(e) or max(abs(at[i] - pos[i]) for i in (0, 1)) > 60:  # nobody can be seen from there
+                    raise
+            s = self.game.state()
+            self.welcome(s)
+            if any(c["name"] == name for c in self.mates(s, 60)) or self.foes.hostiles(s, 12):
+                break
+            self.look_up(name)
+            if known["last"] == at:
+                break
         broke = False
         for _ in range(4):  # they walk about, or stand on that very tile, behind a fence
             s = self.game.state()
