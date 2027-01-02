@@ -94,6 +94,15 @@ class Household(unittest.TestCase):
         kitchen.game.ask = lambda _c: {"items": [{"dx": 0, "dy": 0, "names": names}]}
         self.assertEqual(2, kitchen.at_hand("clean water"))
 
+    def test_small_eggs_of_many_kinds_are_no_meal(self):
+        kitchen = self.pilot.kitchen
+        raw = next(raw for raw, dish, _own in kitchen.DISHES if dish == "boiled egg")
+        few = ["14 x sparrow egg", "4 x American robin egg (rotten)", "3 x American robin egg", "5 x five-lined skink egg (fresh)",
+               "4 x worm snake egg (fresh)", "7 x worm snake egg", "2 x ruby-throated hummingbird egg", "7 x boiled egg", "raven egg"]
+        for more, wanted in ([], 0), (["6 x worm snake egg"], 1), (["3 x sparrow egg", "2 x chicken egg"], 3), (["painted turtle egg"] * 4, 1):
+            kitchen.game.ask = lambda _c, names=few + more: {"items": [{"dx": 0, "dy": 0, "names": names}]}
+            self.assertEqual(wanted, kitchen.helpings(raw, "boiled egg"), more)
+
     def test_nobody_walks_to_the_fire_for_nuts_by_day(self):
         kitchen = self.pilot.kitchen
         kitchen.at_hand = lambda what: 22 if "nut" in str(what) else 0
