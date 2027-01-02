@@ -204,7 +204,7 @@ class Kitchen(Part):
         for i in look["items"]:
             for n in i["names"] if (i["dx"], i["dy"]) == (0, 0) else []:
                 plain = re.sub(r"^\d+ x |^[\d.]+ ?(?:m?L|lbs) ", "", n)
-                if re.match(self.POTS, n) or self.water.HALF in n or at[2] != self.game.state()["pos"][2] and self.fire.FUEL.match(n) or "rotten" not in n and (
+                if re.match(self.POTS, n.split(" > ")[0]) or self.water.HALF in n or at[2] != self.game.state()["pos"][2] and self.fire.FUEL.match(n) or "rotten" not in n and (
                         any(re.search(r"(?<!cooked )\b" + raw, n) for _n, raw, _dish, _own in food)):
                     names.append(plain.split(" > ")[0])
                 elif re.search(water % ("" if wet else "clean "), n):
@@ -401,11 +401,15 @@ class Kitchen(Part):
                         self.water.boil(tile, 16)
                     n = min(n, self.water.glasses(True) // need)
                 most = 1 if dish == "flatbread" else 20 if re.search("nuts|berries|rhizome|^bacon$", dish) else 4
+                freed = False
                 while n > 0:
                     some = min(n, most)
                     try:
                         done = self.roast(tile, f"{some} {dish}")
                     except Stop as e:
+                        if not freed and "with boiling" in str(e) and self.water.free_pot():
+                            freed = True  # the last of the clean water went into the pot, and 30 eggs were carried home raw
+                            continue
                         self.game.say(f"{some} {dish}: {e}")
                         if some > 1 and re.search("too little|missing", str(e)):  # two kinds of egg do not go in one pot
                             most = some // 2
