@@ -10,6 +10,7 @@ from .fake import Game, pilot
 from .test_mind import Model
 
 HAMMERS = {"name": "zombie child", "dist": 2, "dx": -2, "dy": 0, "pace": 1.1}
+WALLED = ["." * 19 + "#" + "." * 21] * 41  # between him and it
 CLANG = ["You hear clang! x 317"]
 
 
@@ -46,7 +47,7 @@ class BeatingItsWayIn(unittest.TestCase):
         self.g = Game()
         self.p = pilot(self.g)
         self.p.notes.base_file.write_text("[100, 100, 0]")
-        self.g.s["outside"] = False
+        self.g.s.update(outside=False, map=WALLED)
         self.g.enemy(**HAMMERS)
         self.fights = 0
         self.p.combat.fight = self.fight
@@ -81,6 +82,7 @@ class BeatingItsWayIn(unittest.TestCase):
         self.p.game.messages[:] = CLANG
         self.assertFalse(self.p.house.battered(s, [{**HAMMERS, "dist": 9}]))
         self.assertFalse(self.p.house.battered({**s, "outside": True}, foes))
+        self.assertFalse(self.p.house.battered({**s, "map": ["." * 41] * 41}, foes))  # it stands in the room with him
 
 
 class Asked(test_fight.AFight):
@@ -89,7 +91,7 @@ class Asked(test_fight.AFight):
     def at_home(self, *foes, ignored=0, said=CLANG, **state):
         self.p.notes.base_file.write_text("[100, 100, 0]")
         self.g.s["creatures"] = [{**test_fight.ZOMBIE, **f} for f in foes]
-        self.g.s.update(outside=False, **state)
+        self.g.s.update(outside=False, map=WALLED, **state)
         self.p.game.messages[:] = said
         fight = Fight(self.p.combat, 20)
         fight.look()

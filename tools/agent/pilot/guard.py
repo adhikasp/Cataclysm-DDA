@@ -92,6 +92,8 @@ class Guard(Part):
                 return r
             raise Stop(f"enemies near: {self.foes.describe(r, self.threats(r))} No skill was started, so no fight begins by itself: `fight` does")
         self.hits, stood = 0, r["pos"]
+        walk = re.match(r"goto @(-?\d+),(-?\d+)", line)
+        self.house.closed = None
         with self.off_duty(), self.machine.danger(), self.walking.hands_free():
             before = self.body.unfit(r)
             for _ in range(self.ROUNDS):  # one that flies or runs is back before the wounds are seen to
@@ -106,8 +108,11 @@ class Guard(Part):
                     raise Interrupted("sheltering")
                 if line.startswith("travel"):  # the walk itself goes on from wherever he is
                     return {**s, "stopped": "a fight"}
-                if self.step_back(stood):
-                    if self.passing and self.game.state()["pos"] != stood:
+                if self.house.shut_off(s, *(map(int, walk.groups()) if walk else stood[:2])):
+                    raise Interrupted("got away behind a door, and what he was at lies on its other side")
+                if self.go_on(s, stood) if walk else self.step_back(stood):
+                    far = max(abs(a - b) for a, b in zip(self.game.state()["pos"], stood))
+                    if self.passing and far and (far > 3 or self.combat.lurks_at(s, *stood[:2])):
                         return {**self.game.do("state"), "stopped": "a fight"}
                     break
             else:
@@ -126,6 +131,16 @@ class Guard(Part):
             self.body.rest(20, 4, False)  # the noise brings the next one, and a winded man is held and bitten
         elif self.body.bars(s["stamina"]) >= 2.5:
             self.combat.pulp(self.NEAR)
+
+    def go_on(self, s, stood):
+        """An interrupted walk names its own goal: it goes on from here. Led back to where he had met them first, he opened the
+        door of the den that he had just shut behind him, and they stood before it."""
+        far = max(abs(a - b) for a, b in zip(s["pos"][:2], stood[:2]))
+        if s["pos"][2] != stood[2]:
+            raise Interrupted("driven off to another floor")
+        if not self.passing and (far > self.BACK or far and self.combat.lurks_at(s, *stood[:2])):
+            raise Interrupted(f"driven off, {far} tiles away")
+        return True
 
     def step_back(self, stood):
         """To where the work was: every part counts on standing where it left off. @return False if what he got away

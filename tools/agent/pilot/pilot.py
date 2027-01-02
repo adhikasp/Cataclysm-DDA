@@ -58,7 +58,8 @@ class Pilot:
             game.say(f"STOPPED: cut short, {why}")
             self.parts["machine"].unwind()
         if self.parts["loose"].open:
-            self.parts["loose"].worn_again()  # the hatchet in his hand was told of as lying in the grass
+            with self.parts["guard"].off_duty():  # only a look: ended in the middle of a fight, it began the next one
+                self.parts["loose"].worn_again()  # the hatchet in his hand was told of as lying in the grass
         for loose_end in self.parts["loose"].open:
             x, y, _z = loose_end["at"]
             game.say(f"NOT SETTLED YET: @{x},{y} {self.parts['loose'].told(loose_end)}")

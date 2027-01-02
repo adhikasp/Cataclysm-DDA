@@ -8,7 +8,7 @@ import re
 from contextlib import contextmanager
 
 from .machine import State
-from .may import ALL, May
+from .may import ALL, INSIDE, May
 from .part import Part
 from .skills import skill
 
@@ -131,6 +131,26 @@ class Refuge(Part):
     def sit_out(self, hours=12):
         """Badly hurt: stay in the den until that is over, for so many hours at most."""
         self.machine.run(self.machine.made([Recovering()]), self.sky.hours(self.game.state()) + float(hours))
+
+
+class Threshold(State):
+    """Something lies in a doorway of his house and keeps its door from shutting. It is cleared while it is quiet: when they come it
+    takes too long. A dead dog lay in the one of his den, and with two of them behind him he had nine seconds of work before it shut."""
+    may = INSIDE
+    CLEAR, AGAIN = 20, .25  # metres without an enemy; hours until another try
+
+    def start(self):
+        self.tried = -99
+
+    def wanted(self, now):
+        if now.away or 0 <= now.hours - self.tried < self.AGAIN or self.foes.hostiles(now.s, self.CLEAR) or self.foes.heard(now.s, 1):
+            return None
+        return "a door of his own does not shut for what lies in it" if self.house.clogged(now.s) else None
+
+    def act(self, now):
+        self.tried = now.hours
+        x, y = self.house.clogged(now.s)
+        self.game.say(f"--- {now.clock}: clears the doorway @{x},{y}: " + ("shut" if self.house.clear_doorway(x, y) else "it still does not shut"))
 
 
 class Recovering(State):
