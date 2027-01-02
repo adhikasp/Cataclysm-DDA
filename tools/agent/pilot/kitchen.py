@@ -336,13 +336,35 @@ class Kitchen(Part):
             self.gear.arm()
         self.game.say("cooked: " + (", ".join(made) or "nothing"))
 
+    # what comes off a carcass, and the carcass that could not be cut up
+    CUTS = ["corpse of a", "meat", "fat", "liver", "heart", "lung", "stomach", "offal", "brain", "kidney", "sweetbread", "bone",
+            "sinew", "tendon", "hide", "pelt", "skin", "feather", "blood"]
+
+    @staticmethod
+    def way_to_cut(r):
+        """Full butchery for most of the meat, the quick one where that takes longer than it is worth, or neither.
+        A chick killed with a spear took three hours, and the next one rotted meanwhile."""
+        took = {}
+        for entry in (r.get("menu") or {}).get("entries", []):
+            if (way := re.search(r"(Quick|Full) butchery", entry)) and "(disabled)" not in entry:
+                took[way[0]] = sum(int(n) * m for n, unit in re.findall(r"(\d+) (hour|minute)", entry) for m in [60 if unit == "hour" else 1])
+        return next((way for way, most in (("Full butchery", 60), ("Quick butchery", 45)) if took.get(way, 999) <= most), None)
+
     @skill("butcher")
     def butcher(self):
-        """Cut up the fresh game that lies beside the store, or was brought along."""
+        """Cut up the fresh game that lies beside the store, or was brought along: by day where there is light for it.
+        Two birds rotted in a cellar without a lamp, where every way to cut them up was refused with "can't see!"."""
         done = 0
         with self.gear.lamp_at_home():
             self.notes.at_base()
             self.game.ask("drop corpse of a")
+            if not self.game.ask("look 1 corpse of a")["items"]:
+                return self.game.say("butchered 0")
+            moved = self.game.state().get("light") == "very dark"
+            if moved and not self.learning.carry_up(["corpse of a"]):
+                self.learning.carry_down(["corpse of a"])
+                return self.game.say("butchered 0: no light to do it by")
+            at = self.game.state()["pos"]
             for _ in range(6):
                 look = self.game.ask("look 1 corpse of a")
                 names = [(n, i) for i in look["items"] for n in i["names"] for n in n.split(", ")
@@ -353,14 +375,16 @@ class Kitchen(Part):
                 x, y, _z = look["center"]
                 self.game.do(f"goto @{x + names[0][1]['dx']},{y + names[0][1]['dy']}")
                 self.game.ask("act butcher")
-                self.game.ask(f"pick {name}")
-                r = self.game.ask("pick Full butchery")
+                way = self.way_to_cut(self.game.ask(f"pick {name}"))
+                r = self.game.ask(f"pick {way}") if way else {"ok": False}
                 if not r["ok"]:
                     self.game.close()
                     break
                 self.work.activity("state")
                 done += 1
-                self.notes.at_base()
+                self.game.do(f"goto @{at[0]},{at[1]}") if moved else self.notes.at_base()
+            if moved:
+                self.learning.carry_down(self.CUTS)
         self.game.say(f"butchered {done}")
 
     def crack_nuts(self):

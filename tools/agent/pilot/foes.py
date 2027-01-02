@@ -15,7 +15,7 @@ class Foes(Part):
     SHOOTS = "thorny|spitter|shocker|feral|turret|soldier"
     BREATHES = r"^(?!.*(?:zombi|skelet)).*(?:feral|maniac|murderer|scientist|survivalist|militia|bandit|raptor|wolf|coyote|cougar|bear|moose)"  # the dead do not mind the gas
     ARMORED = r"amalgamation|soldier|armou?red|kevlar|skeletal juggernaut|riot|swat"
-    PREY = r"^(\w+ chick$|chick$|chicken|rooster|duck|goose|turkey|pheasant|grouse|quail|pigeon|rabbit|hare|cottontail|squirrel|groundhog|woodchuck)"
+    PREY = r"^(\w+ chick\b|chick\b|chicken|rooster|duck|goose|turkey|pheasant|grouse|quail|pigeon|rabbit|hare|cottontail|squirrel|groundhog|woodchuck)"
 
     def start(self):
         self.enemies = set()  # kinds that were hostile; one that bites and backs off is "neutral" meanwhile
