@@ -72,7 +72,7 @@ class CompanionInTheDoor(unittest.TestCase):
         self.p.people.regroup = lambda _names: None
         self.p.people.swap_places = self.swap
 
-    def swap(self):
+    def swap(self, _named=""):
         self.swaps.append(1)
         self.game.s["pos"][0] += 1
         return True
@@ -86,6 +86,18 @@ class CompanionInTheDoor(unittest.TestCase):
     def test_she_changes_places(self):
         self.p.walking.go("6 0")
         self.assertEqual(([1], []), (self.swaps, self.fenced))
+
+    def test_one_on_guard_in_the_corridor_changes_places(self):
+        """Aug 11: on guard at the foot of the stairs, and she could not get home to drink."""
+        def ask(line, usual=self.p.game.ask):
+            if line.startswith("goto") and not self.swaps:
+                return {**self.game.reply(), "ok": False, "error": "Francisco, Patriot stands in the only way there"}
+            return usual(line)
+        self.p.game.ask = ask
+        for walk in self.p.game.do, self.p.work.undisturbed:
+            self.swaps.clear()
+            self.assertTrue(walk("goto @105,100"))
+            self.assertEqual([1], self.swaps)
 
     def test_she_makes_room_so_that_the_door_shuts(self):
         """Aug 11: two steps behind her was the doorway, and the den stood open all morning."""
