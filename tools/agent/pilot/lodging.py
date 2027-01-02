@@ -279,7 +279,7 @@ class Lodging(Part):
         notes, house = self.notes, self.house
         if not (store := notes.store_tile()):
             raise Stop("he has no home to move from: `auto settle` finds him one")
-        self.places.pack()
+        self.places.pack(moving=True)
         files = [f for f in (notes.base_file, notes.den_file, notes.post_file) if f.exists()]
         known = {k: notes.trips.pop(k) for k in self.OF_A_HOME if k in notes.trips}
         gaps, x, y = set(house.gaps), store[0] // 24, store[1] // 24
@@ -391,7 +391,7 @@ class Untenable(State):
                 "a leg does not carry him" if min((self.body.bars(v) for k, v in s["hp"].items() if "leg" in k), default=5) < 3 else
                 "too much pain to walk" if re.search("severe|intense|unmanag", s["pain"], re.I) else
                 "too heavy" if self.gear.load(s) > 100 else
-                "no time for it" if not self.sky.out_hours(s, 1) or (left < self.NIGHT if now.dark else bool(bad)) else
+                "no time for it" if (left < self.NIGHT if now.dark else bad or not self.sky.out_hours(s, 1)) else
                 "somebody is right there" if self.foes.hostiles(s, 15) or sum(self.foes.hammered(s, 10)) else None)
 
     def act(self, now):

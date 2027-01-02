@@ -146,8 +146,9 @@ class Places(Part):
                 "in pain" if self.sore(s) else
                 "not the time for trips" if not (self.sky.out_hours(s) and self.sky.out_hours(s, 1)) else None)
 
-    def pack(self):
-        """The last things before the door: breath, bandages, a weapon, and the kit."""
+    def pack(self, moving=False):
+        """The last things before the door: breath, bandages, a weapon, and the kit. Who is @p moving out goes in the dark as well,
+        whatever hours this character keeps for trips: there is nothing to come back for before the light goes."""
         self.body.rest(60, 4.5, False)
         self.body.bandages()
         self.gear.arm()
@@ -158,7 +159,7 @@ class Places(Part):
         self.inventory.pack()
         self.gear.ready_lamp()
         s = self.game.state()
-        if self.body.worst_hp(s) < 3 or not self.sky.out_hours(s, 1):
+        if self.body.worst_hp(s) < 3 or not (self.sky.out_hours(s, 1) or moving and self.sky.dark(s)):
             raise Stop(("still not fit to go out: " if self.sky.out_hours(s, 1) else "not the time for trips: ") + self.foes.describe(s, []))
 
     @skill("judge DX DY VERDICT [WHY...]")
