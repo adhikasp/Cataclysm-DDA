@@ -198,6 +198,8 @@ class Fire(Part):
                 self.game.say(f"cut short: {why}")
         if not cut:
             self.notes.trips["treeless"] = self.sky.hours(self.game.state())
+        else:
+            self.notes.trips.pop("cook_later", None)  # put off for want of wood
         self.house.home()
         self.game.say(f"broke {cut} young trees; firewood at home now: {self.fuel_count(self.fuel(14, floors=True))}")
 
@@ -364,12 +366,21 @@ class Fire(Part):
         """How much that is to burn, a plank counts for three; a meal takes about five, an evening of cooking ten to twenty."""
         return sum(n * (3 if kind in ("plank", "long stick") else 1) for lot in lots.values() for kind, n in lot.items())
 
+    def wood_need(self, here):
+        """Why wood is wanted, with what waits for a fire."""
+        if here >= 5:
+            return f"only {here} pieces are left (without a fire no cooking and no boiled water)"
+        raw, clean = self.water.glasses(False), self.water.glasses(True)
+        return ((f"almost nothing is left to burn ({here} pieces)" if here else "nothing is left to burn, so nothing can be cooked") +
+                (f", and {raw} glasses of raw water stand at home that make ill unless they are boiled, with only {clean} clean ones to drink: "
+                 "this comes before more food" if raw and clean < 4 else ""))
+
     def wood_rounds(self):
         """Where wood was seen lying, when little is left at home, as (facts, what to call)."""
         here, out = self.fuel_count(self.fuel(14, floors=True)), []
         if self.notes.trips.get("hearth") and here < 20 and not 0 <= self.sky.hours(self.game.state()) - self.notes.trips.get("treeless", -99) < 48:
-            out.append((f"break young trees around the fire place at home, for firewood: only {here} pieces are left "
-                        f"(without a fire no cooking and no boiled water); an hour or so, never more than {self.TREES} steps from the house", self.stock_wood))
+            out.append((f"break young trees around the fire place at home, for firewood: {self.wood_need(here)}; "
+                        f"an hour or so, never more than {self.TREES} steps from the house", self.stock_wood))
         lots = {at: {kind: n for kind, n in lot.items() if kind != "long stick"} for at, lot in self.fuel(110, 15).items() if not self.places.avoided(at[0] // 24, at[1] // 24)}
         for x, y in self.notes.trips.get("no_haul", []):  # planks that stuck there once, behind a window
             for at in [a for a in lots if max(abs(a[0] - x), abs(a[1] - y)) <= 2]:

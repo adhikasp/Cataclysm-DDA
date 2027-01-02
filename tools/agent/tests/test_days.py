@@ -1,8 +1,9 @@
 """The day as a whole: which state is chosen in which plight."""
+import types
 import unittest
 from unittest import mock
 
-from pilot.days import NightEyes, day
+from pilot.days import NightEyes, Trip, day
 from pilot.loose import BAGS, TAKEN_OFF
 
 from .fake import Game, pilot
@@ -23,6 +24,14 @@ class StartedInAFight(unittest.TestCase):
         with mock.patch("pilot.days.day", list):
             p.days.campaign(1)
         self.assertTrue(any("badly hurt after a fight: what comes first now?" in line for line in p.game.log_lines), p.game.log_lines)
+
+
+class ShortTrip(unittest.TestCase):
+    def test_a_trip_that_was_over_at_once_does_not_end_the_day(self):
+        trip = Trip()
+        trip.errands = types.SimpleNamespace(go_out=lambda _s: None)
+        trip.notes = types.SimpleNamespace(keep_save=lambda: None)
+        self.assertTrue(trip.act(types.SimpleNamespace(s={}, hours=1)))
 
 
 class WhatComesFirst(unittest.TestCase):

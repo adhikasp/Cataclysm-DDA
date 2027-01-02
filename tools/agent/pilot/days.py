@@ -351,6 +351,7 @@ class Trip(State):
         try:
             self.errands.go_out(now.s)
             self.notes.keep_save()
+            return True  # a walk that was over at once (no tree near enough) is no reason to end the day
         except Stop as why:
             if "worth a trip" not in str(why):
                 raise

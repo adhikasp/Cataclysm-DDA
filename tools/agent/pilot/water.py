@@ -74,6 +74,11 @@ class Water(Part):
         return self.kitchen.at_hand("clean water" if clean else self.RAW_WATER) + sum(
             int(m[1] or 1) * int(float(m[2] or .25) / (250 if m[3] else .25)) for m in found if m and bool(m[4]) == clean)
 
+    def worth_boiling(self):
+        """Whether raw water waits for a fire: a litre of it, or any at all when next to nothing else is there to drink."""
+        raw = self.glasses(False)
+        return raw >= 4 or raw > 0 and self.glasses(True) < 2
+
     def half_boiled(self):
         """How many pots of water in reach were put on the fire and never finished."""
         return sum(int((re.match(r"(\d+) x ", n) or [0, 1])[1]) for i in self.game.ask(f"look 1 {self.HALF}").get("items", [])
