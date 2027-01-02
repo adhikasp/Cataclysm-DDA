@@ -442,6 +442,8 @@ class Body(Part):
         home = self.notes.base_tile() or s["pos"]
         return max(abs(home[i] - s["pos"][i]) for i in (0, 1))
 
+    BEARS = 1.5  # hours of great thirst behind the shut door, with water at the store, before it is thought over
+
     def stays_in(self, s, why):
         """Whether he bears it behind his shut door. Asked each time, the small model sent him out to a soldier for a handful
         of nuts: so there is a question only when hunger or thirst do harm by themselves, or when he is very thirsty in a whole and
@@ -450,7 +452,13 @@ class Body(Part):
             return True
         hole = self.house.breach() or next(iter(self.house.gaps), None)
         if re.search("very thirsty", why, re.I) and (hole or self.foes.heard(s)):
-            return True
+            now = self.sky.hours(s)
+            if not 0 <= now - self.notes.trips.get("bears_on", -99) < 9:  # not the same thirst as before
+                self.notes.trips["bears_since"] = now
+            self.notes.trips["bears_on"] = now
+            if now - self.notes.trips["bears_since"] < self.BEARS or self.notes.trips.get("stock", 0) < .25:
+                return True
+            self.notes.trips["bears_since"] = now
         stays = self.mind.judge(
             "hungry", f"{self.house.about(s)} {self.why_shut_in(s)}. He sits behind the shut door of the den and has nothing against it in there; the store is {self.steps_home(s)} steps away, "
             + ("and the house has a hole through which they can walk in." if hole else

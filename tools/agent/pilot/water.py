@@ -376,6 +376,17 @@ class Water(Part):
         return self.litres() + self.refuge.laid_by()[1] + sum(
             int(m[1] or 1) * float(m[2] or .25) / (1000 if m[3] else 1) for m in found if m)
 
+    def bottles_for(self, lying, lacks):
+        """The smallest bottles that hold what is lacking, as [(how many, name)]."""
+        full = sorted((self.counted([{"names": [re.sub(r"^\W*\d+ x ", "", n)]}]), n) for n in lying if re.search(self.PURE, n))
+        picks = []
+        for litres, n in full:
+            if lacks > 0 and litres > 0:
+                many = min(int((re.match(r"\W*(\d+) x ", n) or [0, 1])[1]), -int(-lacks // litres))
+                picks.append((many, re.sub(r"^\W*(\d+ x )?\W*", "", n)))
+                lacks -= many * litres
+        return picks
+
     def vessel(self):
         """What is made to pour needs an empty bottle in hand's reach: he takes one along from the store."""
         home, pos = self.notes.base_tile(), self.game.state()["pos"]
@@ -420,7 +431,7 @@ class Water(Part):
                 return
             # A pond is found without a lamp, and most of them see three metres at night: with nothing left to drink he slept
             # ten hours, very thirsty, for the morning light in which the last one had been caught at his own door.
-            dry_night = much < .5 and s["thirst"] and self.sky.dark(s, 1.5)
+            dry_night = self.dry_night(s, much)
             if not (self.sky.out_hours(s) or self.walking.away(s) or self.water_indoors() or dry_night or
                     re.search("dehydr|parched", s["thirst"], re.I)):
                 # merely thirsty at a quarter to six in August, he went out into six of them, four hours before dark
@@ -428,6 +439,20 @@ class Water(Part):
                 self.notes.trips["water_waits"] = self.sky.hours(s)
                 return
             self.provide()
+
+    def dry_night(self, s, much=None):
+        """Thirsty, with next to nothing left, and the dark is here or near: the hours in which a pond is reached unseen."""
+        return bool(s["thirst"]) and self.sky.dark(s, 1.5) and (self.water_left() if much is None else much) < .5
+
+    def before_bed(self, s):
+        """Very thirsty in a siege he waited for the dark, and then slept through four hours of it, until he was dehydrated."""
+        now = self.sky.hours(s)
+        if re.search("very|dehydr|parched", s["thirst"], re.I) and now - self.notes.trips.get("dry_bed", -99) > 2 and \
+                not self.walking.away(s) and self.dry_night(s) and self.water_known():
+            self.notes.trips["dry_bed"] = now
+            self.notes.trips.pop("water_waits", None)
+            self.game.say("nothing to drink, and it is dark: water before sleep")
+            self.water_low()
 
     def water_indoors(self):
         """What stands in this very house, in a toilet, a tub or a tank: in words, or "" when there is none that is known."""

@@ -207,6 +207,8 @@ class House(Part):
             return
         self.walking.to_floor(self.notes.den_tile() or self.notes.base_tile())
         s = self.game.state()
+        if self.foes.stalked(s):
+            self.refuge.take_water_along(s)
         if kept := self.foes.stalked(s) or self.refuge.kept_in(s):  # the round of the other doors would lead to what waits out there
             den = self.notes.den_tile()
             if not self.in_den(s) and den and den[2] == s["pos"][2] and max(abs(den[i] - s["pos"][i]) for i in (0, 1)) <= 30:

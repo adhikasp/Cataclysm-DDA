@@ -79,6 +79,23 @@ class Refuge(Part):
         self.moist = any(plain_name(n) in self.notes.trips.get("juicy", []) for n in names if "rotten" not in n)
         return kcal, self.water.counted([{"names": names}])
 
+    def take_water_along(self, s):
+        """Nobody knows how long that door stays shut: what there is to drink goes in with him, the last glass too. He made five
+        litres clean at the store, went behind the door for the groans, and sat there very thirsty for eight hours with 1.2 L six steps off."""
+        base = self.notes.base_tile()
+        far = max(abs(s["pos"][i] - base[i]) for i in (0, 1)) if self.apart() and s["pos"][2] == base[2] else 99
+        if self.house.in_den(s) or self.foes.hostiles(s, 8 if far <= 1 else 20) or far > 8 or self.notes.trips.get("stock", 0) < .25:
+            return
+        if far > 1 and not (self.walking.steps_to(s, base, 12) and max(abs(self.game.state()["pos"][i] - base[i]) for i in (0, 1)) <= 1):
+            return
+        self.water.pour_out()
+        lacks = self.LITRES - self.water.water_left() + self.water.litres()  # beyond what he has on him and in there
+        lying = [n for i in self.game.ask("look 1").get("items", []) for n in i["names"] + i.get("inside", [])]
+        took = [name for n, name in self.water.bottles_for(lying, lacks) if self.game.ask(f"take {n} {name}").get("ok")]
+        if took:
+            self.game.say(f"takes along behind the door: {', '.join(took)}")
+            self.water.drunk()  # counted anew: it stands there no longer
+
     def hidden(self):
         """He has just fled into the den and shut it: whatever leave he had was given before they came. Let out for a meal at
         10:16, he fled from a soldier and a biter at 10:22, and the same leave took him out to them again seven seconds later."""
@@ -269,17 +286,6 @@ class Provisions(State):
             lacks -= n * one
         return picks
 
-    def water_for(self, lying, lacks):
-        """The smallest bottles that hold what is lacking, as [(how many, name)]."""
-        full = sorted((self.water.counted([{"names": [re.sub(r"^\W*\d+ x ", "", n)]}]), n) for n in lying if re.search(self.water.PURE, n))
-        picks = []
-        for litres, n in full:
-            if lacks > 0 and litres > 0:
-                many = min(int((re.match(r"\W*(\d+) x ", n) or [0, 1])[1]), -int(-lacks // litres))
-                picks.append((many, re.sub(r"^\W*(\d+ x )?\W*", "", n)))
-                lacks -= many * litres
-        return picks
-
     def act(self, now):
         self.tried = now.hours
         self.notes.at_base()
@@ -290,7 +296,7 @@ class Provisions(State):
         lying = [n for i in look["items"] for n in i["names"] + i.get("inside", [])]
         (kcal, litres), (food, water) = self.refuge.laid_by(), self.short()
         eats = self.food(lying, 400 * self.refuge.MEALS - kcal) if food else []
-        picks = [(n, name) for n, name, _one in eats] + (self.water_for(lying, self.refuge.LITRES - litres) if water else [])
+        picks = [(n, name) for n, name, _one in eats] + (self.water.bottles_for(lying, self.refuge.LITRES - litres) if water else [])
         if pill := next((p for p in self.body.PILLS if any(p in n for n in lying)), None):
             picks.append((6, pill))
         if any(self.water.TABLET in n for n in lying):  # with these the raw water he carries is drinkable behind the shut door

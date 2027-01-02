@@ -404,6 +404,7 @@ class Needs(State):
 class Tired(State):
     """Sleep heals more than waiting."""
     may = INSIDE | May.SLEEP
+    then = OUTING
     lasting = True
 
     def wanted(self, now):
@@ -411,6 +412,7 @@ class Tired(State):
         return now.s["tiredness"] if re.search("exhaust" if dry else "dead|exhaust" if self.body.napped(now.s) else "tired|exhaust", now.s["tiredness"], re.I) else None
 
     def act(self, now):
+        self.water.before_bed(now.s)
         self.body.sleep()
 
 

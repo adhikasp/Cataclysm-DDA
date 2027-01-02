@@ -1,0 +1,66 @@
+"""Aug 12-13: besieged and very thirsty, he slept through the dark he had waited for; then he made five litres clean, went behind
+the door without them, and sat there very thirsty for eight hours."""
+import unittest
+
+from pilot.days import Tired
+
+from .fake import pilot
+from .test_provisions import House
+
+FULL = "plastic bottle > 500 mL clean water"
+
+
+class DrySiege(unittest.TestCase):
+    def start(self, lots, **state):
+        self.g = House(lots, **state)
+        self.p = p = pilot(self.g)
+        p.notes.den_file.write_text("[100, 90, 0]")
+        p.notes.trips["stock"] = 1.5
+        p.foes.stalked = p.foes.heard = lambda *_a: True
+        return p
+
+    def test_the_water_goes_in_with_him(self):
+        for pos, stands in (([100, 100, 0], 0), ([103, 100, 0], 0), ([100, 90, 0], 3)):
+            with self.subTest(pos):
+                p = self.start({(100, 100): {FULL: [3, 0]}}, pos=pos)
+                p.refuge.take_water_along(p.game.state())
+                self.assertEqual(stands, self.g.lots[(100, 100)].get(FULL, [0])[0])
+
+    def test_not_with_one_of_them_in_the_room(self):
+        p = self.start({(100, 100): {FULL: [3, 0]}}, pos=[100, 100, 0])
+        p.guard.off = 1  # this is about the water, not the fight
+        self.g.enemy(dist=4, dx=4, dy=0)
+        p.refuge.take_water_along(p.game.state())
+        self.assertEqual({}, self.g.pack)
+
+    def test_great_thirst_is_borne_for_a_while_and_then_thought_over(self):
+        for stock, asks in ((1.2, True), (0, False)):
+            with self.subTest(stock):
+                p, asked = self.start({}, pos=[100, 90, 0], thirst="Very thirsty"), []
+                p.notes.trips["stock"] = stock
+                p.house.breach = lambda *_a: [1, 1]
+                p.mind.judge = lambda key, *_a, **_k: asked.append(key) or "eat"
+                self.assertTrue(p.body.stays_in(p.game.state(), "Very thirsty"))
+                self.assertEqual([], asked)
+                self.g.minutes += 120
+                self.assertEqual(not asks, p.body.stays_in(p.game.state(), "Very thirsty"))
+                self.assertEqual(["hungry"] * asks, asked)
+
+    def test_water_before_sleep_once_it_is_dark(self):
+        for dark, left, goes in ((True, 0, True), (False, 0, False), (True, 2, False)):
+            with self.subTest(dark=dark, left=left):
+                p, done = self.start({}, thirst="Very thirsty", tiredness="Tired"), []
+                p.sky.dark = lambda *_a, dark=dark: dark
+                p.water.water_left = lambda left=left: left
+                p.water.water_known = lambda: True
+                p.notes.trips["water_waits"] = p.sky.hours(p.game.state())
+                p.water.provide = lambda done=done: done.append("water")
+                p.water.empties = lambda *_a: ["plastic bottle"]
+                p.body.sleep = lambda done=done: done.append("sleep")
+                state = p.machine.made([Tired()])[0]
+                state.act(p.machine.now())
+                self.assertEqual(["water"] * goes + ["sleep"], done)
+
+
+if __name__ == "__main__":
+    unittest.main()

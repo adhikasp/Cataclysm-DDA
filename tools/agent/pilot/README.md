@@ -96,7 +96,7 @@ for what another one wanted, and when that is done the list is looked at from th
 | Trip | anything |  |
 | NightEyes | handle things |  |
 | Needs | handle things, make or read, the house and yard | Outing |
-| Tired | handle things, sleep, the house |  |
+| Tired | handle things, sleep, the house | Outing |
 | Train | handle things, make or read, the house and yard |  |
 | InDen | handle things, the house |  |
 | Wait | handle things, the house |  |
