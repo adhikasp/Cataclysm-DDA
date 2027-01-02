@@ -1,4 +1,5 @@
 """He runs only for as long as it is asked for, whatever comes in between."""
+import math
 import unittest
 
 from pilot.part import Interrupted, Stop
@@ -214,3 +215,32 @@ class Detour(unittest.TestCase):
         except (KeyError, TypeError, AttributeError):
             pass  # the small game has no map to look for another way on
         self.assertNotEqual(kept, p.walking.detour)
+
+
+class WideCircle(unittest.TestCase):
+    """"In a wide circle around them" was chosen, every map tile around was marked, and the walk went straight on into a shrieker."""
+    def aside(self, foes, goal=(0, -2), rows=None, been=()):
+        p = pilot(Game(pos=[12, 12, 0]))
+        p.foes.hostiles = lambda _s, _far=99: [{"name": "zombie", "dx": x, "dy": y, "dist": max(abs(x), abs(y))} for x, y in foes]
+        s = {"pos": [12, 12, 0], "map_radius": [30, 14], "map": rows or ["." * 61 for _ in range(29)]}
+        return p.walking.aside(s, goal, been)
+
+    def test_past_one_that_stands_in_the_way(self):
+        x, y = self.aside([(0, -18)])
+        self.assertGreater(math.hypot(x - 12, y - 12 + 18), 11)
+        self.assertGreater(abs(x - 12), 5)
+
+    def test_nobody_near_the_way_is_no_reason_for_it(self):
+        self.assertIsNone(self.aside([(20, 0)]))
+        self.assertIsNone(self.aside([(0, 14)]))
+
+    def test_no_nearer_to_one_close_behind(self):
+        x, y = self.aside([(0, -18), (9, 9)])
+        self.assertLess(x - 12, 0)
+
+    def test_walls_all_around_leave_no_way_aside(self):
+        self.assertIsNone(self.aside([(0, -18)], rows=["#" * 61 for _ in range(29)]))
+
+    def test_not_back_to_where_he_has_been(self):
+        first = self.aside([(0, -18)])
+        self.assertNotEqual(first, self.aside([(0, -18)], been=[first]))

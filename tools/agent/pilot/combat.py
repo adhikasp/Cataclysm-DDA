@@ -287,6 +287,7 @@ class Combat(Part):
                             options, "turn_back" if hurt or odds > self.body.TOO_MANY or fast and odds > 1 and "go_around" not in options else
                             "go_around" if fast and odds > 1 else "walk_on", grave=odds > 2 * self.body.TOO_MANY)
         self.weighed, self.weighed_at = odds, near["dist"]
+        self.walking.wide = choice == "go_around"
         if choice in ("walk_on", "go_around"):  # decided: not asked again as an encounter at the next step
             self.facing = {"names": {c["name"] for c in foes}, "odds": odds, "hp": self.body.worst_hp(s), "at": self.sky.hours(s), "stance": "pass_by"}
         if choice == "walk_on":
