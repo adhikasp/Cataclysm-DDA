@@ -199,6 +199,7 @@ class Fire(Part):
         """A fire on the hearth with that much wood."""
         while not self.feed(tile, wood) and not self.wood_on(tile):
             if not self.firewood():
+                self.notes.trips["woodless"] = [self.sky.hours(self.game.state()), self.fuel_count(self.fuel(14, floors=True))]
                 raise Stop("no wood in the house")
         for _ in range(4):
             hx, hy = (int(n) for n in tile[1:].split(","))
@@ -301,13 +302,18 @@ class Fire(Part):
                  max(abs(w[0] - walked[0][0]), abs(w[1] - walked[0][1])) <= self.wilds.LEASH]  # not ever further into the wild
         return min(woods, key=lambda w: abs(w[0] - x) + abs(w[1] - y), default=None) if len(walked) < most else None
 
-    def fuel(self, near, far=0):
-        """Known wood on this floor between so many tiles from the store, as {(x, y): {kind: how many}}."""
+    def woodless(self):
+        """Nothing to burn was found within the last half day, and none has come into the house since."""
+        at, had = self.notes.trips.get("woodless") or (-99, 0)
+        return 0 <= self.sky.hours(self.game.state()) - at < 12 and self.fuel_count(self.fuel(14, floors=True)) <= had
+
+    def fuel(self, near, far=0, floors=False):
+        """Known wood on the floor of the store, or on all, between so many tiles from it, as {(x, y): {kind: how many}}."""
         hx, hy, hz = self.notes.base_tile()
         out = {}
         for at, names in self.notes.seen.items():
             x, y, z = map(int, at.split(","))
-            if z == hz and far <= max(abs(x - hx), abs(y - hy)) <= near:
+            if (floors or z == hz) and far <= max(abs(x - hx), abs(y - hy)) <= near:
                 for n in names:
                     if (m := self.FUEL.match(n)) and "burnt" not in n:
                         lot = out.setdefault((x, y), {})
