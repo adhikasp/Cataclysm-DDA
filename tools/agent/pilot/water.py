@@ -320,17 +320,20 @@ class Water(Part):
     def not_among_them(self, s):
         """Thirst that does no harm yet waits while something is at the house. A trip counts as thought over, which opens the
         fences of den and house: very thirsty he went out by day, met four of them at the door, and was besieged for hours."""
+        if why := self.kept_from(s):
+            self.notes.trips["water_waits"] = self.sky.hours(s)
+            raise Stop(f"no trip for water yet, {s['thirst'].lower() or 'not thirsty'}: {why}")
+
+    def kept_from(self, s):
+        """What at the house speaks against a trip for water now, or None. The day asks as well: what is refused is not offered."""
         now = self.sky.hours(s)
         if re.search("dehydr|parched", s["thirst"], re.I) or self.walking.away(s) or \
                 0 <= now - self.notes.trips.get("let_out", -99) < self.refuge.LET_OUT:  # `Recovering` asked, and was told of it
-            return
-        why = ("groans or blows were heard at the house in the last ten minutes" if self.foes.heard(s) else
-               "about the house: " + ", ".join(sorted({c["name"] for c in near})) if (near := self.foes.hostiles(s, 20)) else
-               "something quick, or armed, was seen near it in the last two hours"
-               if 0 <= now - self.notes.trips.get("stalked", -99) < 2 else None)
-        if why:
-            self.notes.trips["water_waits"] = now
-            raise Stop(f"no trip for water yet, {s['thirst'].lower() or 'not thirsty'}: {why}")
+            return None
+        return ("groans or blows were heard at the house in the last ten minutes" if self.foes.heard(s) else
+                "about the house: " + ", ".join(sorted({c["name"] for c in near})) if (near := self.foes.hostiles(s, 20)) else
+                "something quick, or armed, was seen near it in the last two hours"
+                if 0 <= now - self.notes.trips.get("stalked", -99) < 2 else None)
 
     def fetch_water(self):
         if not self.walking.away(self.game.state()):  # else he is on the way already, with the jugs

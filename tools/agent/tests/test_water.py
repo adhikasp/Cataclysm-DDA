@@ -1,6 +1,7 @@
 """Water: a trip that starts out there goes straight to the tap next door."""
 import unittest
 
+from pilot.errands import OFFERS
 from pilot.part import Stop
 
 from .fake import Game, pilot
@@ -51,7 +52,10 @@ class Water(unittest.TestCase):
                 p.notes.trips["stalked"] = now - case.get("stalked", 99)
                 p.notes.trips["let_out"] = now if case.get("let_out") else -99
                 p.water.water_left = lambda: 0
+                p.notes.trips["water"] = [[1541, 1066, 0]]
                 p.water.fetch_water = lambda went=went: went.append(1)
+                offer = next(o for o in OFFERS if o.name == "water")  # picked from the day's list it was refused, and the pilot stood still
+                self.assertEqual(goes, bool(offer.of(p)))
                 try:
                     p.water.provide(True)
                 except Stop as why:
