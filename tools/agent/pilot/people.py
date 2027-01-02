@@ -172,6 +172,11 @@ class People(Part):
         """Companions on this floor."""
         return [c for c in s.get("creatures", []) if c.get("person") and c["follows"] and c["dist"] <= within and not c.get("dz")]
 
+    def beset(self, s, foes):
+        """The companions who have one of these enemies upon them, by name."""
+        return [m["name"] for m in self.mates(s) if any(
+            not c.get("dz") and max(abs(c["dx"] - m["dx"]), abs(c["dy"] - m["dy"])) <= 2 for c in foes)]
+
     def along(self, s):
         """The companions who come along, by name; one on guard stays where they are, and so does one asleep at home."""
         return [c["name"] for c in self.mates(s, 60) if c.get("mood") == "Following" and not c.get("asleep")]

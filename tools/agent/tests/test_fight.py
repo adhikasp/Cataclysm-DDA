@@ -542,6 +542,42 @@ HORROR = {"name": "hulking horror", "dist": 24, "dx": 20, "dy": -24, "pace": 1.9
 DOG = {"name": "howling dog", "dist": 2, "dx": 2, "dy": 0, "pace": 1.6}
 
 
+class ACompanionInItsGrip(AFight):
+    """Sep 6: a tough zombie, 1.2 times as strong as she was, and she ran while it held Francisco. They were dead two minutes later;
+    alone she beat it right after that."""
+    FRIEND = {"name": "Francisco", "person": True, "follows": True, "attitude": "friendly", "mood": "Following", "dx": 7, "dy": 1, "dist": 7}
+    TOUGH = {**ZOMBIE, "name": "tough zombie", "dist": 6, "dx": 6, "dy": 0}
+
+    def decide(self, *friends, odds=1.2, **state):
+        asked = []
+        self.g.s.update(creatures=[self.TOUGH, *friends], outside=True, **state)
+        self.p.mind.judge = lambda _k, _text, _q, options, rule, **_more: asked.append((options, rule)) or rule
+        stance, _ = type(self.p.combat).encounter(self.p.combat, self.g.reply(), [self.TOUGH], dict.fromkeys(("approach", "run_away", "carry_on"), ""), odds)
+        return stance, asked
+
+    def test_they_are_helped_and_she_hears_what_leaving_means(self):
+        self.assertEqual("leave", self.decide()[0])
+        stance, [(options, rule)] = self.decide(self.FRIEND)  # asked anew, though to leave was said a moment ago
+        self.assertEqual(("fight", "fight"), (stance, rule))
+        self.assertIn("Francisco stays behind alone", options["leave"])
+        self.assertEqual([], self.decide(self.FRIEND)[1])
+
+    def test_not_against_what_kills_both_nor_half_dead_nor_for_one_far_from_it(self):
+        self.assertEqual("leave", self.decide(self.FRIEND, odds=4)[0])
+        self.p.combat.facing = None
+        self.assertEqual("leave", self.decide({**self.FRIEND, "dx": -7})[0])
+        self.p.combat.facing = None
+        self.assertEqual("leave", self.decide(self.FRIEND, hp={**self.g.s["hp"], "torso": "|"})[0])
+
+    def test_she_goes_to_it_and_does_not_wait_for_it(self):
+        for friends, move in (([], "wait"), ([self.FRIEND], "approach")):
+            self.g.s["creatures"] = []
+            fight, t = self.turn({**self.TOUGH}, *({**f, "health": ""} for f in friends), outside=True, wielding="|. spear", stamina="||||")
+            t.foes = [c for c in t.foes if not c.get("person")]
+            self.assertEqual(move, next(k for k in fight.rules(t) if k))
+            self.assertEqual(bool(friends), "wait" not in t.options)
+
+
 class AHorrorInTheFog(unittest.TestCase):
     """Aug 18: 12 times as strong as the survivor, "leave"; one step later the fog hid the worst of them, and it was a fight with a dog."""
     def setUp(self):

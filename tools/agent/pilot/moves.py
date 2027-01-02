@@ -175,7 +175,7 @@ def take_weapon(f, t):
 
 @move
 def wait(f, t):
-    if not t.near:
+    if not t.near and not (t.beset and t.foes[0]["dist"] > 2):
         yield "wait", "stand still, turned to them, and strike when they come; it cannot be outrun" if t.pressed else \
             "stand still to catch breath and let them come, so that the first blow is yours", lambda: f.game.wait(t.foes)
 
@@ -186,8 +186,9 @@ def approach(f, t):
     # where only one can reach him he lets them come: behind his own window he "walked up" to a zombie, which meant out of it
     if t.sides == 1 and f.ignored <= 2 and not f.guns.AFAR.search(c["name"]):
         return
-    if not t.near and (2 < c["dist"] <= 12 or f.ignored > 2) and not t.crawls:  # at 2 m, waiting gives the first blow and climbs no window
-        yield "approach", f"walk up to the {c['name']}, {c['dist']} m away", lambda: f.game.do(f"goto {c['dx']} {c['dy']} 1 3")["ok"]
+    if not t.near and (2 < c["dist"] <= (24 if t.beset else 12) or f.ignored > 2) and not t.crawls:  # at 2 m, waiting gives the first blow and climbs no window
+        yield "approach", f"walk up to the {c['name']}, {c['dist']} m away" + (
+            f", and help {' and '.join(t.beset)}, who has it upon them" if t.beset else ""), lambda: f.game.do(f"goto {c['dx']} {c['dy']} 1 3")["ok"]
 
 
 @move

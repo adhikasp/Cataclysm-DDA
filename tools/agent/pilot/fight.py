@@ -169,7 +169,8 @@ class Fight(Part):
         # far off it has not noticed us; nearer, water or a fence is between us, if it stays put that long
         # unless it is at the wall to get in; with nobody to ask he waits for it a while longer
         breaking = self.house.battered(s, foes) and self.ignored < (400 if self.mind.breaker else 40)
-        if self.ignored >= (3 if self.last > 8 else 8) and self.last > 1 and self.body.bars(s["stamina"]) >= 4 and not breaking:
+        beset = self.people.beset(s, foes)  # what holds a companion comes no nearer for that reason
+        if self.ignored >= (20 if beset else 3 if self.last > 8 else 8) and self.last > 1 and self.body.bars(s["stamina"]) >= 4 and not breaking:
             self.game.say(f"left alone: {c['name']} {self.last} m away does not come")
             self.foes.guarded(s, c)
             if self.bags:
@@ -198,7 +199,7 @@ class Fight(Part):
         running = self.combat.leaving(s) and not self.combat.cornered
         if c["dist"] <= 5 and not running and s["wielding"] != "nothing" and not re.search(GUN, s["wielding"], re.I):
             self.gear.suit(foes)
-        return Turn(s=s, foes=foes, breaking=breaking and self.ignored >= 3, near=[c for c in foes if c["dist"] <= 1])
+        return Turn(s=s, foes=foes, breaking=breaking and self.ignored >= 3, beset=beset, near=[c for c in foes if c["dist"] <= 1])
 
     def weigh(self, t):
         """What the moves and the rule go by."""
@@ -357,6 +358,7 @@ class Fight(Part):
         yield can("to_den", odds > 1)
         yield can("indoors", odds > 1)
         yield can("narrow_place", len(t.foes) > 1 and odds > .5)
+        yield can("approach", t.beset and t.stance == "fight" and not t.futile)
         if t.futile or odds > 1 and t.stance != "fight" or t.swarm and self.moves[-3:] != [t.away] * 3 or t.breath < 2 and not t.near:
             yield t.away
         yield can("carry_on", t.foes[0]["dist"] > 8 and (odds <= 1 or self.foes.shied_from(t.foes)))

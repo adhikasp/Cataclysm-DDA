@@ -97,6 +97,9 @@ class Combat(Part):
         stream = n if (n := self.arrivals(s)) >= self.STREAM else 0
         if m and stream > m.get("stream", 0):
             m = None  # "fight" was said of the first one, not of every one that the noise brings
+        beset = self.people.beset(s, foes)
+        if m and not set(beset) <= set(m.get("beset", ())):
+            m = None  # to get away was decided while they came for the survivor
         if m and 0 <= now - m["at"] < .25 and names <= m["names"] and m["stance"] in ways and \
                 odds <= max(.5, 1.3 * m["odds"]) and hp > m["hp"] - 1:
             m["at"] = now
@@ -107,6 +110,10 @@ class Combat(Part):
             return (ways or [None])[0], False
         rule = "leave" if odds > 1 and "leave" in ways else "pass_by" if "pass_by" in ways and foes[0]["dist"] > 8 else \
             "fight" if "fight" in ways else ways[0]
+        # Sep 6: 1.2 times as strong, "leave": he ran twenty metres and stood there, while the tough zombie held Francisco and killed them
+        shared = odds / (1 + .5 * len(beset))
+        if beset and "fight" in ways and shared <= 1.3 and self.body.worst_hp(s) >= 2:
+            rule = "fight"
         ordered = m["stance"] if m and m.get("ordered") and 0 <= now - m["at"] < .25 and m["stance"] in ways else None
         told = {}
         at_home = self.notes.base_tile() and not self.walking.away(s)
@@ -138,6 +145,11 @@ class Combat(Part):
             told["fight"] = told.get("fight", "") + f"; with the {rifle[1]}, {rifle[0]} rounds loaded, they are {rifle[2]:.1f} times as strong as the survivor"
             if rule == "leave" and quick and rifle[2] <= 1:
                 rule = "fight"  # nobody outruns them, and this is what the rounds are kept for
+        if beset:
+            who = " and ".join(beset)
+            told["fight"] = told.get("fight", "") + f"; {who}, who came along, has them upon them already: side by side it is more like {shared:.1f} times as strong"
+            for w in {"leave", "pass_by"} & set(ways):
+                told[w] = told.get(w, "") + f"; {who} stays behind alone with them, and one companion was killed that way"
         stance = self.mind.judge(
             "encounter", self.foes.describe(s, foes) + ("\nJust out of sight, and no less dangerous for it: " + ", ".join(
                 f"{c['name']}, some {c['dist']} m away" for c in hidden) + "." if hidden else "") + f"\nBy strength, health and breath together the enemies are {odds:.1f} times "
@@ -149,7 +161,7 @@ class Combat(Part):
             "before what is too strong, and do not spend breath on what is no threat to the errand.",
             {w: self.STANCES[w] + told.get(w, "") for w in ways}, rule, grave=odds > 1.4 and rule == "leave", keep=ordered)
         s, self.cornered = self.game.state(), False  # decided anew: what was decided before no longer counts
-        self.facing = {"names": names | {c["name"] for c in self.foes.hostiles(s)}, "odds": odds, "hp": self.body.worst_hp(s), "at": self.sky.hours(s), "stance": stance, "stream": stream,
+        self.facing = {"names": names | {c["name"] for c in self.foes.hostiles(s)}, "odds": odds, "hp": self.body.worst_hp(s), "at": self.sky.hours(s), "stance": stance, "stream": stream, "beset": beset,
                        "ordered": self.mind.asked or bool(ordered) and stance == ordered}
         self.game.say(f"encounter: {', '.join(sorted(names))}, {foes[0]['dist']} m, {odds:.1f} times as strong as us: {stance} "
                  f"(model {self.mind.decider.said} {self.mind.decider.sure:.0%})")
