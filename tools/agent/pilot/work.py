@@ -67,6 +67,9 @@ class Work(Part):
                     return False
                 # never IGNORE: it silences this kind of warning, attacks too, until the activity ends
                 r = self.game.ask("act NO")
+            elif where == "DIRECTION" and no_vessel:  # every bottle is full: onto the ground where he stands
+                r = self.game.ask("act pause")
+                self.game.say("no bottle was left for it: poured on the ground")
             elif where == "POPUP_WAIT":  # why it cannot go on
                 text = " ".join((r.get("windows") or [{}])[-1].get("lines", []))
                 r = self.game.ask("act ANY_INPUT")

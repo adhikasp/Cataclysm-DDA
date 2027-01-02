@@ -117,6 +117,7 @@ class Kitchen(Part):
     def cook_apart(self, told=False):
         """The fire may burn elsewhere at home, as outside the door of a cellar: what is to be cooked goes there and comes back.
         False if there is no such fire, nothing to cook, or this is not the time for it."""
+        self.from_fire()  # what a round that broke off left out there
         at, s, now = self.notes.trips.get("hearth"), self.game.state(), self.sky.hours(self.game.state())
         food = self.to_cook()
         if not at or not food and self.water.glasses(False) < 4 and not self.water.half_boiled() or not told and 0 <= now - self.notes.trips.get("cook_later", -99) < 3:
@@ -131,7 +132,9 @@ class Kitchen(Part):
             self.notes.trips["cook_later"] = now
             return False
         names, wet = [], self.water.glasses(False) >= 1
-        for i in self.game.ask("look 1")["items"]:
+        look = self.game.do("look 1")
+        self.notes.note_items(look)  # the club for breaking up a bench may lie here, and is asked for at the fire
+        for i in look["items"]:
             for n in i["names"] if (i["dx"], i["dy"]) == (0, 0) else []:
                 plain = re.sub(r"^\d+ x |^[\d.]+ ?(?:m?L|lbs) ", "", n)
                 if re.match(self.POTS, n) or self.water.HALF in n or "rotten" not in n and (
@@ -177,7 +180,7 @@ class Kitchen(Part):
             return
         here = [n for i in self.game.ask("look 1")["items"] if (i["dx"], i["dy"]) == (0, 0) for n in i["names"]]
         names = [re.sub(r"^\d+ x |^[\d.]+ ?(?:m?L|lbs) ", "", n).split(" > ")[0] for n in here
-                 if not re.search(r"splintered wood|plank|wood block|stick$|twig|log$|ash|rock$", n)]
+                 if not re.search(r"splintered wood|plank|wood block|stick$|twig|log$|ash|rock$|water.* \[[\d.]+ L\]", n)]  # nor what was spilled
         if names:
             self.walking.grab(", ".join(dict.fromkeys(names)), "@{},{}".format(*self.notes.store_tile()))
             self.walking.to_floor(self.notes.store_tile())
@@ -190,11 +193,11 @@ class Kitchen(Part):
     def bring_pot(self):
         """Nothing boils without a pot: one that lies elsewhere on this floor of the house is fetched to the fire."""
         x, y, z = self.game.state()["pos"]
-        if any(re.match(self.POTS, n) for i in self.game.ask("look 1")["items"] for n in i["names"]):
+        if self.water.free_pot():
             return
         for at, names in list(self.notes.seen.items()):
             px, py, pz = (int(n) for n in at.split(","))
-            pot = next((m[1] for n in names if (m := re.match(self.POTS, n))), None)
+            pot = next((m[1] for n in names if (m := re.match(self.POTS, n.split(" > ")[0]))), None)
             if not pot or pz != z or not 1 < max(abs(px - x), abs(py - y)) <= 15:
                 continue
             self.work.undisturbed(f"goto @{px},{py} 1")
@@ -205,6 +208,7 @@ class Kitchen(Part):
             if taken:
                 self.game.ask(f"drop {pot}")
                 self.game.say(f"brought a {pot} to the fire")
+                self.water.free_pot()
                 return
 
     def cook_on(self, tile):
@@ -212,6 +216,7 @@ class Kitchen(Part):
         with self.gear.lamp_at_home(), self.gear.coat_off(self.gear.THICK):
             made = []
             self.bring_pot()
+            self.water.pour_out()
             self.water.sip(tile)
             # a fire that went out leaves the food half done: that comes first, it holds all that went into it
             lying = str(self.game.ask("look 1 in progress").get("items"))
@@ -237,10 +242,10 @@ class Kitchen(Part):
                     try:
                         done = self.roast(tile, f"{some} {dish}")
                     except Stop as e:
-                        if some > 1:  # two kinds of egg do not go in one pot
+                        self.game.say(f"{some} {dish}: {e}")
+                        if some > 1 and re.search("too little|missing", str(e)):  # two kinds of egg do not go in one pot
                             most = some // 2
                             continue
-                        self.game.say(str(e))
                         break
                     if not done:
                         break

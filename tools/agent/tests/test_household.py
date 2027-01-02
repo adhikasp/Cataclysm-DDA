@@ -46,6 +46,18 @@ class Household(unittest.TestCase):
         self.game.s["light"] = "dark"
         self.assertFalse(self.pilot.fire.cut_tree())
 
+    def test_wood_far_out_in_the_dark_is_for_the_model_to_judge(self):
+        asked = []
+        self.pilot.mind.judge = lambda kind, *_a, **_k: asked.append(kind) or "stay"
+        self.pilot.sky.dark = lambda *_a: False
+        self.assertTrue(self.pilot.fire.far_wood((12, 112, 100, "stick")))
+        self.assertEqual([], asked)
+        self.pilot.sky.dark = lambda *_a: True
+        self.assertFalse(self.pilot.fire.far_wood((12, 112, 100, "stick")))
+        self.assertEqual(["wood_in_the_dark"], asked)
+        self.game.s["outside"] = False
+        self.assertTrue(self.pilot.fire.far_wood((12, 112, 100, "stick")))
+
     def crafting(self, lying, after):
         """A floor with that many half done ones, and how many after the first work on it."""
         self.lying, lines = lying, []
@@ -85,8 +97,13 @@ class Household(unittest.TestCase):
                 self.game.s["pos"] = [x, y, self.game.s["pos"][2]]
             elif word == "take":
                 self.held += self.things.pop(tuple(map(int, rest.split()[0].lstrip("@").split(","))), [])
+            elif word == "wield":
+                at, kind = tuple(map(int, rest.split()[0].lstrip("@").split(","))), rest.split(" ", 1)[1]
+                self.things[at].remove(kind)
+                self.held.append(kind)
             elif word == "drop":
-                self.things.setdefault((x, y), []).extend(self.held)
+                at = tuple(map(int, rest.split()[0][1:].split(","))) if rest.startswith("@") else (x, y)
+                self.things.setdefault(at, []).extend(self.held)
                 self.held = []
             elif word == "use":
                 self.things[x, y].remove(rest)
@@ -109,6 +126,53 @@ class Household(unittest.TestCase):
         lines = self.ground([(x, y), [f"{MAKING} (100%)", "gallon jug > 1.75L water"]])
         self.pilot.water.pour_out()
         self.assertNotIn(f"use {MAKING} (100%)", lines)
+
+    def test_a_pot_that_holds_clean_water_is_emptied_before_it_boils(self):
+        x, y = self.game.s["pos"][:2]
+        self.ground([(x, y), ["medium tin can > 500mL clean water (hot)", "gallon jug > 1.75L water"]])
+        chosen = []
+        self.pilot.game.choose = lambda text, _r: chosen.append(text) or True
+        self.pilot.work.activity = lambda line: True
+        self.assertTrue(self.pilot.water.free_pot())
+        self.assertRegex("1 medium tin can > 500mL clean water (hot)", chosen[0])
+
+    def test_with_every_bottle_full_the_rest_goes_on_the_ground(self):
+        reply, lines = self.game.reply, []
+        answers = [reply(category="UILIST", menu="What to do with clean water?"), reply(category="POPUP_WAIT", windows=[
+            {"lines": ["You don't have a suitable container"]}]), reply(category="UILIST", menu="What to do with clean water?"),
+            reply(category="DIRECTION"), reply()]
+        steps = {"use it": 0, "pick Pour into a container": 1, "act ANY_INPUT": 2, "pick Pour on the ground": 3, "act pause": 4}
+
+        def call(line):
+            lines.append(line)
+            return answers[steps[line]] if line in steps else {**reply(), "ok": False}
+        self.pilot.game.ask = self.pilot.game.do = call
+        self.assertTrue(self.pilot.work.long_work("use it", "stop", "DEFAULTMODE"))
+        self.assertEqual("act pause", lines[-1])
+
+    def test_wood_is_heaped_up_before_it_goes_into_the_flames(self):
+        """A stick at a time burns away before the next one is there."""
+        x, y, z = self.game.s["pos"]
+        self.pilot.fire.fire_side = [x, y, z]
+        self.pilot.gear.lamp_check = self.pilot.gear.recover = lambda *_a: None
+        lines = self.ground([(x, y), ["digging stick"]], *[[(x - 2, y + n), ["stick"]] for n in range(-2, 3)])
+        call = self.pilot.game.ask
+        self.pilot.game.ask = self.pilot.game.do = lambda line: {"ok": True, "messages": ["Some items were not picked up!"]} if line.startswith("take") else call(line)
+        self.assertTrue(self.pilot.fire.feed(f"@{x + 1},{y}", 4))
+        self.assertEqual(["stick"] * 4, self.things[x + 1, y])
+        self.assertEqual(["digging stick"], self.things[x, y])
+        first = next(i for i, line in enumerate(lines) if line.startswith("drop @"))
+        self.assertFalse([line for line in lines[first:] if line.startswith("goto") and not line.startswith(f"goto @{x},{y}")])
+
+    def test_the_club_is_looked_for_at_the_store_when_none_is_known(self):
+        x, y, z = self.game.s["pos"]
+        self.pilot.notes.store_tile = lambda: [x + 4, y, z]
+        self.pilot.notes.seen = {}
+        self.ground([(x + 4, y), ["twig", "cudgel"]])
+        self.assertEqual("cudgel", self.pilot.crafts.fetch_heavy()[0])
+        self.things[x + 4, y] = ["twig"]
+        self.pilot.notes.seen = {}
+        self.assertIsNone(self.pilot.crafts.fetch_heavy())
 
     def test_the_pot_is_fetched_to_the_fire(self):
         x, y, z = self.game.s["pos"]

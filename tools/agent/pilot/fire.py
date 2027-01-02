@@ -8,8 +8,9 @@ class Fire(Part):
     """Fire: wood, lighting, feeding, and keeping it from the house."""
 
     HEARTH = "oven", "fireplace", "wood stove", "brazier", "fire ring"
-    BILLETS = ("splintered wood", "small wood block", "straight stick")  # a fire burns all that lies in it, so these are counted out
-    FUEL = re.compile(r"(?:\|. |\\. |\|\\ )?(?:(\d+) x )?(splintered wood|small wood block|straight stick|plank)\b")
+    BILLETS = ("splintered wood", "small wood block", "straight stick", "stick")  # a fire burns all that lies in it, so these are counted out
+    FUEL = re.compile(r"(?:\|. |\\. |\|\\ )?(?:(\d+) x )?(splintered wood|small wood block|straight stick|stick|plank)\b")
+    WOOD = BILLETS + ("long stick", "plank", "wooden panel")
     PLANKS = 12  # as many are dragged at once
 
     def start(self):
@@ -20,9 +21,9 @@ class Fire(Part):
     def wood_on(self, tile):
         look = self.game.ask("look 1")
         at = [int(n) - c for n, c in zip(tile[1:].split(","), look["center"])]
-        text = "; ".join(n for i in look["items"] if [i["dx"], i["dy"]] == at for n in i["names"] if "burnt" not in n)
+        names = [n for i in look["items"] if [i["dx"], i["dy"]] == at for n in i["names"]]
         return sum(int(m[1] or 1) * {"plank": 3, "long stick": 3, "wooden panel": 9}.get(m[2], 1)
-                   for m in re.finditer(r"(?:(\d+) x )?(splintered wood|small wood block|plank|wooden panel|long stick|stick)", text))
+                   for m in (re.match(rf"(?:\W*\s)?(?:(\d+) x )?({'|'.join(self.WOOD)})", n) for n in names) if m)
 
     def feed(self, tile, wood):
         """Carry wood to the hearth until that much lies there, a plank counts for three."""
@@ -53,44 +54,83 @@ class Fire(Part):
         for kind in self.BILLETS:  # what he carries comes first
             if self.wood_on(tile) < wood and self.game.ask(f"inv {kind}").get("inventory"):
                 self.lay(tile, wood, kind)
-        while (have := self.wood_on(tile)) < wood:
-            self.notes.note_items(self.game.do("look 25"))
-            cx, cy, cz = self.game.state()["pos"]
-            todo = []
-            for at, names in self.notes.seen.items():  # in the other rooms too
-                x, y, z = (int(n) for n in at.split(","))
-                away = max(abs(x - cx), abs(y - cy))
-                if z == cz and away <= 25 and f"@{x},{y}" != tile and (x, y) not in failed:
-                    todo += [(away, x, y, kind) for kind in self.BILLETS + ("long stick", "plank", "wooden panel")
-                             if any(re.match(rf"(\W*\s)?(\d+ x )?{kind}", n) for n in names)]
-            todo.sort()
-            if not todo:
-                return False
-            _d, x, y, kind = todo[0]
+        feet = "@{},{}".format(*(self.notes.base_tile() or self.game.state()["pos"]))
+        while (have := self.wood_on(feet)) + self.wood_on(tile) < wood:  # first a heap: one by one they burn up before the next is there
+            if not (todo := self.nearest_wood(tile, feet, failed)):
+                break
+            _d, x, y, kind = todo
             self.work.undisturbed(f"goto @{x},{y} 1")
+            cz = self.game.state()["pos"][2]
             self.notes.seen.pop(f"{x},{y},{cz}", None)
             self.notes.note_items(self.game.do("look 2"))
             if kind not in str(self.notes.seen.get(f"{x},{y},{cz}")):  # the note was old; what lies in reach may be the burnt rest
                 continue
-            r = {"ok": False}
-            if kind in self.BILLETS:
-                r = self.game.ask(f"take @{x},{y} {kind}")
-                self.work.activity("state")
-            if not r["ok"]:  # too long for any bag
-                held = self.game.state()
-                if held["wielding"] != "nothing":
-                    self.gear.dropped[self.guns.plain(held["wielding"])] = held["pos"]
-                r = self.game.ask(f"wield @{x},{y} {kind}")
-                if not r["ok"]:
-                    r = self.game.ask(f"wield {kind}")
-                if "Stop wielding" in str(r.get("menu")):
-                    r = self.game.ask("pick Drop item")
+            self.lift(x, y, kind)
+            self.notes.seen.pop(f"{x},{y},{cz}", None)
             self.notes.at_base()
-            self.lay(tile, wood, kind)
-            if self.wood_on(tile) <= have:
+            self.game.ask(f"drop {kind}")
+            self.work.activity("state")
+            if self.wood_on(feet) <= have:
                 failed.add((x, y))
                 self.game.close()
-        return True
+        laid = self.wood_on(tile)
+        for kind in self.WOOD:
+            while laid < wood and self.at(feet, kind):
+                heap = self.wood_on(feet)
+                self.lift(*map(int, feet[1:].split(",")), kind)
+                self.lay(tile, wood, kind)
+                if self.wood_on(feet) >= heap:
+                    self.game.close()
+                    break
+                laid += heap - self.wood_on(feet)  # not what lies on the hearth: in flames it is burnt wood at once
+        return laid >= wood
+
+    def at(self, tile, kind):
+        look = self.game.ask("look 1")
+        return any([look["center"][0] + i["dx"], look["center"][1] + i["dy"]] == [*map(int, tile[1:].split(","))] and
+                   any(re.match(rf"(?:\W*\s)?(?:\d+ x )?{kind}", n) for n in i["names"]) for i in look["items"])
+
+    def nearest_wood(self, tile, feet, failed):
+        """(steps, x, y, kind) of the next wood on this floor, None if there is none worth going for."""
+        self.notes.note_items(self.game.do("look 25"))
+        cx, cy, cz = self.game.state()["pos"]
+        todo = []
+        for at, names in self.notes.seen.items():  # in the other rooms too
+            x, y, z = (int(n) for n in at.split(","))
+            away = max(abs(x - cx), abs(y - cy))
+            if z == cz and away <= 25 and f"@{x},{y}" not in (tile, feet) and (x, y) not in failed:
+                todo += [(away, x, y, kind) for kind in self.WOOD if any(re.match(rf"(\W*\s)?(\d+ x )?{kind}", n) for n in names)]
+        if todo and (min(todo)[0] <= 6 or self.far_wood(min(todo))):
+            return min(todo)
+        return None
+
+    def lift(self, x, y, kind):
+        """Into a bag, or in hand what is too long for any."""
+        r = {"ok": False}
+        if kind in self.BILLETS:
+            r = self.game.ask(f"take @{x},{y} {kind}")
+            self.work.activity("state")
+        if not r["ok"] or "not picked up" in str(r.get("messages")):  # with empty hands the game calls that a success
+            held = self.game.state()
+            if held["wielding"] != "nothing":
+                self.gear.dropped[self.guns.plain(held["wielding"])] = held["pos"]
+            r = self.game.ask(f"wield @{x},{y} {kind}")
+            if not r["ok"]:
+                r = self.game.ask(f"wield {kind}")
+            if "Stop wielding" in str(r.get("menu")):
+                self.game.ask("pick Drop item")
+
+    def far_wood(self, nearest):
+        """Whether to walk out in the dark for wood: the lamp shows him from far, and ten amalgamations came for it once."""
+        s = self.game.state()
+        if not s.get("outside") or not self.sky.dark(s):
+            return True
+        away, _x, _y, kind = nearest
+        return self.mind.judge(
+            "wood_in_the_dark", f"{s['time']}, dark, {s.get('weather')}. {self.foes.describe(s, [])} The next {kind} for the fire lies {away} steps away "
+            "in the open. A lamp is needed to find it, and everything around sees the lamp from far.",
+            "Go out there for it?",
+            {"go": "fetch it with the lamp on", "stay": "leave it: break up something at home, or cook by daylight"}, "stay") == "go"
 
     def burning(self):
         """Whether the game counts a fire near enough to cook on."""

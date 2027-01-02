@@ -9,7 +9,7 @@ from .tables import BAG
 class Crafts(Part):
     """Making, building and taking apart."""
 
-    HEAVY = r"sledge ?hammer|Halligan bar|fire axe|wood axe|crowbar|baseball bat|sturdy stick|(?<!in progress )(?:large )?wooden club"
+    HEAVY = r"sledge ?hammer|Halligan bar|fire axe|wood axe|crowbar|baseball bat|sturdy stick|(?<!in progress )(?:large )?wooden club|cudgel"
     WOODEN = r"wooden chair|^(coffee |pool )?table|desk|dresser|bookcase|wardrobe|stool|^bed( frame)?$|sofa|entertainment|" \
              r"^bench|crate|cupboard|^counter|glass front cabinet|speaker cabinet"  # what they hold stays on the floor
 
@@ -65,11 +65,16 @@ class Crafts(Part):
         """Break what stands on @x,y to pieces with the heaviest thing he carries: planks, nails and firewood."""
         before = self.guns.plain(self.game.state()["wielding"])
         mine = "; ".join(w for w in self.game.ask("gear").get("weapons", []) if "(carried)" in w or "(wielded)" in w)
+        floor = self.game.state()["pos"][2]
         heavy = re.search(self.HEAVY, mine) or self.fetch_heavy()
+        there = [*map(int, tile.lstrip("@").split(",")), floor]
         if not heavy or re.search(self.HEAVY, before):
+            self.walking.to_floor(there)  # the search for something heavy may have led downstairs
             return self.smash_on(tile)
+        self.gear.dropped[before] = self.game.state()["pos"]
         self.gear.wield(heavy[0])
         try:
+            self.walking.to_floor(there)
             return self.smash_on(tile)
         finally:
             if before != "nothing":
@@ -82,12 +87,18 @@ class Crafts(Part):
         for at, names in self.notes.seen.items():
             x, y, z = (int(n) for n in at.split(","))
             found = re.search(self.HEAVY, "; ".join(names))
-            if found and z == pz and max(abs(x - px), abs(y - py)) <= 15:
-                near.append((max(abs(x - px), abs(y - py)), f"@{x},{y}", found))
-        for _far, at, found in sorted(near, key=lambda n: n[:2]):
+            if found and abs(z - pz) <= 1 and max(abs(x - px), abs(y - py)) <= 15:  # the store may be a cellar
+                near.append((abs(z - pz), max(abs(x - px), abs(y - py)), f"@{x},{y}", z, found))
+        if not near and (store := self.notes.store_tile()) and abs(store[2] - pz) <= 1 and max(abs(store[0] - px), abs(store[1] - py)) <= 15:
+            near = [(0, 0, f"@{store[0]},{store[1]}", store[2], None)]  # nothing is known of, and home is where such things are kept
+        for _floor, _far, at, z, found in sorted(near, key=lambda n: n[:3]):
+            if not self.walking.to_floor([*map(int, at[1:].split(",")), z]):
+                continue
             self.work.undisturbed(f"goto {at} 1")
-            lies = self.game.do(f"look 1 {found[0]}")
-            if lies["items"]:
+            lies = self.game.do(f"look 1 {found[0]}" if found else "look 1")
+            found = re.search(self.HEAVY, "; ".join(n for i in lies["items"] for n in i["names"]))
+            self.game.say(f"something heavy at {at}: {found[0] if found else 'nothing'}")
+            if found:
                 return found
             self.notes.note_items(self.game.do("look 2"))  # somebody took it
         return None
@@ -102,9 +113,9 @@ class Crafts(Part):
             return look["center"], here.get((x, y))
 
         what = standing()[1]
-        if not what:
-            raise Stop(f"no furniture in sight at {tile}")
         self.game.do(f"goto {tile} 1")
+        if not (what := what or standing()[1]):  # from the stairs, with the heavy thing in hand, no wall is seen through
+            raise Stop(f"no furniture in sight at {tile}")
         for _ in range(4):
             (px, py, _z), now = standing()
             if now != what:

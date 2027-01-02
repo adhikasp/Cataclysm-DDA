@@ -53,7 +53,7 @@ class Gear(Part):
         self.arm(hard, tired)
         after = self.game.do("state")["wielding"]
         if after != before:
-            self.dropped[before] = s["pos"]
+            self.dropped[self.guns.plain(before)] = s["pos"]
             self.changed = self.sky.hours(s)
             self.game.say(f"{before} -> {after} for the {first['name']}")
 
@@ -241,6 +241,8 @@ class Gear(Part):
         if s["wielding"] != "nothing" and (self.body.unfit(s) or self.body.worst_hp(s) < 3.5 or self.foes.hostiles(s, 15)):
             self.game.say(f"left behind for now: {weapon}")
             return False
+        if weapon in self.dropped:
+            self.walking.to_floor(self.dropped[weapon])
         look = self.game.ask(f"look 25 {weapon}")
         places = [(look["center"][0] + i["dx"], look["center"][1] + i["dy"]) for i in look.get("items", [])]
         if weapon in self.dropped:  # in the dark it is out of sight

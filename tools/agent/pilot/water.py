@@ -86,9 +86,22 @@ class Water(Part):
                 return
             self.game.say("poured out the water that was boiled already")
 
+    def free_pot(self):
+        """True if an empty pot is in reach. One that the last clean water went into for want of a bottle is emptied first."""
+        names = [n for i in self.game.ask("look 1").get("items", []) for n in i["names"]]
+        if any(re.match(self.kitchen.POTS, n) for n in names):
+            return True
+        full = next((m[1] for n in names if " > " in n and "clean water" in n and (m := re.match(self.kitchen.POTS, n.split(" > ")[0]))), None)
+        if not full or not self.game.choose(rf"\b{re.escape(full)} > ", self.game.ask("act unload")):
+            return False
+        self.work.activity("state")  # into a bottle, or onto the ground when none has room
+        self.game.say(f"emptied the {full}")
+        return True
+
     def boil(self, tile, portions):
         if not self.glasses(False) and not self.half_boiled():
             raise Stop("no raw water to boil")  # before any wood is burned for it
+        self.free_pot()
         self.fire.light(tile, 4)
         for some in (*range(portions, 1, -2), 1):  # as much as there is
             self.boiling = True  # nobody drinks out of a pond while the clean water is on the fire
