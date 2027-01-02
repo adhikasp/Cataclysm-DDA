@@ -2,7 +2,7 @@
 import unittest
 
 from pilot.days import day
-from pilot.part import Stop
+from pilot.part import Alarm, Stop
 
 from .fake import Game, pilot
 
@@ -219,6 +219,49 @@ class Waiting(unittest.TestCase):
             p.game.ask = ask
             p.body.sleep()
             self.assertEqual(woken, "pick Set alarm to wake up in 8 hours" in said, (food, torso))
+
+    def asleep_with(self, said, every, times):
+        """He lies down, and that noise asks him @p times whether to get up, each time so many seconds later."""
+        g = Game(tiredness="Tired", pos=[99, 94, 0])
+        g.minutes = 27 * 60
+        p = pilot(g)
+        p.notes.den_file.write_text("[99, 94, 0]")
+        p.body.needs, p.house.to_den, p.kitchen.food_left = lambda: None, lambda: None, lambda: 30
+        p.house.in_den, p.machine.heeds_alarms = lambda _s: True, lambda: True
+        left, answers, real, g.said = [times], [], p.game.ask, []
+
+        def ask(line):
+            if line.startswith("messages"):
+                return {"ok": True, "messages": g.said}
+            if line not in ("act sleep", "act NO", "act YES"):
+                return real(line)
+            answers.append(line)
+            left[0] -= line != "act sleep"
+            g.minutes += every / 60
+            g.said = [f"{int(g.minutes) // 60 % 24}:{int(g.minutes) % 60:02d}:00 AM {said}"]
+            if left[0] > 0 and line != "act YES":
+                return {"ok": True, "category": "CANCEL_ACTIVITY_OR_IGNORE_QUERY", "windows": [
+                    {"name": "QUERY_POPUP", "lines": ["Heard whump! Stop trying to fall asleep? (Case Sensitive)"]}]}
+            g.s["tiredness"] = ""
+            return {"ok": True, "category": "DEFAULTMODE"}
+        p.game.ask = ask
+        return p, answers
+
+    def test_pounding_somewhere_in_the_street_does_not_end_the_night(self):
+        """In the new home something pounded to the south every twenty seconds; after forty times "No" he gave up and called for help."""
+        p, answers = self.asleep_with("From the south you hear whump!", 20, 90)
+        p.body.sleep()
+        self.assertEqual(90, answers.count("act NO"))
+
+    def test_a_question_that_comes_back_at_once_is_not_answered_for_ever(self):
+        p, answers = self.asleep_with("From the south you hear whump!", 0, 900)
+        self.assertRaises(Stop, p.body.sleep)
+        self.assertLess(len(answers), 60)
+
+    def test_blows_on_his_own_door_get_him_up(self):
+        p, answers = self.asleep_with("You hear whump! x 3", 20, 90)
+        self.assertRaises(Alarm, p.body.sleep)
+        self.assertEqual("act YES", answers[-1])
 
     def test_dark_or_not_he_does_not_set_out_while_he_can_hardly_walk(self):
         """A runner met him at the door; the trip went on at a quarter of his speed, with 112% of what he could still carry."""

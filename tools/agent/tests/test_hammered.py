@@ -137,7 +137,8 @@ class Hammering(Behind):
 class Pressed(Behind):
     """Aug 6: he waited for a storm to pass, waved thirty warnings off, and had half a minute from the first blow on his own
     door until it broke, rifle slung."""
-    HEARD = {"category": "CANCEL_ACTIVITY_OR_IGNORE_QUERY", "menu": {"text": "Heard whump! Stop waiting?"}}
+    HEARD = {"category": "CANCEL_ACTIVITY_OR_IGNORE_QUERY", 
+             "windows": [{"name": "QUERY_POPUP", "lines": ["Heard whump! Stop waiting? (Case Sensitive)"]}]}
 
     def setUp(self):
         super().setUp()
@@ -165,7 +166,6 @@ class Pressed(Behind):
     def wait(self, *said):
         """An hour's wait inside the hour of another state, as on that day, with the game's question in it."""
         calls, p = [], self.p
-        p.game.question = lambda r: "Heard whump! Stop waiting?" if "CANCEL" in str(r.get("category")) else ""
         ask = p.game.ask
 
         def asks(line):

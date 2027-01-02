@@ -259,8 +259,9 @@ class Body(Part):
             alarm = min(9, int(left)) if self.sky.dusk() and 3 <= left <= 13 else 0
             if not alarm and self.worst_hp(s) >= 4 and self.kitchen.food_left() < 12:
                 alarm = 8  # with nothing to heal and little to eat he slept twelve hours, and the day for gathering with them
-            r = self.game.ask("act sleep")
-            for _ in range(40):
+            r, asked, told = self.game.ask("act sleep"), 0, None
+            while asked < 40:  # for nothing: a question that comes back at another minute is a new one
+                asked += 1
                 self.game.messages += r.get("messages", [])
                 where = r.get("category", "DEFAULTMODE")
                 if where == "DEFAULTMODE":
@@ -268,8 +269,11 @@ class Body(Part):
                 if "trouble sleeping" in str(r.get("menu", "")):
                     r = self.game.ask("pick Continue trying to fall asleep and")
                 elif where == "CANCEL_ACTIVITY_OR_IGNORE_QUERY":
-                    close = self.foes.hostiles(self.game.ask("state"), 8)
-                    r = self.game.ask("act YES" if close else "act NO")
+                    s = self.game.ask("state")
+                    if self.sky.hours(s) != told:
+                        asked, told = 0, self.sky.hours(s)
+                    self.work.heed(self.game.question(r), s)
+                    r = self.game.ask("act YES" if self.foes.hostiles(s, 8) else "act NO")
                 elif where == "POPUP_WAIT":
                     r = self.game.dismiss()
                 elif alarm and "Set alarm to" in str(r.get("menu", "")) and \
