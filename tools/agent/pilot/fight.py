@@ -157,6 +157,8 @@ class Fight(Part):
         bagged = re.search(GUN, s["wielding"], re.I) and self.weapon != s["wielding"]  # what he needs next is in there
         # nor before those he will leave anyway: the rifle stayed behind in the pack, and he came back to them for it
         bagged = bagged or self.combat.leaving(s) or self.foes.odds(s, foes) > 1
+        # nor on a walk by night or day what holds the rifle: whatever drives him on from there, it stays behind
+        bagged = bagged or self.guard.passing and any(self.guns.LONG.search(line) for line in self.game.ask("inv").get("inventory", []) if " > " in line)
         if self.bags_at is None and not bagged and not {"break_free", *self.walking.WALKS} & set(self.moves) and 3 <= c["dist"] <= 7 and \
                 (c["dist"] - 1) / max(.1, self.foes.pace(c)) >= 2:
             self.bags_at = s["pos"]

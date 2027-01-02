@@ -28,6 +28,31 @@ class LooseEnds(unittest.TestCase):
         self.p.notes.load_notes()
         self.assertEqual(1, len(self.loose.open))
 
+    def test_kept_though_the_skill_was_cut_off(self):
+        """Aug 3: the pack with the M4 was put down for a fight, the piece was cut off there, and nobody knew of it any more."""
+        self.p.notes.keep_notes()
+        self.loose.note(BAGS, ["assault pack", "sling"], holds=["M4 carbine"])
+        self.loose.done(BAGS, "sling")
+        self.p.notes.load_notes()
+        self.assertEqual(["put down: assault pack"], [self.loose.told(e) for e in self.loose.open])
+
+    def test_no_leg_of_a_walk_before_his_bags_are_on_again(self):
+        """As a state of its own, before each leg: whoever put them down may long be gone."""
+        for walk in (lambda: self.p.walking.walk_to([160, 200, 0]), lambda: self.p.walking.way("@160,200")):
+            for near, enemy in ((True, False), (False, False), (True, True)):
+                self.g.s["pos"] = [200, 200, 0]
+                self.loose.open.clear()
+                self.g.asked.clear()
+                self.p.combat.lurks_at = lambda *_a: enemy
+                self.p.walking.away = lambda _s: True
+                self.loose.note(BAGS, ["assault pack"], at=[204 if near else 250, 200, 0])
+                walk()
+                worn = [n for n, a in enumerate(self.g.asked) if a == "wear assault pack"]
+                gone = [n for n, a in enumerate(self.g.asked) if a.startswith("goto @160,200")]
+                self.assertTrue(gone)
+                self.assertEqual(near and not enemy, bool(worn), (near, enemy))
+                self.assertTrue(not worn or worn[0] < gone[0])
+
     def test_said_at_the_end_of_a_skill(self):
         self.loose.note(BAGS, ["backpack"])
         said, _ = self.p.run(["hours", "day"])

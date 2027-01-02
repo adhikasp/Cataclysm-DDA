@@ -25,7 +25,8 @@ class Refuge(Part):
         """What is so bad about him that he must not meet anybody, or None. Each of it passes with rest and water."""
         return ("bleeding" if self.body.bleeding(s) else
                 "has lost much blood" if re.search("(moderate|advanced|severe) hypovol", str(s["effects"]), re.I) else
-                "badly hurt" if self.body.worst_hp(s) < 2 else None)
+                "badly hurt" if self.body.worst_hp(s) < 2 else
+                "in too much pain to get away from anybody" if re.search("severe|intense|unmanag|distress", s["pain"], re.I) else None)
 
     def kept_in(self, s):
         """The same, where the house is a refuge at all: not on the way, nor with an enemy in the room already."""

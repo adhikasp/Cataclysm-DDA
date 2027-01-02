@@ -152,12 +152,19 @@ class Leftovers(State):
 
     def wanted(self, now):
         e = self.loose.near(now.s)
-        return self.loose.told(e) if e and not self.foes.hostiles(now.s, 15) else None
+        # nor back to where those stand that he has just run from
+        return self.loose.told(e) if e and not self.foes.hostiles(now.s, 15) and not self.combat.lurks_at(now.s, *e["at"][:2]) else None
 
     def act(self, now):
         e = self.loose.near(now.s)
         self.game.say(f"--- {now.clock}: back for what was {self.loose.told(e)}")
         self.loose.settle(e)
+
+
+def before_a_step():
+    """What comes before the next leg of any walk out there. The day's own states do not run on a walk: a fight on the way
+    was cut short, he walked home, and the pack with the rifle that he had put down for it stayed where it was."""
+    return [Undressed(), Leftovers()]
 
 
 class Overloaded(State):

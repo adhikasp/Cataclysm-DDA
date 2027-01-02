@@ -4,6 +4,8 @@ import json
 import re
 from contextlib import contextmanager
 
+from .around import legs, nearest_on, stretch
+from .days import before_a_step
 from .loose import LOAD
 from .part import Part, Stop
 from .skills import skill
@@ -19,10 +21,12 @@ class Walking(Part):
     LINKS = "chain link fence"
 
     def start(self):
+        self.settling = False  # while he picks up what is his, see unfinished()
         self.climbs = None  # whether he steps over wire, once that was asked
         self.hurried = False  # whether he runs for now, see hurry()
         self.refused = ""  # why the last walk was not possible
         self.detour = []  # the map tiles of the way around fences he is on, from where it was chosen to its goal
+        self.met = []  # (who, x, y, pace, hour) of the enemies seen on this way, also those the dark hides again
         self.dragged = None  # (names, where they belong) of what follows him along the floor
 
     def clear_tile(self, x, y, toward):
@@ -44,34 +48,68 @@ class Walking(Part):
         self.refused = r.get("error", "") or r.get("stopped", "")
         return r["ok"] and r["pos"] != s["pos"]
 
-    def steps_home(self, s, home, run=False):
-        """Ten steps toward the house, by what is known of the ground from here."""
+    def unfinished(self, s):
+        """Before each leg of a walk: nothing of his is left behind here. @return whether that took him anywhere."""
+        if self.settling or not self.away(s) or not self.loose.near(s):
+            return False
+        self.settling = True
+        try:
+            self.machine.run(self.machine.made(before_a_step()), self.sky.hours(s) + 1)
+        finally:
+            self.settling = False
+        return self.game.state()["pos"] != s["pos"]
+
+    AHEAD = 30  # metres: an enemy this near is walked around, not toward
+    REMEMBER = 1 / 6  # of an hour: later they are somewhere else
+
+    def about(self, s, foes):
+        """All enemies around here as (dx, dy, pace), with those seen a few minutes ago that are out of sight now."""
+        now, (px, py) = self.sky.hours(s), s["pos"][:2]
+        here = [(c["name"], px + c["dx"], py + c["dy"], self.foes.pace(c), now) for c in foes]
+        left = list(here)
+        for old in self.met:
+            # the same one again, only further on: each that is seen now stands for one of those before
+            same = [c for c in left if c[0] == old[0] and max(abs(c[1] - old[1]), abs(c[2] - old[2])) <= 5 + 90 * (now - old[4])]
+            if same:
+                left.remove(same[0])
+            elif 0 <= now - old[4] <= self.REMEMBER:
+                here.append(old)
+        self.met = here
+        return [(x - px, y - py, pace) for _name, x, y, pace, _hour in here]
+
+    def way_home(self, s, home, foes, run=False):
+        """The next ten steps toward the house around every enemy known of: (those steps as offsets, how near one of them gets)."""
         px, py = s["pos"][:2]
         rx, ry = s["map_radius"]
-        # far off or in the dark the game knows no way to the door: the tile on this map that is nearest to it
-        # A diagonal step costs more than a straight one: counted alike, all ways south are equal, and he drifts
-        # off to one side, once 60 tiles west into a gang. And not by where something bad was met, if another way is as good.
-        now = self.sky.hours(s)
-        bad = {}
+        now, bad = self.sky.hours(s), {}
         for h in self.notes.trips["hazards"]:
             bad[h[0], h[1]] = bad.get((h[0], h[1]), 0) + self.kitchen.left(h, now)
+        for free in (px // 24, py // 24), (home[0] // 24, home[1] // 24):
+            bad.pop(free, None)
+        tiles = {}
+        for x, y in self.house.spread(s, [(0, 0)]):
+            # not by where something bad was met, if another way is as good; nor over what slows him down
+            tiles[x, y] = min(8, bad.get(((px + x) // 24, (py + y) // 24), 0)) / 8 + (s["map"][y + ry][x + rx] not in ".`',!$")
+        return stretch(tiles, self.about(s, foes), (home[0] - px, home[1] - py), 2 if run else 1)
 
-        def far(x, y):
-            a, b = sorted((abs(px + x - home[0]), abs(py + y - home[1])))
-            at = (px + x) // 24, (py + y) // 24
-            return b + .41 * a + (min(8, bad.get(at, 0)) if at not in ((px // 24, py // 24), (home[0] // 24, home[1] // 24)) else 0)
-
-        nearest = sorted((far(x, y) + .4 * n, x, y)
-                         for (x, y), n in self.house.spread(s, [(0, 0)]).items()
-                         if 3 <= n <= 12 and s["map"][y + ry][x + rx] in ".`',!$")
-        nearest = [min(some) for some in (  # one for each way to go, the best first
-            [t for t in nearest if (t[1] > 2) - (t[1] < -2) == a and (t[2] > 2) - (t[2] < -2) == b]
-            for a in (-1, 0, 1) for b in (-1, 0, 1)) if some]
-        there = far(0, 0)
-        nearest = sorted(t for t in nearest if t[0] - .4 * 12 < there)
+    def steps_home(self, s, home, run=False, way=None):
+        """Ten steps toward the house, by what is known of the ground from here, around all enemies and not straight at it:
+        on that line stood an axe murderer, and he walked up to him."""
+        px, py = s["pos"][:2]
+        foes = self.foes.hostiles(s)
+        if way is None:
+            way = self.way_home(s, home, foes, run)[0]
         with self.hurry(run):
-            return self.steps_to(s, home, 10) or \
-                any(self.steps_to(s, (px + x, py + y), 10) for _far, x, y in nearest[:4])
+            if not foes and not self.met and self.steps_to(s, home, 10):
+                return True
+            moved = False
+            for x, y in legs(way):
+                if not self.steps_to(s, (px + x, py + y), 7) or self.refused:
+                    return moved or self.game.ask("state")["pos"] != s["pos"]
+                s, moved = self.game.ask("state"), True
+                if s["pos"][:2] != [px + x, py + y]:
+                    break  # held up: look again
+            return moved
 
     @contextmanager
     def hurry(self, run=True):
@@ -115,6 +153,10 @@ class Walking(Part):
 
     def way(self, target):
         """Travel to a place on the overmap by NAME, by DX DY in map tiles, or to a tile @X,Y, dealing with what comes up."""
+        with self.guard.on_the_way():
+            self.on_and_on(target)
+
+    def on_and_on(self, target):
         # "DX DY" counts from where the walk begins, so an interrupted one does not start over from there
         if target.strip() == "home":  # and not some place on the map with "home" in its name
             self.house.home()
@@ -125,6 +167,8 @@ class Walking(Part):
             goal = [p // size + int(d) for p, d in zip(self.game.state()["pos"], target.split())]
         for _ in range(150):
             s = self.game.state()
+            if self.unfinished(s):
+                s = self.game.state()
             foes = self.foes.hostiles(s, 20)
             if foes and not self.guard.known(foes):
                 if min(c["dist"] for c in foes) > 6:  # there is still time to leave
@@ -569,10 +613,16 @@ class Walking(Part):
 
     def walk_to(self, pos):
         """To a tile by its absolute position, however far."""
+        with self.guard.on_the_way():
+            self.tile_by_tile(pos)
+
+    def tile_by_tile(self, pos):
         x, y, z = pos
         smoke, been = 0, {}
         for _ in range(60):
             s = self.game.state()
+            if self.unfinished(s):
+                s = self.game.state()
             px, py, pz = s["pos"]
             if (px, py, pz) == (x, y, z):
                 return
@@ -590,6 +640,9 @@ class Walking(Part):
                 self.combat.delayed(s, f"to @{x},{y}" + (" (home)" if [x, y, z] == list(self.notes.base_tile() or ()) else ""))
                 if self.combat.fight() != "alone":
                     continue
+            # the road leads straight up to one seen ahead: around it while it is far off
+            if pz == z == 0 and max(abs(x - px), abs(y - py)) > 20 and self.foes.hostiles(s, self.AHEAD) and self.steps_home(s, pos):
+                continue
             if pz != z and (pz < 0 or max(abs(x - px), abs(y - py)) <= 24):
                 self.climb(s, z)
                 continue

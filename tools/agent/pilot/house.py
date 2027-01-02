@@ -4,6 +4,7 @@ import itertools
 import json
 import re
 
+from .around import nearest_on
 from .guard import unguarded
 from .part import Part, Stop
 from .skills import skill
@@ -20,9 +21,9 @@ class House(Part):
         self.gaps = set()  # frames without a door that nothing could be dragged into
         self.sheltering = False
 
-    def way_out(self, s, foes, run=False):
+    def way_out(self, s, foes, run=False, past=()):
         """Tiles to walk to where the enemies get last, best first, as (steps gained, x, y);
-        toward home if it is the same."""
+        toward home if it is the same. None that leads close by one of @p past, be it quick or slow."""
         px, py, _z = s["pos"]
         rx, ry = s["map_radius"]
         home = json.loads(self.notes.base_file.read_text())[:2] if self.notes.base_file.exists() else (px, py)
@@ -36,10 +37,16 @@ class House(Part):
                 if ch not in ".`'" or not 6 <= far(x, y, 0, 0) <= 25:
                     continue
                 lead = self.foes.ahead_of(foes, x, y, 2 if run else 1)
-                if lead > 0:
+                if lead > 0 and not self.leads_by(past, x, y, 2 if run else 1):
                     places.append((lead - .1 * far(px + x, py + y, *home), lead, px + x, py + y))
         places.sort(reverse=True)
         return [p[1:] for p in places[::max(1, len(places) // 40)][:5]]
+
+    def leads_by(self, foes, x, y, speed):
+        """Whether the first steps straight to that offset bring him to one of them, nearer than it is now."""
+        n = max(abs(x), abs(y))
+        near = [(c["dx"], c["dy"], self.foes.pace(c)) for c in foes]
+        return any(nearest_on(near, x * k / n, y * k / n, k / speed) < min(2, nearest_on(near, 0, 0, 0) - 1.5) for k in range(1, min(n, 12) + 1))
 
     def spread(self, s, starts, wall=None):
         """Steps from the nearest of @p starts to every tile on the map around us that can be walked to."""
@@ -516,7 +523,8 @@ class House(Part):
         """Just go there."""
         if not self.notes.base_file.exists():
             raise Stop("no base yet, set it with `auto base`")
-        self.come_in()
+        with self.guard.on_the_way():
+            self.come_in()
         self.walking.walk_to(json.loads(self.notes.base_file.read_text()))
         self.come_in()
 
