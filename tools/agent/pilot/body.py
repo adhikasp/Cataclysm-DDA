@@ -52,7 +52,8 @@ class Body(Part):
         return ("a portal storm outside" if "portal storm" in str(s.get("weather")).lower() and not s["outside"] else
                 "broken " + ", ".join(broken) if broken else
                 "badly hurt" if self.worst_hp(s) < 2.5 else
-                "no weapon" if s["wielding"] == "nothing" and not self.gear.arm() else
+                # without a home there is nothing to turn back to, and a weapon only lies further on
+                "no weapon" if s["wielding"] == "nothing" and not self.gear.arm() and self.notes.store_tile() else
                 "infected" if re.search(r"(?<!Dis)Infected|Septic", str(s["effects"])) else
                 "bleeding" if self.bleeding(s) or "hypovol" in str(s["effects"]).lower() and
                 not re.search("dehydr|parched", s["thirst"], re.I) else  # lost blood comes back with water alone
@@ -305,7 +306,9 @@ class Body(Part):
         if "yesterday" in self.kitchen.diet:
             days = self.notes.trips.setdefault("kcal", {})
             today = datetime.strptime(date.split(", ")[-1][:3] + " " + date.split()[-1] + " 2000", "%b %d %Y").toordinal()
-            days[str(today - 1)] = self.kitchen.diet["yesterday"]
+            first = self.notes.trips.setdefault("since", min(map(int, days), default=today))  # before that day there was nobody who could eat
+            if today > first:
+                days[str(today - 1)] = self.kitchen.diet["yesterday"]
             last = [days[k] for k in sorted(days, key=int) if today - 3 <= int(k) < today]
             if len(last) > 1 and sum(last[-2:]) < 2400:
                 bad["food"] = [1 + (sum(last[-2:]) < 1200), f"only {' and '.join(map(str, last[-2:]))} kcal eaten on the last two days"]

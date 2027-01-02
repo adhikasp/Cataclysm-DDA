@@ -149,6 +149,19 @@ class Behind(unittest.TestCase):
         self.assertFalse(self.lean(14, 92, same_day=False))
 
 
+class FirstDay(unittest.TestCase):
+    """A survivor of half an hour was asked about the 0 kcal of a yesterday they never had."""
+
+    def test_no_yesterday(self):
+        p = pilot(Game())
+        p.kitchen.pantry = lambda: None
+        p.kitchen.diet = {"yesterday": 0}
+        p.notes.trips.pop("kcal", None)
+        self.assertNotIn("food", p.body.ailments(p.game.state()))
+        p.notes.trips["since"] -= 1
+        self.assertIn("food", p.body.ailments(p.game.state()))
+
+
 class Choice(unittest.TestCase):
     def menu(self, *found, hunger="Famished", thirst="Thirsty"):
         game = Game(hunger=hunger, thirst=thirst, morale=10)

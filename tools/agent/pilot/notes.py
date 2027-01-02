@@ -136,6 +136,13 @@ class Notes(Part):
         self.base_file.write_text(json.dumps([x, y, z]))
         self.game.say(f"the base is @{x},{y}")
 
+    def settle_at(self, store, den, doors):
+        """All that makes a home, at once: half of it would send him to bed in a house that stands open."""
+        self.trips["doors"] = [list(d) for d in doors]
+        self.den_file.write_text(json.dumps(den))
+        self.base_file.write_text(json.dumps(store))
+        self.keep_notes()
+
     def at_base(self):
         """Walk to the very tile of the store at home, the hearth is next to it; False if already there or too far."""
         home = self.base_tile()

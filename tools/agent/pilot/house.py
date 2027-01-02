@@ -31,11 +31,11 @@ class House(Part):
 
         def far(ax, ay, bx, by):
             return max(abs(ax - bx), abs(ay - by))
-        places = []
+        places, dry = [], self.dry(s)
         for row, line in enumerate(s["map"]):
             for col, ch in enumerate(line):
                 x, y = col - rx, row - ry
-                if ch not in ".`'" or not 6 <= far(x, y, 0, 0) <= 25:
+                if ch not in ".`'" or not 6 <= far(x, y, 0, 0) <= 25 or dry and dry.get((x, y), 99) > far(x, y, 0, 0) + 3:
                     continue
                 lead = self.foes.ahead_of(foes, x, y, 2 if run else 1)
                 if lead > 0 and not self.leads_by(past, x, y, 2 if run else 1):
@@ -48,6 +48,29 @@ class House(Part):
         n = max(abs(x), abs(y))
         near = [(c["dx"], c["dy"], self.foes.pace(c)) for c in foes]
         return any(nearest_on(near, x * k / n, y * k / n, k / speed) < min(2, nearest_on(near, 0, 0, 0) - 1.5) for k in range(1, min(n, 12) + 1))
+
+    def dry(self, s):
+        """Steps to every tile that can be had without a swim and clear of the enemies; {} where there is no deep water. The
+        game's own way leads straight through a pond and stops there to ask about what gets wet, with the dead one step behind."""
+        if not any("~" in line for line in s["map"]):
+            return {}
+        (rx, ry), rows = s["map_radius"], [list(line.replace("~", "#")) for line in s["map"]]
+        for c in self.foes.hostiles(s, 20):
+            reach = 2 if c["dist"] > 3 else 0
+            for y in range(c["dy"] - reach, c["dy"] + reach + 1):
+                for x in range(c["dx"] - reach, c["dx"] + reach + 1):
+                    if abs(x) <= rx and abs(y) <= ry:
+                        rows[y + ry][x + rx] = "#"
+        return self.spread({**s, "map": ["".join(row) for row in rows]}, [(0, 0)])
+
+    @staticmethod
+    def first_steps(steps, x, y, n=6):
+        """The tile after the first @p n of those steps to that offset, as straight as they go."""
+        to = x, y
+        while steps[x, y] > n:
+            x, y = min(((x + a, y + b) for a in (-1, 0, 1) for b in (-1, 0, 1) if steps.get((x + a, y + b), 999) < steps[x, y]),
+                       key=lambda t: (abs(t[0] * to[1] - t[1] * to[0]), t))
+        return x, y
 
     def spread(self, s, starts, wall=None):
         """Steps from the nearest of @p starts to every tile on the map around us that can be walked to."""
@@ -409,8 +432,12 @@ class House(Part):
 
     def leave(self, s, places, run=False):
         """Six steps toward the first of @p places that can be reached."""
+        (px, py, _z), dry = s["pos"], self.dry(s)
         with self.walking.hurry(run):
             for _lead, x, y in places:
+                if (x - px, y - py) in dry:
+                    dx, dy = self.first_steps(dry, x - px, y - py)
+                    x, y = px + dx, py + dy
                 r = self.game.do(f"goto @{x},{y} 0 6")
                 if r["ok"] and r["pos"] != s["pos"]:
                     return True

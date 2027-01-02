@@ -2,13 +2,13 @@
 import unittest
 from pathlib import Path
 
-from pilot.days import before_a_step, day, ready, rest, table
+from pilot.days import before_a_step, day, newcomer, ready, rest, table
 from pilot.machine import State
 from pilot.part import Stop
 
 from .fake import Game, pilot
 
-LISTS = lambda: [*day(), *ready(), *before_a_step(), *rest(60, True)]
+LISTS = lambda: [*newcomer(), *day(), *ready(), *before_a_step(), *rest(60, True)]
 
 
 class Enforced(unittest.TestCase):

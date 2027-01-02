@@ -84,6 +84,27 @@ class Home(unittest.TestCase):
         for _lead, x, y in self.p.house.way_out(s, foes, past=foes):
             self.assertFalse(x > 206 and abs(y - 200) < 2, (x, y))
 
+    def test_no_retreat_through_deep_water(self):
+        """In the trial five ways in a row led through a pond, the game asked about what gets wet, and he stood and fought three."""
+        self.g.enemy(dist=1, dx=0, dy=1, name="zombie", pace=.3)
+        s = self.g.reply()
+        rx, ry = s["map_radius"]
+        # a pond to the north and the east with him on its rim, and one gap of land through it straight north-west
+        s["map"] = ["".join("~" if (x > 0 or y < 0) and x != y and abs(x) < 9 and abs(y) < 9 else "." for x in range(-rx, rx + 1))
+                    for y in range(-ry, ry + 1)]
+        foes = self.p.foes.hostiles(s)
+        places = self.p.house.way_out(s, foes, True)
+        self.assertTrue(places)
+        dry = self.p.house.dry(s)
+        px, py, _z = s["pos"]
+        for _lead, x, y in places:
+            self.assertLess(dry[x - px, y - py], 99)
+        self.g.asked.clear()
+        with self.p.guard.off_duty():  # as inside a fight
+            self.p.house.leave(s, places)
+        x, y = (int(n) for n in next(a for a in self.g.asked if a.startswith("goto")).split()[1].lstrip("@").split(","))
+        self.assertLessEqual(dry[x - px, y - py], 6)
+
     def met(self, moved):
         """A walk of his meets one and the fight leaves him @p moved tiles further on. @return where he goes then."""
         def fight(*_a):

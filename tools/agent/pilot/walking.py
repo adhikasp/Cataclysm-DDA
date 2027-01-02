@@ -145,9 +145,16 @@ class Walking(Part):
                 break  # a question is open, or something else holds up the time
 
     def away(self, s):
-        """Whether the house is not right here."""
+        """Whether the house is not right here; who has none is never at home."""
         home = self.notes.base_tile()
-        return bool(home) and max(abs(home[0] - s["pos"][0]), abs(home[1] - s["pos"][1])) > 20
+        return not home or max(abs(home[0] - s["pos"][0]), abs(home[1] - s["pos"][1])) > 20
+
+    def outwalked(self, s):
+        """Are those he just left still in sight, and all slower than his walk? Then he goes on: breath comes back on the
+        walk too, and who sits down for it is caught up with."""
+        after = self.foes.hostiles(s, 40)
+        return bool(after and self.combat.leaving(s)) and self.body.bars(s["stamina"]) >= 1 and \
+            all(self.foes.pace(c) < .95 and c["dist"] > 6 for c in after)
 
     def homeward(self, goal):
         """Whether the way to that map tile ends at the house."""
@@ -192,11 +199,14 @@ class Walking(Part):
                 self.body.soothe()
                 s = self.game.state()
                 self.guard.leave_alone(self.foes.hostiles(s) if how == "alone" else ())
-                if bad := self.body.unfit(s) or self.body.sore_abroad(s):
+                bad = self.body.unfit(s) or self.body.sore_abroad(s)
+                # hurt or in pain, one without a home is no better off where he stands: a door to shut lies further on
+                if bad and (self.notes.base_tile() or "storm" in bad or "bleeding" in bad):
                     raise Stop(f"turning back, {bad}: {self.foes.describe(s, [])}")
                 if self.combat.leaving(s) and not self.away(s) and not self.homeward(goal):  # he ran on past the one he had just blinded
                     raise Stop("staying in: what he just got away from is at the house")
-                self.body.rest(20, 4, False)  # the noise brings more of them, and they should find us with breath
+                if not self.outwalked(s):
+                    self.body.rest(20, 4, False)  # the noise brings more of them, and they should find us with breath
                 s = self.game.state()
             ahead = self.foes.hostiles(s)
             self.combat.turn_back_from(s, ahead, nearing)

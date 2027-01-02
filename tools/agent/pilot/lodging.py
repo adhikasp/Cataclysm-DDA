@@ -1,0 +1,272 @@
+"""A home for whoever has none: a house to choose, its rooms to walk through, and what each of them is for."""
+import re
+from typing import NamedTuple
+
+from .part import Died, Part, Stop
+from .skills import skill
+
+
+class Room(NamedTuple):
+    tiles: frozenset  # by their absolute position, the furniture too
+    doors: frozenset
+    windows: int
+    edge: frozenset  # its tiles beside something never seen
+    open_air: bool
+    glass: frozenset  # where those windows are
+
+
+class Lodging(Part):
+    """A home for whoever has none: a house to choose, its rooms to walk through, and what each of them is for."""
+
+    HOMES = re.compile(r"\b(house|home|cabin|cottage|bungalow|duplex|farmhouse|apartments?|shelter|lodge|trailer|motel|dorm\w*|hut|mansion|ranger station)\b(?! improvement)", re.I)
+    NO_HOME = re.compile(r"funeral|nursing|retirement|homeless|\broof\b|parking|garden|\byard\b", re.I)
+    OPEN = 250  # tiles without a door between them: no room, but the open air or a hall that nobody can hold
+    LOOKS = 40  # walks to see all of a house
+    KEPT = 60  # how far around him what was seen is kept in mind: a house is higher than the map that is shown at once
+    BARRED = 3  # hours until a house is thought of again that something on the way kept him from
+
+    def start(self):
+        self.seen_doors, self.air = set(), set()  # a doorway he stands in, and where he was under the open sky
+        self.weak = set()  # doors with a hole in them
+        self.empty = set()  # windows with nothing in them; on the map they look like any other
+        self.drawn, self.floor = {}, None  # all that was seen of this floor, by its absolute position
+
+    # --- what the known map says
+
+    def on_floor(self, z):
+        if z != self.floor:
+            self.start()
+            self.floor = z
+
+    def rooms(self, s):
+        """All that he has seen around him, cut at its doors, windows and walls."""
+        (px, py, z), (rx, ry), rows = s["pos"], s["map_radius"], s["map"]
+        self.on_floor(z)
+        if s["outside"] and (px, py) not in self.seen_doors:
+            self.air.add((px, py))
+        self.drawn.update({(px + x - rx, py + y - ry): c for y, row in enumerate(rows) for x, c in enumerate(row) if c != " "})
+        self.drawn = at = {t: c for t, c in self.drawn.items() if max(abs(t[0] - px), abs(t[1] - py)) <= self.KEPT}
+        self.seen_doors |= {t for t, c in at.items() if c in "+'"}
+        doors = {t for t in self.seen_doors if t in at}
+        out, done = [], set()
+        for first, c in at.items():
+            if first in done or first in doors or c in '#"':
+                continue
+            todo, tiles, ways, windows, edge = [first], {first}, set(), set(), set()
+            for x, y in todo:
+                for n in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+                    c = at.get(n)
+                    if n in doors:
+                        ways.add(n)
+                    elif c is None:
+                        edge.add((x, y))
+                    elif c == '"':
+                        windows.add(n)
+                    elif c != "#" and n not in tiles:
+                        tiles.add(n)
+                        todo.append(n)
+            done |= tiles
+            out.append(Room(frozenset(tiles), frozenset(ways), len(windows), frozenset(edge),
+                            len(tiles) > self.OPEN or bool(tiles & self.air), frozenset(windows)))
+        return out
+
+    @staticmethod
+    def indoors(rooms, start):
+        """The rooms that can be reached from @p start, a tile or a door, without going outside."""
+        house, todo = [], [r for r in rooms if not r.open_air and (start in r.tiles or start in r.doors)]
+        while todo:
+            room = todo.pop()
+            if room not in house:
+                house.append(room)
+                todo += [r for r in rooms if not r.open_air and r.doors & room.doors]
+        return house
+
+    def by_name(self, here):
+        """What the map does not tell: it draws a locked or a damaged door as a wall, and a window without glass as any other."""
+        for what, into, pattern in (("door", self.seen_doors, r"\bdoor$"), ("door", self.weak, r"(damaged|broken).*\bdoor$"),
+                                    ("window", self.empty, "empty window|window frame|broken")):
+            into |= {(here[0] + f["dx"], here[1] + f["dy"]) for f in self.game.ask(f"look 24 {what}").get("features", [])
+                     if re.search(pattern, f["name"]) and not f.get("dz")}
+
+    def walk_through(self, start):
+        """Look into every room behind that tile or door. @return (the rooms, all rooms of the map)."""
+        been = set()
+        for _ in range(self.LOOKS):
+            s = self.game.state()
+            here = tuple(s["pos"][:2])
+            if s["wielding"] == "nothing" and self.gear.arm():  # the kitchens of strangers are where a newcomer gets a weapon
+                self.game.say("picked up to fight with: " + self.game.state()["wielding"])
+            self.on_floor(s["pos"][2])
+            self.by_name(here)
+            rooms = self.rooms(s)
+            house = self.indoors(rooms, start)
+            known = {d for d in self.seen_doors if sum(d in r.doors for r in rooms) > 1}
+            doors = set().union(*(r.doors for r in house)) if house else {start}
+            edges = {t for r in house for t in r.edge if self.drawn[t] not in self.house.BLOCKED}
+            todo = ((doors - known) | edges) - been
+            if not todo:
+                return house, rooms
+            goal = min(todo, key=lambda t: (max(abs(t[0] - here[0]), abs(t[1] - here[1])), t))
+            been.add(goal)
+            if goal != here:
+                self.work.undisturbed(f"goto @{goal[0]},{goal[1]}")
+        return house, rooms
+
+    # --- what the rooms are for
+
+    def bedroom(self, house, rooms, holes=()):
+        """(tile, door, windows) of the room to sleep in: one door, and best no window, which a fist goes through."""
+        found = []
+        air = set().union(*(r.doors for r in rooms if r.open_air))
+        for room in house:
+            if len(room.doors) != 1 or room.edge or room.doors & air or room.doors & self.weak or room.glass & set(holes):
+                continue
+            (dx, dy), = room.doors
+            free = [(x, y) for x, y in room.tiles if self.drawn[x, y] not in self.house.BLOCKED]
+            near = [t for t in free if max(abs(t[0] - dx), abs(t[1] - dy)) <= 2]  # from there he is at the door in one step
+            if len(free) >= 2 and near:
+                walls = lambda t: sum((t[0] + a, t[1] + b) not in room.tiles for a in (-1, 0, 1) for b in (-1, 0, 1))
+                tile = max(near, key=lambda t: (max(abs(t[0] - dx), abs(t[1] - dy)), -walls(t), t))
+                found.append((room.windows, abs(len(free) - 9), tile, (dx, dy)))
+        if not found:
+            return None
+        windows, _size, tile, door = min(found)
+        return tile, door, windows
+
+    def storeroom(self, s, house, den):
+        """(tile, name of the fireplace or None): beside what holds a fire, else near the bed."""
+        px, py = s["pos"][:2]
+        tiles = set().union(*(r.tiles for r in house))
+        free = {(x, y) for x, y in tiles if self.drawn[x, y] not in self.house.BLOCKED}
+        for kind in self.fire.HEARTH:
+            for f in self.game.ask(f"look 24 {kind}").get("features", []):
+                x, y = px + f["dx"], py + f["dy"]
+                beside = [(x + a, y + b) for a in (-1, 0, 1) for b in (-1, 0, 1) if (x + a, y + b) in free and (a or b)]
+                if (x, y) in tiles and beside and not f.get("dz"):
+                    return min(beside, key=lambda t: (abs(t[0] - x) + abs(t[1] - y), t)), f["name"]
+        other = [t for t in free if not any(den in r.tiles and t in r.tiles for r in house)]
+        return min(other or free, key=lambda t: (max(abs(t[0] - den[0]), abs(t[1] - den[1])), t)), None
+
+    def move_in(self, start):
+        """Look at the house behind that tile or door, and live there. @return why not, or None."""
+        house, rooms = self.walk_through(start)
+        if not house:
+            return "no room there that can be shut"
+        s = self.game.state()
+        holes = sorted(self.empty & set().union(*(r.glass for r in house)))
+        bed = self.bedroom(house, rooms, holes)
+        if not bed:
+            return f"none of its {len(house)} rooms has one door only that holds, and no broken window" + (
+                f"; {len(holes)} windows are broken" if holes else "") + (f"; {len(self.weak)} doors are damaged" if self.weak else "")
+        den, door, windows = bed
+        store, hearth = self.storeroom(s, house, den)
+        outer = sorted(d for d in set().union(*(r.doors for r in house)) if any(d in r.doors for r in rooms if r.open_air))
+        z = s["pos"][2]
+        self.notes.settle_at([*store, z], [*den, z], outer)
+        self.game.say(f"lives here from now on: {len(house)} rooms; the store @{store[0]},{store[1]} " +
+                      (f"beside the {hearth}" if hearth else "with NOTHING that holds a fire") +
+                      f"; sleeps @{den[0]},{den[1]} behind the door @{door[0]},{door[1]}" + (f" with {windows} windows" if windows else ", no window") +
+                      f"; doors to the outside: {', '.join(f'@{x},{y}' for x, y in outer) or 'none found'}")
+        self.house.secure()  # the window he climbed in by stands open
+        for x, y in holes:
+            why = self.house.block(x, y)
+            (self.house.gaps.add if "nothing to block" in why else self.house.gaps.discard)((x, y))
+            self.game.say(f"a window without glass @{x},{y}{why}")
+        self.house.to_den()
+        return None
+
+    # --- which house
+
+    def houses(self):
+        """{key: (what is known, x, y)} of the nearest six that were not found wanting."""
+        s, unfit = self.game.state(), self.unfit()
+        barred = self.notes.trips.get("barred", {})
+        here = [p // 24 for p in s["pos"][:2]]
+        found = [(max(abs(dx), abs(dy)), name, here[0] + dx, here[1] + dy) for name, dx, dy in self.game.do("overmap 15")["places"]
+                 if self.HOMES.search(name) and not self.NO_HOME.search(name)]
+        out = {}
+        for _far, name, x, y in sorted(found):
+            if f"{x},{y}" in unfit or self.sky.hours(s) < barred.get(f"{x},{y}", -99) or f"{x},{y}" in self.notes.trips.get("owned", {}) or self.places.avoided(x, y):
+                continue
+            if facts := self.places.way_facts(x, y):
+                out[f"house{len(out) + 1}"] = f"{name}, {facts.replace(' from home', '', 1)}", x, y
+            if len(out) == 6:
+                break
+        return out
+
+    def unfit(self):
+        """{map tile: why nobody can live there}; asked for each time, since a walk may read the notes anew."""
+        return self.notes.trips.setdefault("unfit", {})
+
+    def reject(self, x, y, what, why):
+        self.unfit()[f"{x},{y}"] = why
+        self.notes.keep_notes()
+        self.game.say(f"no home to be made of {what}: {why}")
+
+    def way_in(self, x, y):
+        """Where he got into what stands on that map tile: his own place, or the nearest door once he is through it; or None."""
+        tried = set()
+        for _ in range(4):
+            s = self.game.state()
+            here = s["pos"][:2]
+            self.on_floor(s["pos"][2])
+            self.by_name(here)
+            self.rooms(s)  # notes the doors
+            if not s["outside"] and [p // 24 for p in here] == [x, y]:
+                return tuple(here)
+            doors = [d for d in self.seen_doors - tried if abs(d[0] - x * 24 - 12) <= 16 and abs(d[1] - y * 24 - 12) <= 16]
+            if not doors:
+                if tried:
+                    return None
+                self.work.undisturbed(f"goto @{x * 24 + 12},{y * 24 + 12} 4")  # the middle, and with it the walls of whatever stands there
+                tried.add(None)
+                continue
+            door = min(doors, key=lambda d: max(abs(d[0] - here[0]), abs(d[1] - here[1])))
+            tried.add(door)
+            if self.walking.way_into(*door):
+                return door
+        return None
+
+    @skill("settle")
+    def find_home(self):
+        """Find a first home: choose a house, walk through it, and set `base`, `den` and `door` by what is there."""
+        if self.notes.store_tile():
+            raise Stop("he has a home already; `auto base`, `auto den` and `auto door` change it")
+        s = self.game.state()
+        if not s["outside"] and self.HOMES.search(s["place"]) and not self.NO_HOME.search(s["place"]):
+            why = self.move_in(tuple(s["pos"][:2]))
+            if not why:
+                return
+            self.reject(*(p // 24 for p in s["pos"][:2]), f"this {s['place']}", why)
+        for _ in range(6):
+            found = self.houses()
+            if not found:
+                raise Stop("knows no house near here to live in: go where there are some, or stand in one and call `auto base`; then `auto den` in a room"
+                           " with one door and no window, and `auto door @X,Y` for each door to the outside"
+                           + "".join(f"; {at}: {why}" for at, why in self.unfit().items()))
+            s = self.game.state()
+            choice = self.mind.judge("home", f"{self.foes.describe(s, [])} It is {s['time']}, {s['light']}. The survivor has no home yet: no place to sleep, to keep food or to get well.",
+                                     "Which house to try as a first home? A short and quiet way counts most, a house away from streets is the safer one to live in.",
+                                     {k: text for k, (text, _x, _y) in found.items()}, next(iter(found)))
+            if choice not in found:
+                raise Stop(f"no house was chosen: {choice}")
+            text, x, y = found[choice]
+            self.game.say(f"to look for a home: {text}")
+            here = [p // 24 for p in s["pos"][:2]]
+            try:
+                self.walking.go(f"{x - here[0]} {y - here[1]}")
+                door = self.way_in(x, y)
+                why = self.move_in(door) if door else "no way in was found"
+            except Died:
+                raise
+            except Stop as e:  # no home to turn back to: the next house is where he gets away to
+                self.notes.trips.setdefault("barred", {})[f"{x},{y}"] = round(self.sky.hours(self.game.state()) + self.BARRED, 2)
+                self.notes.keep_notes()
+                self.game.say(f"not this one for now: {e}")
+                if self.body.bleeding(self.game.state()):
+                    self.body.treat()
+                continue
+            if not why:
+                return
+            self.reject(x, y, "it", why)
+        raise Stop("six houses looked at and none to live in: " + "; ".join(self.unfit().values()))

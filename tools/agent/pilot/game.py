@@ -106,9 +106,9 @@ class Game(Part):
         if r.get("category") in ("UILIST", "DIRECTION") and not line.startswith("act"):  # a menu that was left open
             self.ask("act QUIT")
             r = self.ask(line)
-        if r.get("category") == "CANCEL_ACTIVITY_OR_IGNORE_QUERY" and re.search(r"(spotted|heard|hear|see|close|attack\w*|hurt|hit|pain)\b.*Stop ", str(r.get("menu", "")) + self.question(r)):
+        if r.get("category") == "CANCEL_ACTIVITY_OR_IGNORE_QUERY" and re.search(r"(spotted|heard|hear|see|close|attack\w*|hurt|hit|pain)\b.*Stop ", str(r.get("menu", "")) + self.question(r), re.I):
             self.ask("act YES")  # somebody came into view while catching breath: stop and look
-            r = {**self.ask("state"), "stopped": "something came into view"}
+            r = {**self.ask("state"), "stopped": "something came into view or was heard"}
         r = self.notes.theirs(r)
         if self.talking:  # converse() answers what comes up
             return r
