@@ -1,7 +1,7 @@
 """Water: a trip that starts out there goes straight to the tap next door."""
 import unittest
 
-from pilot.errands import OFFERS
+from pilot.errands import OFFERS, Task
 from pilot.part import Stop
 
 from .fake import Game, pilot
@@ -92,6 +92,23 @@ class Water(unittest.TestCase):
                     with self.assertRaisesRegex(Stop, "no trip for water yet.*runner is 16 m off"):
                         p.water.fetch_water()
                     self.assertEqual([], asked)
+
+    def test_the_day_is_told_of_blows_at_the_house(self):
+        """Aug 6: five blows outside, an empty larder, and picking berries was the default, without a word of the blows."""
+        for noise, default in ((["10:00:00 AM From the north you hear whump!"], "stay"), ([], "forage_1")):
+            with self.subTest(default):
+                p, asked = pilot(Game(pos=[1473, 1047, 0], thirst="")), []
+                p.notes.base_tile = lambda: [1473, 1047, 0]
+                p.house.breach = p.notes.keep_save = lambda *_a: None
+                p.kitchen.food_left, p.looting.clear_larders = lambda: 0, lambda: None
+                p.foes.recent = lambda _s, _m, noise=noise: [line.partition("M ")[2] for line in noise]
+                p.water.water_left, p.errands.houses = lambda: 0, lambda *_a, **_k: {}
+                p.errands.tasks = lambda _s: {"forage_1": Task("pick berries, nothing dangerous is known there", lambda: None)}
+                p.mind.judge = lambda _k, told, _q, _o, rule, asked=asked, **_m: asked.append((told, rule)) or "stay"
+                p.errands.errand(p.game.state())
+                told, rule = asked[0]
+                self.assertEqual(default, rule)
+                self.assertEqual(bool(noise), "NOT QUIET OUTSIDE: groans or blows" in told)
 
     def test_he_goes_to_the_near_one(self):
         p, went = self.p, []
