@@ -23,7 +23,8 @@ class Household(unittest.TestCase):
             r = answer(self.game, line)
             if line.startswith("look") and line.endswith("young tree"):
                 x, y = self.game.s["pos"][:2]
-                r["features"] = [{"dx": a - x, "dy": b - y, "name": "young tree"} for a, b in self.standing]
+                far = int(line.split()[1])
+                r["features"] = [{"dx": a - x, "dy": b - y, "name": "young tree"} for a, b in self.standing if max(abs(a - x), abs(b - y)) <= far]
             return r
         self.pilot.game.ask = self.pilot.game.do = call
         self.pilot.work.undisturbed = lambda line, **_more: call(line)
@@ -36,7 +37,7 @@ class Household(unittest.TestCase):
 
     def test_wood_is_stocked_by_day_beside_the_fire_place(self):
         fire, (x, y, z) = self.pilot.fire, self.game.s["pos"]
-        self.trees((x + 5, y), (x + 20, y))
+        self.trees((x + 5, y), (x + 40, y))  # the near ones are soon used up
         fire.notes.trips["hearth"] = [x + 1, y, z]
         fire.walking.to_floor = lambda _at: True
         fire.house.home = lambda: None

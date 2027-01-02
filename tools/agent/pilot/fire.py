@@ -12,6 +12,7 @@ class Fire(Part):
     FUEL = re.compile(r"(?:\|. |\\. |\|\\ )?(?:(\d+) x )?(splintered wood|small wood block|straight stick|stick|long stick|plank)\b")
     WOOD = BILLETS + ("long stick", "plank", "wooden panel")
     PLANKS = 12  # as many are dragged at once
+    TREES = 45  # steps from the fire place to a young tree by day, when wood is stocked: the near ones are soon used up
 
     def start(self):
         self.fire_side = None  # while he cooks at a fire away from the store, that tile stands for it
@@ -181,7 +182,7 @@ class Fire(Part):
                 self.walking.to_floor(at)
                 self.work.undisturbed(f"goto @{at[0]},{at[1]} 1")
                 side = self.game.state()["pos"]
-                while cut < most and self.game.state()["pos"][2] == at[2] and self.cut_tree(back=False):
+                while cut < most and self.game.state()["pos"][2] == at[2] and self.cut_tree(self.TREES, back=False):
                     cut += 1
                     x, y, z = self.game.state()["pos"]
                     for (a, b), lot in self.fuel_here(z, x, y).items():
@@ -367,7 +368,7 @@ class Fire(Part):
         here, out = self.fuel_count(self.fuel(14, floors=True)), []
         if self.notes.trips.get("hearth") and here < 20 and not 0 <= self.sky.hours(self.game.state()) - self.notes.trips.get("treeless", -99) < 48:
             out.append((f"break young trees around the fire place at home, for firewood: only {here} pieces are left "
-                        "(without a fire no cooking and no boiled water); an hour or so, never more than 25 steps from the house", self.stock_wood))
+                        f"(without a fire no cooking and no boiled water); an hour or so, never more than {self.TREES} steps from the house", self.stock_wood))
         lots = {at: {kind: n for kind, n in lot.items() if kind != "long stick"} for at, lot in self.fuel(110, 15).items() if not self.places.avoided(at[0] // 24, at[1] // 24)}
         for x, y in self.notes.trips.get("no_haul", []):  # planks that stuck there once, behind a window
             for at in [a for a in lots if max(abs(a[0] - x), abs(a[1] - y)) <= 2]:
