@@ -353,8 +353,9 @@ class House(Part):
     def left_open(self, s):
         """The ways in that a hand can shut. For a question alone nobody walks to a frame known to have no door in it: he stood
         there to "close" it when five of them came by."""
-        known = self.gaps | {tuple(d) for d in [self.notes.trips.get("breach")] if d}
-        return [d for d in self.breaches() if tuple(d) not in known and (self.ajar(s, d) or d in self.notes.trips.get("doors", []))]
+        doors = self.notes.trips.get("doors", [])
+        known = self.gaps | {tuple(d) for d in [self.notes.trips.get("breach")] if d and not self.ajar(s, d)}
+        return [d for d in self.breaches() if tuple(d) not in known and (self.ajar(s, d) or d in doors)]
 
     def breaches(self):
         """Every tile where one gets in from outside without a door. Told the far end of the way out, a meadow, nobody could close it:
@@ -392,6 +393,12 @@ class House(Part):
         """The windows without glass that nothing stands in."""
         return [w for w in self.notes.trips.get("bare", []) if w not in self.notes.trips.get("filled", [])]
 
+    def door_seen_shut(self, s, at):
+        """Whether the map has a shut door there, as it was last seen."""
+        (px, py), (rx, ry) = s["pos"][:2], s["map_radius"]
+        x, y = at[0] - px, at[1] - py
+        return abs(x) <= rx and abs(y) <= ry and s["map"][y + ry][x + rx] == "+"
+
     def note_windows(self, s):
         """Which windows in sight have no glass is kept, for on the map they look like any other; says where there are windows at all."""
         (px, py, z), bare = s["pos"], self.notes.trips.setdefault("bare", [])
@@ -403,7 +410,9 @@ class House(Part):
             stands = [[px + f["dx"], py + f["dy"], z] for f in self.game.ask("look 14").get("features", []) if re.search(self.HEAVY, f["name"], re.I)]
             filled[:] = [w for w in bare if w in stands or w in filled and tuple(w[:2]) not in seen]
         told = self.notes.trips.get("breach")
-        if told and ([*told, z] in self.notes.trips.get("filled", []) or [*told, z] not in bare and
+        if told and self.door_seen_shut(s, told):  # it was shut by hand: "the house stands open" was told beside "the same locked house"
+            self.notes.trips.pop("breach")
+        elif told and ([*told, z] in self.notes.trips.get("filled", []) or [*told, z] not in bare and
                      "window" in seen.get(tuple(told), "") and "open" not in seen[tuple(told)]):
             # he was to move out for one that is blocked or boarded up, from a den that hides the others
             x, y, _z = self.notes.base_tile() or s["pos"]

@@ -111,6 +111,26 @@ class Water(unittest.TestCase):
                         p.water.fetch_water()
                     self.assertEqual([], asked)
 
+    def test_full_bottles_seen_are_a_place_to_get_water(self):
+        """Aug 10: toilets and ponds were named to the thirsty, and not the three sealed bottles noted next door."""
+        sealed = "plastic bottle⁺ (sealed) > 500mL mineral water"
+        for seen, at, offered in (([f"3 x {sealed}"], "1480,1020,0", True), (["plastic bottle > 500mL water", "plastic bottle"], "1480,1020,0", False),
+                                  ([sealed], "1180,1020,0", False)):
+            with self.subTest((seen, at)):
+                p, asked, went = pilot(Game(pos=[1473, 1047, 0], thirst="Dehydrated")), [], []
+                p.notes.base_tile = lambda: [1473, 1047, 0]
+                p.notes.trips["water"] = [[1541, 1066, 0]]
+                p.notes.seen = {at: seen}
+                p.house.home = p.house.to_den = p.water.big_bag = p.notes.keep_save = p.body.needs = p.gear.stash = lambda *_a: None
+                p.water.empties, p.water.water_left = lambda *_a: ["glass jar"] * 3, lambda: 0
+                p.places.way_facts, p.places.avoided = lambda x, y: "a short way", lambda *_a: False
+                p.looting.fetch_from = lambda x, y, _lots, went=went: went.append((x, y))
+                p.mind.judge = lambda _k, _t, _q, options, rule, asked=asked, **_m: asked.append((options, rule)) or (rule if offered else "wait")
+                p.water.fetch_water()
+                self.assertEqual(offered, "1.5 L in all" in asked[0][0].get("bottles_1", ""))
+                self.assertEqual("bottles_1" if offered else "water_1", asked[0][1])
+                self.assertEqual([(1480 // 24, 1020 // 24)] * offered, went)
+
     def test_empty_bottles_seen_are_fetched_while_few_are_at_home(self):
         """Sep 1: a can of raw water and one jar: half of every litre that was boiled went onto the ground."""
         for lying, offered in ((["plastic jerrycan > 4.75L water", "0.5 L glass jar > clean water"], 1), (["gallon jug", "plastic jerrycan"], 1),

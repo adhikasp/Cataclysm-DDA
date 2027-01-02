@@ -444,10 +444,13 @@ class Body(Part):
 
     def stays_in(self, s, why):
         """Whether he bears it behind his shut door. Asked each time, the small model sent him out to a soldier for a handful
-        of nuts: so there is a question only when hunger or thirst do harm by themselves."""
-        if not re.search("famish|starv|dehydr|parched", why, re.I):
+        of nuts: so there is a question only when hunger or thirst do harm by themselves, or when he is very thirsty in a whole and
+        quiet house: waiting with that made him dehydrated, with juicy tins a few steps off."""
+        if not re.search("famish|starv|dehydr|parched|very thirsty", why, re.I):
             return True
         hole = self.house.breach() or next(iter(self.house.gaps), None)
+        if re.search("very thirsty", why, re.I) and (hole or self.foes.heard(s)):
+            return True
         stays = self.mind.judge(
             "hungry", f"{self.house.about(s)} {self.why_shut_in(s)}. He sits behind the shut door of the den and has nothing against it in there; the store is {self.steps_home(s)} steps away, "
             + ("and the house has a hole through which they can walk in." if hole else
@@ -545,7 +548,10 @@ class Body(Part):
                 wants.insert(0, wants.pop(1))
             why, options = wants[0]
             drank = options is DRINK
-            if options is DRINK and 0 <= now - self.notes.trips.get("dry_house", -99) < 6 and self.water.water_left() < .2:
+            # looked through for water only: once parched, canned fruit counts as a drink too, and the den holds its own
+            looked = f"{why}{' in the den' if self.house.in_den(s) else ''}"
+            if options is DRINK and 0 <= now - self.notes.trips.get("dry_house", -99) < 6 and self.water.water_left() < .2 and \
+                    self.notes.trips.get("dry_when", looked) == looked:
                 failed.add(why)  # the kitchen was looked through and holds nothing to drink: no need to walk or ask
                 continue
             if options is not self.PILLS:
@@ -599,6 +605,7 @@ class Body(Part):
                     failed.add(why)
                     if options is DRINK and not self.kitchen.too_full:
                         self.notes.trips["dry_house"] = now
+                        self.notes.trips["dry_when"] = looked
                 continue
             for what in options:
                 first = len(self.game.messages)

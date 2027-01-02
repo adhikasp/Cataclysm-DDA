@@ -45,6 +45,39 @@ class Meals(unittest.TestCase):
         self.assertEqual(self.had, ["food"] * 2)
 
 
+class Parched(unittest.TestCase):
+    """Aug 10: Dehydrated in the den, canned fruit at his feet, and "nothing at hand": the house had been looked through before,
+    for water, and a big breakfast counted as a full stomach though he was famished again by the evening."""
+    MENU = ["| Food                    CALORIES    QUENCH    JOY/MAX    HEALTH    SHELF LIFE    VOLUME |",
+            "|   canned fruit              +275        +3        +1              indefinite     0.25L |"]
+
+    def tried(self, drink, today, **state):
+        p, took = pilot(Game(**state)), []
+        ask = p.game.ask
+        menu = [f"| Today: {today} kcal |"] + self.MENU
+        p.game.ask = lambda line, *a, **k: {"category": "INVENTORY", "text": menu} if line == "act eat" else ask(line, *a, **k)
+        p.game.choose = lambda name, r, take=False: took.append(name) or False
+        p.kitchen.consume(drink)
+        return took
+
+    def test_the_famished_eat_whatever_breakfast_was(self):
+        self.assertTrue(self.tried(False, 4100, hunger="Famished", thirst="Dehydrated"))
+        self.assertTrue(self.tried(False, 4100, hunger="Hungry", thirst="", weight_feeling="Underweight"))
+        self.assertFalse(self.tried(False, 4100, hunger="Hungry", thirst=""))
+
+    def test_a_dry_house_is_looked_through_again_once_parched(self):
+        for before, looks in (("Very thirsty", True), ("Dehydrated", False)):
+            p = pilot(Game(hunger="", thirst="Dehydrated"))
+            p.notes.at_base = lambda: True
+            p.body.bandages = lambda n: None
+            p.mind.handback = lambda *a, **k: ("go", "")
+            p.notes.trips.update(dry_house=p.sky.hours(p.game.state()) - 1, dry_when=before)
+            asked = []
+            p.kitchen.consume = lambda drink: asked.append(drink)
+            p.body.meet_needs()
+            self.assertEqual(looks, bool(asked), before)
+
+
 class Rich(unittest.TestCase):
     """Berries by the quarter litre filled the stomach on 188 kcal a day, with pounds of nuts next to them."""
     MENU = [

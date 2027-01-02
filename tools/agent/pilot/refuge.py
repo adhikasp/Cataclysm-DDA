@@ -76,6 +76,7 @@ class Refuge(Part):
         names = [n for at, names in self.notes.seen.items() if self.of_den(*map(int, at.split(","))) for n in names]
         worth = self.notes.trips.get("provisions", {})
         kcal = sum(worth.get(plain_name(n), 0) * int((re.match(r"\W*(\d+) x ", n) or [0, 1])[1]) for n in names if "rotten" not in n)
+        self.moist = any(plain_name(n) in self.notes.trips.get("juicy", []) for n in names if "rotten" not in n)
         return kcal, self.water.counted([{"names": names}])
 
     def hidden(self):
@@ -239,8 +240,10 @@ class Provisions(State):
         """Whether the den lacks (food, water) that the store can spare: of the last of it nothing is carried about."""
         kcal, litres = self.refuge.laid_by()
         trips, meals = self.notes.trips, self.refuge.MEALS
-        return kcal < 400 * meals and trips.get("portions", 0) > meals, \
-            litres < self.refuge.LITRES and trips.get("stock", 0) >= self.refuge.LITRES + self.SPARE
+        water = litres < self.refuge.LITRES and trips.get("stock", 0) >= self.refuge.LITRES + self.SPARE
+        # hard cheese and no water in there: two and a half hours later he was parched, with twenty cans of fruit at the store
+        self.juice = litres < .5 and not water and not self.refuge.moist
+        return (kcal < 400 * meals or self.juice) and trips.get("portions", 0) > meals, water
 
     def food(self, lying, lacks):
         """What he takes of the food at the store, as [(how many, name, kcal of one)]: what he likes and what keeps, first."""
@@ -249,7 +252,11 @@ class Provisions(State):
             count[plain_name(n)] = count.get(plain_name(n), 0) + int((re.match(r"\W*(\d+) x ", n) or [0, 1])[1])
         found = self.kitchen.pantry()[0]
         self.game.close()
-        for entry in sorted(found, key=lambda e: (e[0] in self.kitchen.brief, e[4], -e[1])):
+        moist = {e[0] for e in found if e[2] > 0} if self.juice else set()
+        self.notes.trips["juicy"] = sorted({plain_name(e[0]) for e in found if e[2] > 0} | set(self.notes.trips.get("juicy", [])))
+        if moist:
+            lacks = max(lacks, 400)
+        for entry in sorted(found, key=lambda e: (e[0] not in moist, e[0] in self.kitchen.brief, e[4], -e[1])):
             name, kcal = plain_name(entry[0]), entry[1]
             total, raw, _brief = self.kitchen.tally([entry], {})
             if lacks <= 0 or name not in count or total < 50 or raw or re.search(r"\([\d.]+m?L\)", entry[0]):

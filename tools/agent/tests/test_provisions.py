@@ -10,7 +10,7 @@ MENU = ["| Name            CALORIES  QUENCH  JOY/MAX  SHELF LIFE"]
 
 
 class House(Game):
-    """Things lie on tiles here: @p lots is {(x, y): {name: [count, kcal]}}."""
+    """Things lie on tiles here: @p lots is {(x, y): {name: [count, kcal]}}; fruit quenches."""
 
     def __init__(self, lots, **state):
         super().__init__(**state)
@@ -27,7 +27,7 @@ class House(Game):
             return {**r, "items": [{"dx": x - px, "dy": y - py, "names": [f"{n} x {name}" if n > 1 else name for name, (n, _k) in lot.items()]}
                                    for (x, y), lot in self.lots.items() if lot and max(abs(x - px), abs(y - py)) <= far]}
         if line == "act eat":
-            return self.reply(category="INVENTORY", text=MENU + [f"| {name:<15} {k:+8}  {0:+6}  {1:+7}  2 months" for _at, lot in self.near()
+            return self.reply(category="INVENTORY", text=MENU + [f"| {name:<15} {k:+8}  {40 if 'fruit' in name else 0:+6}  {1:+7}  2 months" for _at, lot in self.near()
                                                                   for name, (_n, k) in lot.items() if k])
         if m := re.match(r"(take|drop) (\d+) (.*)", line):
             for lot in [lot for _at, lot in self.near()] if m[1] == "take" else [self.pack]:
@@ -76,6 +76,7 @@ class Provisions(unittest.TestCase):
         self.assertEqual(4., p.notes.trips["stock"])  # what stands at the store he does not see from there
         p.notes.seen["100,90,0"] = ["plastic canteen > 1L clean water"]
         p.foes.stalked = lambda *_a: True
+        p.mind.judge = lambda *_a, **_k: "wait"
         p.body.meet_needs()
         self.assertEqual(0, p.refuge.laid_by()[1], "looked for a drink and found none")
 
@@ -124,6 +125,21 @@ class Provisions(unittest.TestCase):
         p = self.start()
         p.notes.den_file.write_text("[101, 100, 0]")
         self.assertIsNone(self.go())
+
+    def test_without_water_for_the_den_something_juicy_goes_in(self):
+        """Aug 10: hard cheese and no water in there; he slept till he was parched, with twenty cans of fruit at the store."""
+        fruit = {"canned fruit": [6, 60], "hard cheese": [9, 220]}
+        for stock, there, taken in ((0, {"hard cheese": [5, 220]}, True), (4., {"hard cheese": [5, 220]}, False),
+                                    (0, {"hard cheese": [5, 220], "canned fruit": [2, 60]}, False)):
+            with self.subTest((stock, there)):
+                p = self.start(stock=stock, portions=15, **fruit)
+                p.notes.trips["juicy"] = ["canned fruit"]
+                p.notes.trips["provisions"] = {"hard cheese": 220, "canned fruit": 60}
+                self.g.lots[self.DEN] = {k: list(v) for k, v in there.items()}
+                p.notes.seen["100,90,0"] = [f"{n} x {name}" for name, (n, _k) in there.items()]
+                before = self.den().get("canned fruit", 0)
+                self.go()
+                self.assertEqual(taken, self.den().get("canned fruit", 0) > before)
 
 
 class Drawing(unittest.TestCase):

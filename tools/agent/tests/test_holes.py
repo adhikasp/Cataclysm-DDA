@@ -175,6 +175,19 @@ class Holes(unittest.TestCase):
         self.closing(creatures=[{**ZOMBIE, "dx": 18, "dist": 18}])
         self.assertEqual([103, 100], self.p.notes.trips["breach"])
 
+    def test_a_door_that_was_shut_since_is_no_hole(self):
+        """Aug 10: "the house stands open at" the front door, he was told, hours after it had been shut, and nobody came to look."""
+        self.g.plan = [*PLAN[:3], "#.....+", *PLAN[4:]]
+        self.p.notes.trips["breach"] = [103, 100]
+        self.p.house.breaches()
+        self.assertEqual("", self.p.lodging.open_at())
+        self.assertNotIn("breach", self.p.notes.trips)
+
+    def test_a_door_told_as_the_hole_can_still_be_shut_by_hand(self):
+        self.g.plan = [*PLAN[:3], "#.....'", *PLAN[4:]]
+        self.p.notes.trips.update(breach=[103, 100], doors=[[103, 100]])
+        self.assertEqual([[103, 100]], self.p.house.left_open(self.p.game.state()))
+
     def test_the_work_is_done_when_all_is_quiet(self):
         self.closing()
         self.assertTrue(self.blocked)

@@ -1,8 +1,11 @@
 """Aug 6: blows at the den for hours, four rounds in the rifle and no other magazine. The autopilot would not have opened; by hand
 the door was opened all the same, and eight came in."""
+import json
+import tempfile
 import unittest
+from pathlib import Path
 
-from pilot.hand import why_not
+from pilot.hand import noted, why_not, with_looks
 
 from .fake import pilot
 from .test_own_door import SHUT, Dark
@@ -46,6 +49,33 @@ class ByHand(unittest.TestCase):
     def test_walls_beside_him(self):
         self.g.draw()
         self.assertEqual(1, self.p.house.walls(self.g.s))
+
+
+class Taken(unittest.TestCase):
+    """Aug 10: three bottles of mineral water, taken by hand and drunk on Aug 8, were still noted next door."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.at = Path(folder.name)
+        (self.at / "seen.json").write_text(json.dumps({"10,9,0": ["garlic bulb", "3 x plastic bottle > 500mL mineral water"],
+                                                       "30,9,0": ["hammer"]}))
+        self.look = {"ok": True, "center": [10, 10, 0], "items": [{"dx": 0, "dy": -1, "names": ["garlic bulb"]}]}
+
+    def noted(self):
+        noted(self.at, self.look)
+        return json.loads((self.at / "seen.json").read_text())
+
+    def test_what_was_taken_is_struck_out(self):
+        self.assertEqual(self.noted(), {"10,9,0": ["garlic bulb"], "30,9,0": ["hammer"]})
+
+    def test_a_menu_in_the_way_changes_nothing(self):
+        self.look = {"ok": False, "error": "look only works on the main map"}
+        self.assertIn("mineral", str(self.noted()))
+
+    def test_only_what_moves_things_costs_a_look(self):
+        self.assertEqual([("take 3 bottle", False), ("look 1", True), ("goto @1,2", False), ("look 3 zombie", False), ("look 1", True)],
+                         with_looks(["take 3 bottle", "goto @1,2", "look 3 zombie"]))
 
 
 if __name__ == "__main__":
