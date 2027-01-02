@@ -398,6 +398,19 @@ class Body(Part):
     def needs(self):
         """Eat, drink and take painkillers as far as needed, from what is at hand."""
         self.meet_needs()  # without the lamp: every switch costs a charge, and in a basement it is dark at each meal
+        if self.fire.fire_side and not self.refuge.kept_in(self.game.state()):
+            self.notes.at_base()  # counting the water in the store leads down there, and the work waits at the fire
+
+    def meet_needs_inside(self):
+        """Working at the fire outside, food and water are still down in the store: in there, and back to the fire.
+        Dehydrated beside it, with five litres under the floor, he had "nothing at home against it"."""
+        side, self.fire.fire_side = self.fire.fire_side, None
+        try:
+            self.notes.at_base()
+            self.meet_needs()
+        finally:
+            self.fire.fire_side = side
+        self.notes.at_base()
 
     def why_shut_in(self, s):
         ago = self.sky.hours(s) - self.notes.trips.get("stalked", -99)
@@ -474,6 +487,7 @@ class Body(Part):
             except Stop as why:
                 self.game.say(f"what stands at the fire place stays there: {why}")
         HUNGRY = "hungry|famish|starv" + ("|peckish" if self.thin(s) else "")
+        went_in = False
         drank, came_hungry = False, re.search(HUNGRY, s["hunger"], re.I)  # one glass of water, and the game no longer calls him hungry
         for _ in range(20 if lean else 12):
             s = self.game.state()
@@ -525,7 +539,13 @@ class Body(Part):
                     continue
                 had = self.kitchen.consume(options is DRINK)
                 if had:
+                    if options is DRINK:
+                        self.notes.trips.pop("dry_house", None)
                     self.game.say("had " + had)
+                    continue
+                if not self.kitchen.too_full and not went_in and self.fire.fire_side and not self.refuge.kept_in(s):
+                    went_in = True  # once a call
+                    self.meet_needs_inside()
                     continue
                 if self.kitchen.too_full:
                     self.game.say(f"{why}, but the stomach is full: later")
