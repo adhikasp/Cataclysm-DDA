@@ -348,7 +348,7 @@ class CannotBeHeld(unittest.TestCase):
         state.act(p.machine.now())
         (text, rule, more), = asked
         self.assertIn("@103,104", text)
-        self.assertEqual(("move", {"grave": True}), (rule, more))
+        self.assertEqual(("move", {"up": "either way"}), (rule, more))
         self.assertEqual("Recovering", self.first(p))
 
     def test_he_goes_hurt_as_he_is(self):

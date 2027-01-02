@@ -407,7 +407,7 @@ class Untenable(State):
         answer = self.mind.judge("move_out", text, "Can this house still be lived in, or does he move out now?", {
             "move": "give this house up and look for another one right now, with what he can carry; the rest is fetched later. No safe place to sleep until one is found",
             "stay": "stay in the den behind its one door and heal first: whoever comes through the open house stands at that door, and there is no second way out"},
-            "move" if holes and storms or storms >= self.OFTEN else "stay", grave=True)
+            "move" if holes and storms or storms >= self.OFTEN else "stay", up="either way")
         if answer == "move":
             with self.errands.meant():  # the rules that keep a hurt man in the house are about this house
                 self.lodging.another_home()
