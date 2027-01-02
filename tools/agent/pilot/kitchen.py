@@ -42,13 +42,15 @@ class Kitchen(Part):
     def eat_up(self):
         """Eat and drink what is at hand until the stomach is full."""
         self.notes.at_base()
-        had = []
+        had, drink, hungry = [], False, False
         for _ in range(12):
             s = self.game.state()
-            drink = bool(re.search("thirst|dehydr|parched", s["thirst"], re.I))
+            hungry = hungry or re.search("hungry|famish|starv", s["hunger"], re.I)  # a glass of water takes the word away, not the hunger
+            thirsty = bool(re.search("thirst|dehydr|parched", s["thirst"], re.I))
+            drink = thirsty and not (drink and hungry)  # by turns: water alone fills him
             if self.foes.hostiles(s, 15) or re.search("full|engorged", s["hunger"], re.I):
                 break
-            if not (got := self.consume(drink) or drink and self.consume(False)):
+            if not (got := self.consume(drink) or thirsty and self.consume(not drink)):
                 break
             had.append(got)
         self.game.say("ate up: " + (", ".join(had) or "nothing at hand"))
@@ -401,7 +403,8 @@ class Kitchen(Part):
             return None
         if not drink and "eckish" in s["hunger"]:  # who is too light takes sugar too, but no raw flour
             spoons = [a for a in spoons if thin and a[0] > 0 or light and not re.search("flour|starch", a[1])]
-        for _score, name in sorted(best or spoons, reverse=True)[:3]:  # sugar, sprinkles, flour: better than nothing
+        liked = [a for a in best if a[0] > 0]  # bitter acorns fill, at a price: only when there are no small bites either
+        for _score, name in sorted(liked or spoons or best, reverse=True)[:3]:  # sugar, sprinkles, flour: better than nothing
             if r.get("category") != "INVENTORY":
                 r = self.game.ask("act eat")
             first = len(self.game.messages)
