@@ -501,6 +501,32 @@ class Combat(Part):
     QUIET, SALLY = 6, 40  # looks with nobody there before the door is shut again, and looks at most
     SHUTS = 5  # tries to shut it
 
+    @skill("await_door")
+    def await_door(self):
+        """Weapon in hand and eyes on the door of the den while something beats at it, until that ends or it comes through."""
+        s = self.game.state()
+        if not self.guns.at_hand():
+            self.guns.arm()
+        if (guns := self.guns.at_hand()) and self.guns.plain(guns[0][1]) not in self.guns.plain(s["wielding"]):
+            self.gear.wield(guns[0][1])
+        den, quiet = self.notes.den_tile(), 0
+        with self.refuge.leave(), self.guard.off_duty():
+            if door := self.house.den_door(s):  # a shot from two steps off hits more than one at arm's length
+                back = tuple(den[i] + (den[i] > door[i]) - (den[i] < door[i]) for i in (0, 1))
+                if max(abs(door[i] - s["pos"][i]) for i in (0, 1)) < 2:
+                    self.walking.steps_to(s, back, 2)
+            for _ in range(self.SALLY):
+                s = self.game.state()
+                if self.foes.hostiles(s, 12):
+                    self.fight(12)
+                    quiet = 0
+                elif quiet >= self.QUIET:
+                    self.game.say("stood ready behind the door: the blows have ended")
+                    return
+                else:
+                    quiet = 0 if self.foes.hammered(s, .25)[0] else quiet + 1
+                    self.game.ask("act pause 5")
+
     @skill("answer_door")
     def answer_door(self):
         """Open the door of the den to whoever hammers at it, from the tile behind it, where one at a time can come: and shut it

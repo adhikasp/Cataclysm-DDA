@@ -1,7 +1,7 @@
 """Work that takes its time: it goes on through the game's questions and is taken up again after a danger."""
 import re
 
-from .part import Part, Stop
+from .part import Alarm, Part, Stop
 
 
 class Work(Part):
@@ -71,6 +71,9 @@ class Work(Part):
                     self.game.ask("act YES")
                     self.body.in_need = True
                     return False
+                if asked.startswith("Heard") and self.machine.heeds_alarms() and self.refuge.pressed(self.game.ask("state")):
+                    self.game.ask("act YES")
+                    raise Alarm("the door he sits behind is being beaten down")
                 if self.house.storm_at_work():
                     self.game.ask("act YES")
                     return False

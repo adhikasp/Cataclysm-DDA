@@ -60,6 +60,10 @@ class Interrupted(BaseException):
     decides from the top, or ends a skill that was started by hand."""
 
 
+class Alarm(Interrupted):
+    """What goes on about him cannot wait until this is done: it goes up to the loop that has a state for it."""
+
+
 class HandOver(Interrupted):
     """What is wanted now is for another state to do: this one may not. The loop that has such a state takes it up."""
 

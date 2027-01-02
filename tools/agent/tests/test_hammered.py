@@ -2,7 +2,9 @@
 on outside with the last four rounds in the gun when five more came."""
 import unittest
 
-from pilot.part import Interrupted
+from pilot.machine import State
+from pilot.may import ALL
+from pilot.part import Interrupted, Stop
 from pilot.refuge import Hammered
 
 from .fake import ZOMBIE, pilot
@@ -26,7 +28,7 @@ class Den(Noisy):
         return r
 
 
-class Hammering(unittest.TestCase):
+class Behind(unittest.TestCase):
     def setUp(self):
         self.g = Den(wielding="M4 carbine (20/30)", map=ROOM)
         self.g.s["pos"] = [100, 101, 0]
@@ -48,6 +50,8 @@ class Hammering(unittest.TestCase):
             self.state.act(now)
         return why
 
+
+class Hammering(Behind):
     def test_what_beats_at_the_room_is_told_from_what_beats_elsewhere(self):
         self.g.said = ["9:50:00 AM You hear whump! x 4", "9:55:00 AM From the north you hear crash! x 2", "9:10:00 AM You hear whack! x 9",
                        "9:56:00 AM From your position you hear smash! x 5", "9:57:00 AM From the west you hear groaning."]
@@ -128,6 +132,100 @@ class Hammering(unittest.TestCase):
         self.assertEqual([(100, 102, "open")] * 3, tries)
         self.assertEqual([12, 2, 2], fights)
         self.assertFalse([t for t in said if "not shut" in t])
+
+
+class Pressed(Behind):
+    """Aug 6: he waited for a storm to pass, waved thirty warnings off, and had half a minute from the first blow on his own
+    door until it broke, rifle slung."""
+    HEARD = {"category": "CANCEL_ACTIVITY_OR_IGNORE_QUERY", "menu": {"text": "Heard whump! Stop waiting?"}}
+
+    def setUp(self):
+        super().setUp()
+        self.did, self.options = [], []
+        self.p.combat.await_door = lambda: self.did.append("ready")
+        self.p.combat.answer_door = lambda: self.did.append("answer")
+        self.p.mind.judge = lambda _k, text, _q, options, default, **_how: self.options.append((text, list(options))) or default
+
+    def test_blows_at_his_own_door_are_met_ready(self):
+        self.g.said = ["9:59:20 AM You hear whump! x 3"]
+        self.assertTrue(self.round())
+        self.assertEqual(["ready"], self.did)
+        self.assertEqual(["answer", "stay", "ready"], self.options[0][1])
+        self.assertFalse(self.round())  # it was decided just now
+
+    def test_hurt_by_night_or_short_of_rounds_he_still_gets_ready_but_opens_to_nobody(self):
+        self.g.said, self.g.rounds, self.g.more = ["9:59:20 AM You hear whump! x 3"], 3, 0
+        self.g.s["pain"] = "Intense pain"
+        self.assertTrue(self.round())
+        self.assertEqual(["stay", "ready"], self.options[0][1])
+        self.g.minutes, self.g.said = 23 * 60, ["10:59:20 PM You hear whump! x 3"]
+        self.assertTrue(self.round())
+        self.assertEqual(["ready"] * 2, self.did)
+
+    def wait(self, *said):
+        """An hour's wait inside the hour of another state, as on that day, with the game's question in it."""
+        calls, p = [], self.p
+        p.game.question = lambda r: "Heard whump! Stop waiting?" if "CANCEL" in str(r.get("category")) else ""
+        ask = p.game.ask
+
+        def asks(line):
+            if line == "pick 1 hour" or line == "act NO" and calls.count("act NO") < 5:
+                calls.append(line)
+                self.g.said = said
+                return {**ask("state"), "ok": True, **self.HEARD}
+            calls.append(line)
+            return ask(line)
+        p.game.ask = asks
+
+        class Inner(State):
+            may = ALL
+            lasting = True
+
+            def wanted(self, _now):
+                return "time"
+
+            def act(self, now):
+                if "pick 1 hour" in calls:
+                    self.game.minutes = 0
+                    raise Stop("waited")
+                self.work.activity("pick 1 hour")
+
+        class Outer(Inner):
+            def act(self, now):
+                self.machine.run(self.machine.made([Inner()]), now.hours + 1)
+        try:
+            p.machine.run(p.machine.made([Hammered(), Outer()]), p.machine.now().hours + 1)
+        except Stop:
+            pass
+        return calls
+
+    def test_the_wait_ends_for_them(self):
+        calls = self.wait("9:59:20 AM You hear whump! x 3")
+        self.assertEqual(["ready"], self.did)
+        self.assertNotIn("act NO", calls[:calls.index("act YES")])
+
+    def test_blows_far_off_do_not_end_it(self):
+        calls = self.wait("9:59:20 AM From the west you hear whump! x 3")
+        self.assertEqual([], self.did)
+        self.assertEqual(6, calls.count("act NO"))
+
+
+class Awaiting(Behind):
+    def test_takes_the_gun_and_fights_what_comes_through(self):
+        fights = []
+
+        def fight(within):
+            fights.append(within)
+            self.g.s["creatures"] = []
+        self.g.s["wielding"], self.g.s["creatures"] = "hatchet", []
+        self.p.gear.wield = lambda name: self.g.asked.append(f"(wield {name})")
+        self.p.combat.fight = fight
+        self.g.events = [("act pause 5", lambda g: g.s.update(creatures=[{**ZOMBIE, "dist": 2, "dy": 2, "dx": 0}]))]
+        self.p.combat.await_door()
+        self.assertIn("(wield M4 carbine)", self.g.asked)
+        self.assertEqual([12], fights)
+        self.assertLessEqual(self.g.asked.count("act pause 5"), self.p.combat.QUIET + 1)
+        self.assertNotIn("act DOWN", self.g.asked)
 
 
 class Smashed(unittest.TestCase):

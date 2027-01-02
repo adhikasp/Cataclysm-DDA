@@ -19,10 +19,12 @@ class Refuge(Part):
     NEAR, FAR = 4, 12  # steps from the store or the den; the second while he bleeds and needs cloth
     LITRES, MEALS = 1.5, 2  # with less in the den he has to be let out while he can still walk
     LET_OUT = 3  # hours that leave to go out holds
+    PRESSED = .1  # until blows at his own door are a question again
     ERRAND = .5  # and leave to fetch something from another room
 
     def start(self):
         self.looking = False
+        self.answered = -99  # when it was last decided what to do about blows at the den
         self.refused = None  # why the last walk was not allowed
         self.errand = -99  # when he was last let out of the den for food
 
@@ -32,6 +34,12 @@ class Refuge(Part):
                 "has lost much blood" if re.search("(moderate|advanced|severe) hypovol", str(s["effects"]), re.I) else
                 "badly hurt" if self.body.worst_hp(s) < 2 else
                 "in too much pain to get away from anybody" if re.search("severe|intense|unmanag|distress", s["pain"], re.I) else None)
+
+    def pressed(self, s):
+        """Whether the door he sits behind is being beaten down right now. By day it once took half a minute from the first blow
+        to the last, and he waited on through thirty warnings, rifle slung."""
+        return self.house.in_den(s) and not 0 <= self.sky.hours(s) - self.answered < self.PRESSED and not self.foes.hostiles(s, 8) and \
+            self.foes.hammered(s, 2)[0] >= Hammered.HERE
 
     def kept_in(self, s):
         """The same, where the house is a refuge at all: not on the way, nor with an enemy in the room already."""
@@ -176,27 +184,36 @@ class Recovering(State):
 
 class Hammered(State):
     """Something beats at the den by day. Left alone it went on for hours, its noise drew others, and at dusk six of them stood
-    there. One at a time at his own door, rested and in the light, is the better fight, as long as there are rounds for it."""
+    there. One at a time at his own door, rested and in the light, is the better fight, as long as there are rounds for it. And once the door gives way there is no more time to get ready."""
     may = ALL
+    alarmed = True
     HERE, THERE = 3, 10  # blows in half an hour: in sight of him, or all of them
     FROM, TO = 7, 18.5
     AGAIN = 1  # hours until it is asked again
 
     def start(self):
-        self.asked, self.blows = -99, (0, 0)
+        self.blows, self.pressing = (0, 0), False
 
     def wanted(self, now):
-        s = now.s
-        if now.dark or not self.sky.between(s, self.FROM, self.TO) or 0 <= now.hours - self.asked < self.AGAIN or \
-                not self.house.in_den(s) or self.refuge.plight(s) or self.body.worst_hp(s) < 3 or self.foes.hostiles(s, 8):
+        s, self.blows = now.s, (0, 0)
+        if self.refuge.pressed(s):
+            self.pressing, self.blows = True, self.foes.hammered(s)
+            return "the door of the den is being beaten down"
+        self.pressing = False
+        if 0 <= now.hours - self.refuge.answered < self.AGAIN or not self.able(now) or self.foes.hostiles(s, 8):
             return None
         here, there = self.blows = self.foes.hammered(s)
         return "something beats at the den" if here >= self.HERE or here + there >= self.THERE else None
 
+    def able(self, now):
+        """Whether he could open the door to them: in the light, and not hurt."""
+        return not now.dark and self.sky.between(now.s, self.FROM, self.TO) and self.house.in_den(now.s) and \
+            not self.refuge.plight(now.s) and self.body.worst_hp(now.s) >= 3
+
     def act(self, now):
-        self.asked = now.hours
+        self.refuge.answered = now.hours
         s, (here, there) = now.s, self.blows
-        if self.guns.spent():
+        if self.guns.spent() and not self.pressing:
             self.game.say(f"{here + there} blows at the house, but the last rounds are in the gun: the door stays shut")
             return
         guns, more = self.guns.at_hand(), self.guns.spare(s["wielding"])
@@ -204,8 +221,16 @@ class Hammered(State):
                 f"the house. Rounds: {', '.join(f'{n} in the {name}' for n, name in guns[:2]) or 'none, only ' + s['wielding']}"
                 f"{f', and a magazine with {more[2]}' if more else ''}. Head and torso {self.body.worst_hp(s)} of 5 bars, {s['pain'] or 'no pain'}, "
                 f"stamina {s['stamina']}. Dark in {self.sky.daylight(s)[1] - self.sky.clock(s):.0f} hours. Who beats there is not seen.")
-        if self.mind.judge("hammering", text, "Does he answer the door?", {
-                "answer": "open the door from inside and meet them one at a time in the doorway, in daylight; shut it again when he is hurt or the last magazine is in",
-                "stay": "keep the door shut and wait: one alone may lose interest, but its noise goes on drawing others, and by dusk several may stand there"},
-                "stay", grave=True) == "answer":
+        options = {
+            "answer": "open the door from inside and meet them one at a time in the doorway, in daylight; shut it again when he is hurt or the last magazine is in",
+            "stay": "keep the door shut and wait: one alone may lose interest, but its noise goes on drawing others, and by dusk several may stand there"}
+        if self.pressing:
+            text += " The blows fall on the very door he sits behind, NOW: such a door has held half a minute."
+            options["ready"] = "weapon in hand, a step back from the door, eyes on it until the blows end or it breaks: whoever comes through is met at once"
+            if self.guns.spent() or not self.able(now):
+                del options["answer"]
+        answer = self.mind.judge("hammering", text, "What does he do about the blows?", options, "ready" if self.pressing else "stay", grave=True)
+        if answer == "answer":
             self.combat.answer_door()
+        elif answer == "ready":
+            self.combat.await_door()

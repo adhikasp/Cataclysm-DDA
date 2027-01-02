@@ -12,7 +12,7 @@ from contextlib import contextmanager
 from typing import NamedTuple
 
 from .may import ALL, DANGER, NOTHING, Level, May, refused
-from .part import Fenced, HandOver, Interrupted, Part, Stop
+from .part import Alarm, Fenced, HandOver, Interrupted, Part, Stop
 
 
 class Now(NamedTuple):
@@ -30,6 +30,7 @@ class State(Part):
     lasting = False  # wanted for hours on end, such as rest: only when no time passes does it get nowhere
     may = NOTHING  # what can be done from it, beside looking
     then = ()  # the states it may hand over to
+    alarmed = False  # an alarm calls it out of whatever goes on below it
     vital = False  # nothing below it may go on while it is wanted, even if it gets nowhere
 
     @property
@@ -90,6 +91,7 @@ class Machine(Part):
     def start(self):
         self.peril = 0  # how many fights and fires he is in the middle of
         self.depth = 0  # how many of these loops run inside each other: the work of a state may have to wait an hour
+        self.loops = []  # the states of each of them
         self.levels = []  # the states being acted on, the outermost first
         self.held = {}  # states that wait for the house rules to let him out of the room, and until when
         self.handed = {}  # what was handed over, and when
@@ -111,6 +113,7 @@ class Machine(Part):
         if not self.depth and not any(isinstance(state, Outing) for state in states):
             states = self.made([Outing()]) + states  # started by hand, nobody else is there to hand over to
         self.depth += 1
+        self.loops.append(states)
         try:
             while True:
                 try:
@@ -128,13 +131,23 @@ class Machine(Part):
                     if not (out := next((state for state in states if isinstance(state, Outing)), None)):
                         raise
                     out.wish = wish
+                except Alarm as why:
+                    self.unwind()
+                    if not any(state.alarmed for state in states):
+                        raise
+                    self.game.say(f"drops what he was at: {why}")
                 except Interrupted as why:
                     self.unwind()
                     if self.depth > 1 and self.walking.away(self.game.ask("state")):
                         raise  # waiting was part of something bigger out there, which is off now
                     self.game.say(f"cut short, {why}: what comes first now?")
         finally:
+            self.loops.pop()
             self.depth -= 1
+
+    def heeds_alarms(self):
+        """Whether one of the loops at work has a state for an alarm: without one it would only end them all."""
+        return any(state.alarmed for states in self.loops for state in states)
 
     def step(self, states, now, tried, rest):
         """The first state that gets something done. @return whether any did."""
