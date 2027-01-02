@@ -810,8 +810,10 @@ class House(Part):
         come through. @return whether he made room."""
         s = self.game.state()
         px, py = s["pos"][:2]
-        if not any((px + c["dx"], py + c["dy"]) == (x, y) for c in self.people.mates(s, 2)):
+        there = next((c for c in self.people.mates(s, 2) if (px + c["dx"], py + c["dy"]) == (x, y)), None)
+        if not there:
             return False
+        self.people.off_guard(there["name"])
         door = x - px, y - py
         far = lambda t: max(abs(t[0] - door[0]), abs(t[1] - door[1]))
         room = [(far(t) < 3, far(t) if far(t) >= 3 else -far(t), steps, t) for t, steps in self.spread(s, [(0, 0)], door).items()

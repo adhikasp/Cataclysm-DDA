@@ -211,8 +211,17 @@ class People(Part):
     # "Skill: rifles: 0 (0%) -> 0 (66%)", "Proficiency: Lockpicking: ( 0%) -> (12%)"
     LESSON = re.compile(r"(Skill|Proficiency): (.+?): *(\d*) *\( *(\d+)%\) -> *(\d*) *\( *(\d+)%\)")
 
+    def off_guard(self, name):
+        """One on watch teaches nothing and does not step out of a doorway. Before the next trip they are set to guard again."""
+        c = next((c for c in self.mates(self.game.state(), 12) if c["name"] == name and c.get("mood") == "Ignoring"), None)
+        if not c or not self.order("Tell .* to follow", name):
+            return False
+        self.game.say(f"{name} is off guard")
+        return True
+
     def ask_for_lesson(self, name):
         """Ask a companion to teach. @return the answers to choose a lesson from, the talk still open; none if they will not now."""
+        self.off_guard(name)
         r, said = self.address(name), ""
         for _ in range(6):
             talk = r.get("talk")
@@ -242,7 +251,7 @@ class People(Part):
                 known["teaches"] = [a for a in self.ask_for_lesson(c["name"]) if self.LESSON.search(a)]
                 self.game.close()
             if not known["teaches"]:
-                known["no_lesson"] = now + 6
+                known["no_lesson"] = now + 2  # when the last one was is not known here; asking again costs nothing
                 del known["teaches"]
                 continue
             for kind, label, low, part, high, more in (self.LESSON.search(a).groups() for a in known["teaches"]):
