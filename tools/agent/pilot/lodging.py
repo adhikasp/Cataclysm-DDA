@@ -6,6 +6,7 @@ from .machine import State
 from .may import ALL
 from .part import Died, Part, Stop
 from .skills import skill
+from .tables import PLACES, first_match
 
 
 class Room(NamedTuple):
@@ -180,23 +181,40 @@ class Lodging(Part):
     # --- which house
 
     def houses(self):
-        """{key: (what is known, x, y)} of the nearest six that were not found wanting."""
+        """{key: (what is known, x, y)} of six that were not found wanting, first those that are near and quiet to live in."""
         s, unfit = self.game.state(), self.unfit()
         barred = self.notes.trips.get("barred", {})
         here = [p // 24 for p in s["pos"][:2]]
-        found = [(max(abs(dx), abs(dy)), name, here[0] + dx, here[1] + dy) for name, dx, dy in self.game.do("overmap 15")["places"]
-                 if self.HOMES.search(name) and not self.NO_HOME.search(name)]
+        around = [(name, here[0] + dx, here[1] + dy) for name, dx, dy in self.game.do("overmap 15")["places"]]
+        self.places.built = [(x, y) for name, x, y in around if first_match(PLACES, name, 3)]
+        found = []
+        for name, x, y in around:
+            if self.HOMES.search(name) and not self.NO_HOME.search(name):
+                found.append(((3 + max(abs(x - here[0]), abs(y - here[1]))) * (1 + self.unquiet(x, y)), name, x, y))
         out = {}
-        for _far, name, x, y in sorted(found):
+        for _score, name, x, y in sorted(found):
             if f"{x},{y}" in unfit or self.sky.hours(s) < barred.get(f"{x},{y}", -99) or f"{x},{y}" in self.notes.trips.get("owned", {}) or self.places.avoided(x, y):
                 continue
             if facts := self.places.way_facts(x, y):
                 wet = min((max(abs(a // 24 - x), abs(b // 24 - y)) for a, b, *_z in self.notes.trips.get("water", [])), default=None)
                 out[f"house{len(out) + 1}"] = f"{name}, {facts.replace(' from home', '', 1)}" + (
-                    "" if wet is None else f"; {wet} map tiles from the nearest water he knows"), x, y
+                    "" if wet is None else f"; {wet} map tiles from the nearest water he knows") + self.neighbours(x, y), x, y
             if len(out) == 6:
                 break
         return out
+
+    def unquiet(self, x, y):
+        """How bad it is to live there: who was met around it, how often he died there, and how many buildings stand close by."""
+        met = sum(n for at, n in self.notes.power(self.sky.hours(self.game.state())).items() if max(abs(at[0] - x), abs(at[1] - y)) <= 2)
+        return met / 9 + self.notes.deaths((x, y), [(0, 0)]) / 2 + self.buildings(x, y) / 14
+
+    def buildings(self, x, y):
+        return sum(0 < max(abs(x - a), abs(y - b)) <= 3 for a, b in self.places.built)
+
+    def neighbours(self, x, y):
+        n, died = self.buildings(x, y), self.notes.deaths((x, y), [(0, 0)])
+        return (f"; it stands {'alone, no other building' if not n else f'among {n} other buildings'} within 3 map tiles") + (
+            f"; died {died} times right around it" if died else "")
 
     def unfit(self):
         """{map tile: why nobody can live there}; asked for each time, since a walk may read the notes anew."""
@@ -339,7 +357,7 @@ class Lodging(Part):
                            + "".join(f"; {at}: {why}" for at, why in self.unfit().items()))
             s = self.game.state()
             choice = self.mind.judge("home", f"{self.foes.describe(s, [])} It is {s['time']}, {s['light']}. The survivor has no home {'any more' if self.notes.trips.get('old_homes') else 'yet'}: no place to sleep, to keep food or to get well.",
-                                     "Which house to try as a home? A short and quiet way counts most, a house away from streets is the safer one to live in.",
+                                     "Which house to try as a home? A short and quiet way counts most, but he has to live there for weeks: one that stands alone, where nobody was met, is the safer one.",
                                      {k: text for k, (text, _x, _y) in found.items()}, next(iter(found)))
             if choice not in found:
                 raise Stop(f"no house was chosen: {choice}")

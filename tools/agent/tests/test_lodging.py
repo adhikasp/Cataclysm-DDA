@@ -171,6 +171,18 @@ class Settles(unittest.TestCase):
         self.assertEqual(["0 0", "1 0"], seen)
         self.assertEqual(["it stands open"], list(p.notes.trips["unfit"].values()))
 
+    def test_a_quiet_house_far_out_comes_before_the_near_ones_in_the_town_that_kills(self):
+        g, p = newcomer(at=(LEFT, TOP), place="field")
+        x, y = LEFT // 24, TOP // 24
+        g.places = [["house", dx, dy] for dx in range(-3, 4) for dy in (-4, -3, -2)] + [["evac shelter A-23", -5, 8]]
+        p.notes.trips["hazards"] += [[x + dx, y - 3, 25, p.sky.hours(p.game.state()), "died here"] for dx in (-2, 0, 2)]
+        found = p.lodging.houses()
+        text, *at = found["house1"]
+        self.assertEqual([x - 5, y + 8], at)
+        self.assertIn("alone, no other building within 3 map tiles", text)
+        self.assertEqual(6, len(found))
+        self.assertIn("right around it", found["house2"][0] + found["house6"][0])
+
     def test_the_next_house_when_the_way_to_the_first_is_barred(self):
         g, p = newcomer(at=(LEFT, TOP), place="field")
         g.places = [["house", 0, 0], ["house", 1, 0]]
