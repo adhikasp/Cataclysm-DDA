@@ -6,6 +6,8 @@ Which move the rule would pick is said in `Fight.rules`; without a line there, a
 """
 import re
 
+from pilot.tables import BURSTS
+
 MOVES = []
 
 
@@ -79,6 +81,19 @@ def shoot(f, t):
                 + (f"; {len(t.near)} of them in reach have that long to take hold of the arms: with both held the gun falls to the ground"
                    if t.near and cost > 150 else ""), \
                 lambda mode=mode: f.guns.shoot(mode)
+
+
+@move
+def run_then_shoot(f, t):
+    """What bursts is not shot at arm's length: a few steps at a run first, for none of them keeps up with that."""
+    first = t.foes[0]
+    if BURSTS.search(first["name"]) and first["dist"] <= 3 and t.rifle and not t.crawls and t.breath >= 2 and t.s.get("can_run", True) and \
+            f.foes.pace(first) < 1.25 and f.moves[-3:].count("run_then_shoot") < 2 and \
+            not any(c["dist"] <= 8 and f.foes.pace(c) >= .9 for c in t.foes[1:]) and \
+            (places := f.house.way_out(t.s, [first], True, t.foes[1:] + f.lost(t))):
+        yield "run_then_shoot", ("break loose and " if t.held else "") + f"run six steps from the {first['name']}, which is slower than a run, then turn " \
+            f"and fire the {t.rifle[1]} at it from there, {t.rifle[0]} rounds: it bursts where it harms nobody; costs breath, and the bang is heard far around", \
+            lambda: f.run_then_shoot(t, places)
 
 
 @move

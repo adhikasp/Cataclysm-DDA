@@ -17,6 +17,8 @@ try:
 except (OSError, ValueError):
     RATED = {}
 
+BURSTS = re.compile("boomer", re.I)  # never killed at arm's length
+
 # What a player knows about them, for the decider.
 HABITS = [("pupating", "armoured and its flesh closes faster than a light weapon cuts it: no fight to win, but it crawls "
            "slower than a healthy walker: walk away early or put a door between you, never let it get a hold"),

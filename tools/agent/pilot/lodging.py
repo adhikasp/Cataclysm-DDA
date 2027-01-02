@@ -170,7 +170,7 @@ class Lodging(Part):
         self.house.secure()  # the window he climbed in by stands open
         for x, y in holes:
             why = self.house.block(x, y)
-            (self.house.gaps.add if "nothing to block" in why else self.house.gaps.discard)((x, y))
+            (self.house.gaps.discard if "blocked with" in why else self.house.gaps.add)((x, y))
             self.game.say(f"a window without glass @{x},{y}{why}")
         self.house.to_den()
         return None
@@ -189,7 +189,9 @@ class Lodging(Part):
             if f"{x},{y}" in unfit or self.sky.hours(s) < barred.get(f"{x},{y}", -99) or f"{x},{y}" in self.notes.trips.get("owned", {}) or self.places.avoided(x, y):
                 continue
             if facts := self.places.way_facts(x, y):
-                out[f"house{len(out) + 1}"] = f"{name}, {facts.replace(' from home', '', 1)}", x, y
+                wet = min((max(abs(a // 24 - x), abs(b // 24 - y)) for a, b, *_z in self.notes.trips.get("water", [])), default=None)
+                out[f"house{len(out) + 1}"] = f"{name}, {facts.replace(' from home', '', 1)}" + (
+                    "" if wet is None else f"; {wet} map tiles from the nearest water he knows"), x, y
             if len(out) == 6:
                 break
         return out
@@ -227,13 +229,73 @@ class Lodging(Part):
                 return door
         return None
 
+    # what the notes hold about the house itself; where its things stand in another one is found out anew
+    OF_A_HOME = ("doors", "breach", "hearth", "hearthless", "washer", "bright", "larders", "too_heavy", "stock", "portions", "cook_later", "at_fire")
+
+    def open_at(self):
+        """What of this house nothing closes, in words, or ""."""
+        gone = {tuple(d) for d in [self.notes.trips.get("breach")] if d} | self.house.gaps
+        return ", ".join(f"@{x},{y}" for x, y in sorted(gone))
+
+    def moves(self):
+        """The offer to live elsewhere, while the house he has cannot be closed."""
+        if not (holes := self.open_at()):
+            return []
+        return [(f"give this house up and find another one to live in: it stands open at {holes}, and nothing at hand closes that. He takes along "
+                 "what he can carry, comes back for the rest later, and has no safe place to sleep until a new one is found", self.another_home)]
+
+    def left_homes(self):
+        """What lies in the houses he has lived in."""
+        out = []
+        for at, old in self.notes.trips.get("old_homes", {}).items():
+            x, y = map(int, at.split(","))
+            if old["fetched"] < 3 and not self.places.avoided(x, y) and (facts := self.places.way_facts(x, y)):
+                out.append((f"bring over more of what he owns in the house he lived in before, {facts}", lambda a=x, b=y: self.fetch_over(a, b)))
+        return out
+
+    def fetch_over(self, x, y):
+        self.notes.trips["old_homes"][f"{x},{y}"]["fetched"] += 1
+        self.notes.keep_notes()
+        self.errands.visit(x, y, "the old house")
+
+    @skill("move")
+    def another_home(self):
+        """Give up the house he lives in for a better one; when none is found, it stays his home."""
+        notes, house = self.notes, self.house
+        if not (store := notes.store_tile()):
+            raise Stop("he has no home to move from: `auto settle` finds him one")
+        self.places.pack()
+        files = {f: f.read_text() for f in (notes.base_file, notes.den_file, notes.post_file) if f.exists()}
+        known = {k: notes.trips.pop(k) for k in self.OF_A_HOME if k in notes.trips}
+        gaps, x, y = set(house.gaps), store[0] // 24, store[1] // 24
+        why = f"he moved out, it stood open at {', '.join(f'@{a},{b}' for a, b in sorted(gaps | {tuple(d) for d in [known.get('breach')] if d}))}"
+        notes.trips.setdefault("old_homes", {})[f"{x},{y}"] = {"store": store, "fetched": 0}
+        for f in files:
+            f.unlink()
+        for part in (self.kitchen, self.water, self.fire, house):  # what each remembers is about the old house
+            part.start()
+        self.reject(x, y, "the old house", why)
+        try:
+            self.find_home()
+        finally:
+            if not notes.store_tile():
+                self.game.say("no other home was found: the old one stays his")
+                for f, text in files.items():
+                    f.write_text(text)
+                notes.trips.update(known)
+                notes.trips.get("old_homes", {}).pop(f"{x},{y}", None)
+                self.unfit().pop(f"{x},{y}", None)
+                house.gaps |= gaps
+                notes.keep_notes()
+
     @skill("settle")
     def find_home(self):
-        """Find a first home: choose a house, walk through it, and set `base`, `den` and `door` by what is there."""
+        """Find a home for who has none: choose a house, walk through it, and set `base`, `den` and `door` by what is there."""
         if self.notes.store_tile():
-            raise Stop("he has a home already; `auto base`, `auto den` and `auto door` change it")
+            raise Stop("he has a home already; `auto move` looks for another, and `auto base`, `auto den` and `auto door` change this one")
         s = self.game.state()
-        if not s["outside"] and self.HOMES.search(s["place"]) and not self.NO_HOME.search(s["place"]):
+        if not s["outside"] and self.HOMES.search(s["place"]) and not self.NO_HOME.search(s["place"]) and \
+                "{},{}".format(*(p // 24 for p in s["pos"][:2])) not in self.unfit():
             why = self.move_in(tuple(s["pos"][:2]))
             if not why:
                 return
@@ -245,8 +307,8 @@ class Lodging(Part):
                            " with one door and no window, and `auto door @X,Y` for each door to the outside"
                            + "".join(f"; {at}: {why}" for at, why in self.unfit().items()))
             s = self.game.state()
-            choice = self.mind.judge("home", f"{self.foes.describe(s, [])} It is {s['time']}, {s['light']}. The survivor has no home yet: no place to sleep, to keep food or to get well.",
-                                     "Which house to try as a first home? A short and quiet way counts most, a house away from streets is the safer one to live in.",
+            choice = self.mind.judge("home", f"{self.foes.describe(s, [])} It is {s['time']}, {s['light']}. The survivor has no home {'any more' if self.notes.trips.get('old_homes') else 'yet'}: no place to sleep, to keep food or to get well.",
+                                     "Which house to try as a home? A short and quiet way counts most, a house away from streets is the safer one to live in.",
                                      {k: text for k, (text, _x, _y) in found.items()}, next(iter(found)))
             if choice not in found:
                 raise Stop(f"no house was chosen: {choice}")

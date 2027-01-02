@@ -146,6 +146,50 @@ class Holes(unittest.TestCase):
         self.assertIn([103, 100], self.p.notes.trips["doors"])
         self.assertNotIn("breach", self.p.notes.trips)
 
+    def closing(self, **state):
+        """Two doors outside his list stand in the plan; the den is the corner, and nothing heavy is in reach."""
+        self.g.s.update(state)
+        self.p.notes.den_file.write_text("[98, 98, 0]")
+        self.p.notes.trips["doors"] = [[103, 100]]
+        self.blocked, self.safe = [], []
+        self.p.house.heavy_things = lambda _s: self.blocked.append(1) or []
+        self.p.house.shut = lambda *_a: ""
+        self.p.house.secure = lambda *_a: self.safe.append(self.g.s["pos"][:2])
+        self.p.walking.steps_to = lambda _s, to, _n: self.g.s.update(pos=list(to))
+        self.p.house.lock_up()
+
+    def test_no_furniture_is_dragged_while_they_come(self):
+        """He shot, dragged shelves about for two minutes, and the street came in by the hole."""
+        self.closing(creatures=[{**ZOMBIE, "dx": 18, "dist": 18}])
+        self.assertEqual([], self.blocked)
+        self.assertEqual([[98, 98]], self.safe)
+
+    def test_nor_after_a_shot(self):
+        self.p.foes.recent = lambda _s, _minutes: ["You shoot your M4 carbine.  Blam!"]
+        self.closing()
+        self.assertEqual(([], [[98, 98]]), (self.blocked, self.safe))
+
+    def test_the_hole_is_not_forgotten_in_the_den(self):
+        self.p.notes.trips["breach"] = [103, 100]
+        self.p.house.breaches = lambda: []
+        self.closing(creatures=[{**ZOMBIE, "dx": 18, "dist": 18}])
+        self.assertEqual([103, 100], self.p.notes.trips["breach"])
+
+    def test_the_work_is_done_when_all_is_quiet(self):
+        self.closing()
+        self.assertTrue(self.blocked)
+        self.assertEqual([], self.safe)
+
+    def test_doors_opened_on_the_way_are_shut_again(self):
+        self.g.plan = [*PLAN[:2], "#.+...+", *PLAN[3:]]
+        shut = []
+        self.p.house.shut = lambda x, y, *_a: shut.append((x, y)) or ""
+        self.p.house.close_up = lambda: setattr(self.g, "plan", PLAN)
+        self.p.house.ajar = lambda _s, at: at == (99, 99)
+        self.p.house.in_time = lambda *_a: True
+        self.p.house.lock_up()
+        self.assertEqual([(99, 99)], shut)
+
 
 if __name__ == "__main__":
     unittest.main()

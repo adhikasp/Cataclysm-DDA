@@ -14,7 +14,7 @@ from .skills import skill
 class Walking(Part):
     """Getting from one tile to another."""
 
-    WALKS = ("narrow_place", "over_fence", "indoors", "go_home", "walk_away", "run_away")
+    WALKS = ("narrow_place", "over_fence", "indoors", "go_home", "walk_away", "run_away", "run_then_shoot")
     WAY_IN = re.compile(r"closed .*door|locked|window with(out)? curtains|boarded up (door|window)")
     WIRE = "more likely than not a cut of 1 to 10 points, less what the clothes hold off"
     DAZED = 40  # times 15 turns he waits for a stun to pass before he walks anyway

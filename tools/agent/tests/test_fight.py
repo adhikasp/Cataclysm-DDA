@@ -275,6 +275,19 @@ class AFight(unittest.TestCase):
         fight, t = self.with_rifle(35, {"dist": 1, "dx": 1})
         self.assertEqual("shoot_regular", self.rule(fight, t))  # beside him there is nothing to wait for
 
+    def test_what_bursts_is_run_from_and_then_shot(self):
+        """A boomer beside him was shot where it stood, and its bile blinded him in the open."""
+        self.odds = .9
+        boomer = {"name": "boomer", "dist": 1, "dx": 1, "speed": "much slower than you"}
+        fight, t = self.with_rifle(80, boomer)
+        self.assertEqual("run_then_shoot", self.rule(fight, t))
+        fight, t = self.with_rifle(80, {**boomer, "dist": 6, "dx": 6})
+        self.assertNotIn("run_then_shoot", t.options)
+        fight, t = self.with_rifle(80, boomer, moves=["run_then_shoot", "run_then_shoot"])
+        self.assertNotIn("run_then_shoot", t.options)
+        fight, t = self.with_rifle(80, {"dist": 1, "dx": 1})
+        self.assertNotIn("run_then_shoot", t.options)
+
     def test_a_jammed_rifle_is_a_club(self):
         self.odds, jam = .9, "Your M4 carbine malfunctions!"
         fight, t = self.with_rifle(80, {"dist": 1, "dx": 1}, said=[jam])
