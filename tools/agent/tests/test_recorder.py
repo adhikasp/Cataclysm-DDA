@@ -38,6 +38,12 @@ class Recording(unittest.TestCase):
             "  This is disgusting!", "  Eat your honeydew anyway? (Case Sensitive)", ">      [Y]es  [N]o"]}]))
         self.assertEqual(self.written()[0]["menu"], "asks: This is disgusting! Eat your honeydew anyway?")
 
+    def test_what_broke_off_work_is_written_down(self):
+        self.r.command("pick Staunch", answer(10, carry="56%", category="CANCEL_ACTIVITY_OR_IGNORE_QUERY", windows=[
+            {"lines": ["Ouch, something hurts! Stop using item? (Case Sensitive)", "[Y]es [N]o"]}]))
+        self.assertEqual(self.written()[0]["menu"], "asks: Ouch, something hurts! Stop using item?")
+        self.assertEqual(self.written()[0]["carry"], "56%")
+
     def test_the_next_process_knows_what_was_last(self):
         self.r.command("goto @101,100", answer(10))
         later = recorder.Recorder(self.dir)

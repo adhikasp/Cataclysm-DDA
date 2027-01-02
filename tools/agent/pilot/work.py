@@ -24,7 +24,9 @@ class Work(Part):
         self.body.in_need = self.kitchen.too_full = False
         self.missing = ""
         r, no_vessel = self.game.ask(line), False
-        for _ in range(60):
+        # a wound that bleeds hurts by itself, and half a bandage stops nothing
+        staunching = re.search("staunch|emergency bandage|pressure", line, re.I)
+        for _ in range(300 if staunching else 60):
             self.game.messages += r.get("messages", [])
             where = r.get("category", "DEFAULTMODE")
             if where in ("DEFAULTMODE", until):
@@ -52,14 +54,17 @@ class Work(Part):
                     self.game.ask("act QUIT")
                     return False
             elif where == "CANCEL_ACTIVITY_OR_IGNORE_QUERY":
-                # the reply to a question holds no creatures, and what attacks in the dark is not in sight
-                if re.search("hurt|attack|bite|grab", self.game.question(r), re.I) or \
-                        self.guard.threats(self.game.ask("state")):
+                asked = self.game.question(r)
+                if staunching and "were attacked" not in asked and not self.foes.hostiles(self.game.ask("state"), 3):
+                    r = self.game.ask("act NO")
+                    continue
+                # the reply to a question holds no creatures, and what attacks in the dark is not in sight; a "biter" afar is no bite
+                if re.search(r"\b(hurts?|attack\w*|bit(es?|ten)?|grab\w*)\b", asked, re.I) or self.guard.threats(self.game.ask("state")):
                     self.game.ask("act YES")
                     self.disturbed = True
                     self.guard.settle(line, {**self.game.ask("state"), "stopped": "you were hurt"})
                     return False
-                if "before going on" in self.game.question(r):
+                if "before going on" in asked:
                     self.game.ask("act YES")
                     self.body.in_need = True
                     return False

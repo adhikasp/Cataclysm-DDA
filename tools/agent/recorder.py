@@ -40,7 +40,7 @@ class Recorder:
         self.file = Path(state_dir) / "trace.jsonl"
         self.looks, self.now = 0, {}
         for r in tail(self.file, 40):  # each command by hand is a process of its own
-            self.now.update({k: r[k] for k in ("s", "clock", "pos", "hp", "foes", "ill") if k in r})
+            self.now.update({k: r[k] for k in ("s", "clock", "pos", "hp", "foes", "ill", "carry") if k in r})
 
     def write(self, **r):
         try:
@@ -69,7 +69,8 @@ class Recorder:
         said = " / ".join(r.get("messages") or [])
         menu = r.get("menu")
         title = str(menu.get("title") or menu.get("text") or "") if isinstance(menu, dict) else ""
-        if r.get("category") == "YESNO" and r.get("windows"):  # what the game asks, without frame and buttons
+        # what the game asks, without frame and buttons
+        if r.get("category") in ("YESNO", "CANCEL_ACTIVITY_OR_IGNORE_QUERY") and r.get("windows"):
             title = re.sub(r"\(Case Sensitive\)|\[Y\]es.*|[|>│]|\s+", lambda m: " ", " ".join(map(str, r["windows"][-1].get("lines", []))))
             title = "asks: " + re.sub(" +", " ", title).strip()
         out = {"s": self.now.get("s"), "clock": self.now.get("clock"), "do": line[:200], "by": on_behalf(), "pos": self.now.get("pos"), **changed,
@@ -92,6 +93,8 @@ class Recorder:
         if "creatures" in r:
             now["foes"] = [f"{c['name']}{c['dx']:+d}{c['dy']:+d}" + (f"z{c['dz']:+d}" if c.get("dz") else "")
                            for c in r["creatures"] if c.get("attitude") == "hostile"][:6]
+        if r.get("carry"):
+            now["carry"] = r["carry"]
         if "effects" in r:
             now["ill"] = [e for e in r["effects"] if ILL.search(e)]
         return now

@@ -150,6 +150,32 @@ class Household(unittest.TestCase):
         self.assertTrue(self.pilot.work.long_work("use it", "stop", "DEFAULTMODE"))
         self.assertEqual("act pause", lines[-1])
 
+    def broken_off(self, line, question, foes=()):
+        """Whether long work that the game asks about once is broken off."""
+        reply, lines = self.game.reply, []
+        self.game.s["creatures"] = [{"name": n, "dx": d, "dy": 0, "dist": d, "attitude": "hostile", "health": "|||||"} for n, d in foes]
+        asks = reply(category="CANCEL_ACTIVITY_OR_IGNORE_QUERY", windows=[{"lines": [question + " Stop using item? (Case Sensitive)"]}])
+
+        def call(said):
+            lines.append(said)
+            return asks if said == line else reply()
+        self.pilot.game.ask = self.pilot.game.do = call
+        self.pilot.guard.settle = lambda *_a: None
+        self.pilot.work.long_work(line, "stop", "DEFAULTMODE")
+        return "act YES" in lines
+
+    def test_a_bleeding_wound_is_bandaged_to_the_end(self):
+        """He bled to death on Aug 1 with 31 bandages: each of six treatments was broken off by his own pain."""
+        for question, foes in (("Ouch, something hurts!", ()), ("You were hurt!", ()), ("You should drink before going on.", ()),
+                               ("slavering biter spotted!", [("slavering biter", 20)])):
+            self.assertFalse(self.broken_off("pick Staunch the blood", question, foes), question)
+        self.assertTrue(self.broken_off("pick Staunch the blood", "You were attacked by something you can't see!"))
+        self.assertTrue(self.broken_off("pick Staunch the blood", "Ouch, something hurts!", [("zombie", 2)]))
+
+    def test_a_biter_far_off_is_no_bite(self):
+        self.assertFalse(self.broken_off("craft", "slavering biter spotted!", [("slavering biter", 20)]))
+        self.assertTrue(self.broken_off("craft", "You were hurt!"))
+
     def test_wood_is_heaped_up_before_it_goes_into_the_flames(self):
         """A stick at a time burns away before the next one is there."""
         x, y, z = self.game.s["pos"]
