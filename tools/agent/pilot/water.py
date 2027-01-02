@@ -180,8 +180,10 @@ class Water(Part):
 
     def purify(self):
         """Without a hearth: tablets or bleach make the raw water at the store clean, a litre at a time."""
+        # with a hearth elsewhere at home this is only not the hour to cook: told as if there were no fire, it was looked for in vain
+        no_fire = "the fire place at home is not wanted now" if self.notes.trips.get("hearth") else "nothing beside the store that holds a fire"
         if self.glasses(False) < 4:
-            raise Stop("nothing beside the store that holds a fire")
+            raise Stop(no_fire)
         before, first = self.glasses(True), self.glasses(False)
         while (raw := self.glasses(False)) >= 4:
             self.boiling = True
@@ -189,7 +191,7 @@ class Water(Part):
                 self.crafts.make("1 clean water", fresh=True)
             except Stop as e:
                 if "missing" in str(e) and self.glasses(True) == before:
-                    raise Stop("nothing beside the store that holds a fire, and nothing that purifies water") from e
+                    raise Stop(f"{no_fire}, and nothing here purifies water") from e
                 if "missing" not in str(e):
                     raise
                 break
