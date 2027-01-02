@@ -21,6 +21,7 @@ class Foes(Part):
 
     def start(self):
         self.enemies = set()  # kinds that were hostile; one that bites and backs off is "neutral" meanwhile
+        self.stood = {}  # (name, tile): since which hour it is seen there
         self.shrugged = self.notes.trips.setdefault("shrugged", {})  # name: how often the usual weapon did it no harm
 
     def bound(self, s, c):
@@ -118,6 +119,14 @@ class Foes(Part):
     def quick(self, s, within=30):
         """Those in sight that are upon him before he has finished anything."""
         return [c for c in self.hostiles(s, within) if self.pace(c) >= 1.25]
+
+    def idle(self, s, foes, seconds=20):
+        """Those of them that stand where they stood that long ago, and not near: they have not noticed him, or cannot get out.
+        One behind a fence 22 m off put off the boards for as long as it stood there."""
+        now, (x, y, z) = self.sky.hours(s), s["pos"]
+        tile = {id(c): (c["name"], x + c["dx"], y + c["dy"], z) for c in foes}
+        self.stood = {t: min(self.stood.get(t, now), now) for t in tile.values()}
+        return [c for c in foes if c["dist"] > 8 and now - self.stood[tile[id(c)]] >= seconds / 3600 - 1e-6]
 
     @staticmethod
     def pace(foe):

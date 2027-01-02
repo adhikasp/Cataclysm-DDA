@@ -265,11 +265,14 @@ class House(Part):
     def coming(self, s):
         """Why no long work on the house is begun or gone on with now, or "". Furniture was dragged for minutes after a shot had
         called the whole street, and they came in by the hole he was about to fill."""
-        if near := next((c for c in self.foes.hostiles(s, 25) if self.foes.pace(c) >= .3), None):
+        about = self.foes.hostiles(s, 25)
+        idle = self.foes.idle(s, about)
+        if near := next((c for c in about if self.foes.pace(c) >= .3 and c not in idle), None):
             return f"the {near['name']} is {near['dist']} m off"
         if 0 <= self.sky.hours(s) - self.combat.swarmed < .25:
             return "they came one after another just now"
-        if self.foes.heard(s, 5):
+        # one groan comes from somewhere in a town every ten minutes: for days it put off the boards, and the window stood open
+        if self.foes.at_the_house(s, 5):
             return "something groaned or struck at the house just now"
         return "a shot was heard all around" if any("You shoot your" in m for m in self.foes.recent(s, 10)) else ""
 
