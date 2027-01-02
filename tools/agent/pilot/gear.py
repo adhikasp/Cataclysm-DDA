@@ -171,12 +171,28 @@ class Gear(Part):
         for name in sorted(lying, key=lambda n: (not self.guns.LONG.search(n), order.index(BAG.search(n)[0].lower()), n)):
             if self.put_on(self.foes.short(name)):
                 return
-        if any(self.SHEET.search(name) for item in self.game.do("look 1")["items"] for name in item["names"]):
+        here = self.game.state()["pos"]
+        if any(self.SHEET.search(name) for item in self.game.do("look 1")["items"] for name in item["names"]) or self.to_sheet(here):
             try:
                 self.crafts.make("makeshift sling")
                 self.put_on("makeshift sling")
             except Stop as why:
                 self.game.say(f"no bag from a sheet: {why}")
+            if self.walking.to_floor(here) and self.game.state()["pos"] != here:
+                self.game.do(f"goto @{here[0]},{here[1]}")
+
+    def to_sheet(self, here):
+        """To a sheet that lies in another room at home. For a week a survivor went for berries with two pockets, home again after
+        three plants, and a sheet lay four tiles from the stairs."""
+        base = self.notes.store_tile()
+        if not base or max(abs(here[0] - base[0]), abs(here[1] - base[1])) > 14:
+            return False
+        for at, names in self.notes.seen.items():
+            x, y, z = map(int, at.split(","))
+            if max(abs(x - base[0]), abs(y - base[1])) <= 14 and any(map(self.SHEET.search, names)):
+                self.game.say("a sheet lies at home: a bag is tied from it")
+                return self.walking.to_floor([x, y, z]) and self.game.do(f"goto @{x},{y} 1")["ok"]
+        return False
 
     def protection(self, name):
         """What the game's own description of a piece of clothing says about it, in a line."""

@@ -60,6 +60,22 @@ class OwnDoor(unittest.TestCase):
         self.assertNotIn("act close", self.g.asked)
         self.assertEqual([100, 100, 0], self.g.s["pos"])
 
+    def test_shut_by_the_games_word_though_the_map_is_behind(self):
+        """Aug 3: shut, still drawn open for that moment, and from then on the house "stood open" for good."""
+        self.p.notes.trips["doors"] = [list(DOOR)]
+        ask = self.p.game.ask
+        for word, gap in (("You close the open wood door.", False), ("There is nothing that can be closed nearby.", True)):
+            self.g.open = True
+            self.g.s["pos"] = [100, 101, 0]
+            self.p.game.ask = lambda line, *a, **k: {"ok": True, "messages": [word]} if line == "act close" else \
+                {**ask(line), "features": []} if line == "look 2" else ask(line, *a, **k)
+            self.p.house.block = lambda x, y: " and nothing to block it with"
+            self.p.house.lock_up()
+            self.assertEqual(gap, DOOR in self.p.house.gaps)
+        self.g.open = False  # seen shut the next time he looks
+        self.p.house.lock_up()
+        self.assertFalse(self.p.house.gaps)
+
 
 if __name__ == "__main__":
     unittest.main()

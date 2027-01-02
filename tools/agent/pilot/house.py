@@ -18,6 +18,7 @@ class House(Part):
     SHUT_OUT = r"amalgamation|wasp|dermatik|\bbee\b"
 
     def start(self):
+        self.clapped = False  # whether the game said so when the last door was shut: the map still draws it open for a moment
         self.gaps = set()  # frames without a door that nothing could be dragged into
         self.sheltering = False
 
@@ -183,6 +184,7 @@ class House(Part):
             if max(abs(x - px), abs(y - py)) > min(rx, ry) or not self.in_time(s, x - px, y - py):
                 continue
             if s["map"][y - py + ry][x - px + rx] in "+F":  # shut, or something heavy stands in it
+                self.gaps.discard((x, y))
                 continue
             why = self.shut(x, y, "open")
             if why == "still open" and self.walking.clear_tile(x, y, (px, py)):
@@ -190,7 +192,7 @@ class House(Part):
             s = self.game.state()  # an empty frame has nothing open in it, and lets everything in
             px, py = s["pos"][:2]
             there = [f["name"] for f in self.game.ask("look 2").get("features", []) if (px + f["dx"], py + f["dy"]) == (x, y)]
-            if not why and abs(x - px) <= rx and abs(y - py) <= ry and s["map"][y - py + ry][x - px + rx] not in "+F" and \
+            if not why and not self.clapped and abs(x - px) <= rx and abs(y - py) <= ry and s["map"][y - py + ry][x - px + rx] not in "+F" and \
                     not any("closed" in n for n in there):  # blood and slime on the map hide the door under them
                 why = "no door left in the frame" + self.block(x, y)
                 (self.gaps.add if "nothing to block" in why else self.gaps.discard)((x, y))
@@ -612,6 +614,7 @@ class House(Part):
 
     def shut(self, x, y, name):
         """Shut the thing at that tile; answers why not, or nothing if it is shut."""
+        self.clapped = False
         r = self.game.ask(f"goto @{x},{y} 1")
         pos = r.get("pos") or self.game.state()["pos"]
         if tuple(pos[:2]) == (x, y):  # in the doorway itself: one step on, to the side where he lives
@@ -627,6 +630,7 @@ class House(Part):
         r = self.game.ask("act close")
         if "where?" in self.game.question(r):  # more than one thing to shut here
             r = self.game.ask("act " + self.combat.STEPS[dx, dy])
+        self.clapped = any("You close " in m for m in r.get("messages") or [])
         if r.get("category", "DEFAULTMODE") != "DEFAULTMODE":
             self.game.ask("act QUIT")
         look = self.game.do("look 2")
