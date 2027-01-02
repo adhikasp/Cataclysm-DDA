@@ -97,8 +97,17 @@ class Learning(Part):
         """Learn something at home while nothing else is to be done and the mind is fresh, or cheer up over a novel while
         it is not. @return whether time went by with it."""
         s = self.game.state()
-        if self.walking.away(s) or self.sky.dark(s) or self.foes.hostiles(s, 20) or self.body.bars(s["stamina"]) < 3 or self.sky.hours(s) < self.notes.trips.get("no_training", -99):
+        if self.walking.away(s) or self.foes.hostiles(s, 20) or self.body.bars(s["stamina"]) < 3 or self.sky.hours(s) < self.notes.trips.get("no_training", -99):
             return False
+        if not self.sky.dark(s):
+            return self.learn(s)
+        if s["pos"][2] >= 0:  # a lamp behind a window is seen from far
+            return False
+        with self.gear.lamp_at_home():  # nobody sees it in a cellar, and the evenings are long
+            return self.learn(s)
+
+    def learn(self, s):
+        """Choose a lesson and take it, where there is light. @return whether time went by with it."""
         if s.get("focus", 0) < self.FOCUSED:
             return s.get("morale", 0) < 10 and self.novel(s)
         self.notes.at_base()
