@@ -140,6 +140,14 @@ class Hammering(Behind):
                        "9:56:00 AM From your position you hear smash! x 5", "9:57:00 AM From the west you hear groaning."]
         self.assertEqual((4, 2), self.p.foes.hammered(self.p.game.state()))
 
+    def test_blows_of_one_that_lies_dead_or_of_before_he_opened_are_over(self):
+        for end in "You open the closed wood door.", "The zombie dog dies!":
+            self.g.said = ["9:59:20 AM You hear whump! x 5", "9:59:30 AM " + end]
+            self.assertEqual((0, 0), self.p.foes.hammered(self.p.game.state()))
+            self.assertFalse(self.p.foes.heard(self.p.game.state()) or self.p.foes.at_the_house(self.p.game.state()))
+            self.g.said += ["9:59:40 AM You hear whump! x 3"]
+            self.assertEqual((3, 0), self.p.foes.hammered(self.p.game.state()))
+
     def test_asked_by_day_and_once_an_hour(self):
         self.p.combat.answer_door = lambda: None
         self.assertFalse(self.round())

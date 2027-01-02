@@ -116,11 +116,11 @@ class Refuge(Part):
     @contextmanager
     def leave(self):
         """Out of the den for this one thing alone: whoever comes back hurt stays in again."""
-        self.notes.trips["let_out"] = self.sky.hours(self.game.state())
+        before, self.notes.trips["let_out"] = self.notes.trips.get("let_out", -99), self.sky.hours(self.game.state())
         try:
             yield
         finally:
-            self.notes.trips["let_out"] = -99
+            self.notes.trips["let_out"] = before  # one such thing may be part of another
 
     def out_for_water(self):
         with self.leave():

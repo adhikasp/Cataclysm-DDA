@@ -822,6 +822,8 @@ class House(Part):
         if any("is in the way" in m for m in r.get("messages") or []) and self.let_in(x, y):
             if self.walking.steps_to(self.game.state(), pos, 8):
                 r = self.game.ask("act close")  # a companion shuts it behind them, more often than not
+        if any(self.LITTERED.search(m) for m in r.get("messages") or []) and self.clear_way(x, y, pos):
+            r = self.game.ask("act close")
         self.clapped = any("You close " in m for m in r.get("messages") or [])
         if r.get("category", "DEFAULTMODE") != "DEFAULTMODE":
             self.game.ask("act QUIT")
@@ -830,6 +832,25 @@ class House(Part):
         if any((lx + f["dx"], ly + f["dy"]) == (x, y) and name in f["name"] for f in look["features"]):
             return "still open"
         return ""
+
+    LITTERED = re.compile("too big to just nudge|too much stuff in the way")
+
+    def clear_way(self, x, y, pos):
+        """Drag what lies in that doorway out of it, away from @p pos, and come back. The first one shot at the door of the den
+        fell right into it, and the den could not be shut any more. @return whether he is back at @p pos with the way clear."""
+        s = self.game.state()
+        if self.foes.hostiles(s, 8):
+            return False
+        beyond = [(steps, abs(dx) + abs(dy), [pos[0] + dx, pos[1] + dy]) for (dx, dy), steps in self.spread(s, [(0, 0)]).items()
+                  if max(abs(pos[0] + dx - x), abs(pos[1] + dy - y)) == 1 and max(abs(dx), abs(dy)) == 2]
+        with self.refuge.leave():
+            if not beyond or not self.walking.steps_to(s, [x, y], 2):
+                return False
+            if moved := self.walking.grab("all")["ok"]:
+                self.walking.steps_to(self.game.state(), min(beyond)[2], 2)
+                self.walking.let_go()
+                self.game.say("dragged what lay in the doorway out of it")
+            return self.walking.steps_to(self.game.state(), pos, 4) and moved
 
     def let_in(self, x, y):
         """A companion stays two steps behind, and that was the doorway: the den stood open all morning. Further in, and they
