@@ -52,7 +52,7 @@ class Behind(unittest.TestCase):
 
 
 class PillsInTheDen(Behind):
-    """139 multivitamins on him, and no vitamin C for days: the food store is five steps from the den."""
+    """139 multivitamins on him, and the food store is five steps from the den."""
     def setUp(self):
         super().setUp()
         self.pills, answer = 9, self.g.__call__
@@ -72,6 +72,12 @@ class PillsInTheDen(Behind):
 
     def test_he_takes_one_a_day_from_his_pack(self):
         self.assertEqual(1, self.taken())
+
+    def test_one_is_not_a_days_need(self):
+        diet = self.p.kitchen.diet
+        self.p.kitchen.pantry = lambda: diet.update({k: 40 * (9 - self.pills) for k in ("iron", "calcium", "vitamin c")})
+        self.assertEqual(2, self.taken())
+        self.assertEqual({"iron", "calcium", "vitamin c"}, set(self.p.notes.trips["fed"]))
 
     def test_with_none_left_he_does_not_look_every_time(self):
         self.pills = 0

@@ -21,6 +21,7 @@ class Body(Part):
               ("scurvy", r"(early scurvy)|((?<!early )(?<!bad )scurvy)|(bad scurvy)"),
               ("calcium", r"(early hypocalc)|((?<!early )hypocalc)"),
               ("infection", r"(bite \()|((?<!dis)infected)|(septic)")]
+    VITAMINS = ["iron", "calcium", "vitamin c"]  # as the eating menu calls them
     PILLS = ["naproxen", "ibuprofen", "aspirin", "acetaminophen", "codeine", "tramadol"]
     ALCOHOL = r"wine|stout|pilsner|\bale\b|lager|beer|seltzer|hobo|vodka|whisk|\brum\b|\bgin\b|sunrise|alcohol|brandy|tequila|liquor|cocktail"
 
@@ -319,7 +320,7 @@ class Body(Part):
                 bad["food"] = [1 + (sum(last[-2:]) < 1200), f"only {' and '.join(map(str, last[-2:]))} kcal eaten on the last two days"]
             elif last and last[-1] < 1000:
                 bad["food"] = [1, f"only {last[-1]} kcal eaten yesterday"]
-            for k in ("iron", "calcium", "vitamin c"):
+            for k in self.VITAMINS:
                 if self.kitchen.diet.get(k, 100) >= 65:
                     self.notes.trips.setdefault("fed", {})[k] = now
                 # the menu counts from midnight: before the day's pill it says nothing yet
@@ -457,13 +458,21 @@ class Body(Part):
         home, pos = self.notes.base_tile(), self.game.state()["pos"]
         near = home and home[2] == pos[2] and max(abs(home[0] - pos[0]), abs(home[1] - pos[1])) <= 1
         if not 0 <= now - self.notes.trips.get("vitamins", -99) < 20 and not self.foes.hostiles(s, 15):
-            # Out of tins alone comes scurvy. The pills are in his pack: shut in the den, two steps from the store, he took
-            # none for days with 139 of them on him.
+            # Out of tins alone comes scurvy. The pills are in his pack, so the den, two steps from the store, will do as well.
             self.notes.trips["vitamins"] = now if near else now - 18  # with none at hand he looks again in two hours
-            for pill in ("multivitamin", "calcium tablet", "vitamin C"):
-                if self.game.ask(f"eat {pill}").get("ok"):
+            for pill, holds in (("multivitamin", self.VITAMINS), ("calcium tablet", ["calcium"]), ("vitamin C", ["vitamin c"])):
+                for n in range(3):  # one is a quarter to a half of the day's need: by one a day all three stayed short for a week
+                    self.kitchen.pantry()
+                    self.game.close()
+                    if all(self.kitchen.diet.get(k, 100 if n else 0) >= 65 for k in holds) or not self.game.ask(f"eat {pill}").get("ok"):
+                        break
                     self.notes.trips["vitamins"] = now
                 self.game.close()
+            self.kitchen.pantry()
+            self.game.close()
+            for k in self.VITAMINS:
+                if self.kitchen.diet.get(k, 0) >= 65:
+                    self.notes.trips.setdefault("fed", {})[k] = now
             for _ in range(4 if near else 0):  # bitter, but what rations lack: a tenth of the day's lime and iron, a quarter of the vitamin C
                 if not self.game.ask("eat dandelion").get("ok"):
                     self.game.close()
