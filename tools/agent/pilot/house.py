@@ -402,12 +402,15 @@ class House(Part):
             filled = self.notes.trips.setdefault("filled", [])
             stands = [[px + f["dx"], py + f["dy"], z] for f in self.game.ask("look 14").get("features", []) if re.search(self.HEAVY, f["name"], re.I)]
             filled[:] = [w for w in bare if w in stands or w in filled and tuple(w[:2]) not in seen]
-            if [*self.notes.trips.get("breach", ()), z] in filled:  # he was to move out for that one, from a den that hides the others
-                x, y, _z = self.notes.base_tile() or s["pos"]
-                near = [(away, w[:2]) for w in self.bare() if w[2] == z and (away := max(abs(w[0] - x), abs(w[1] - y))) <= self.NEAR]
-                self.notes.trips.pop("breach")
-                if near:
-                    self.notes.trips["breach"] = min(near)[1]
+        told = self.notes.trips.get("breach")
+        if told and ([*told, z] in self.notes.trips.get("filled", []) or [*told, z] not in bare and
+                     "window" in seen.get(tuple(told), "") and "open" not in seen[tuple(told)]):
+            # he was to move out for one that is blocked or boarded up, from a den that hides the others
+            x, y, _z = self.notes.base_tile() or s["pos"]
+            near = [(away, w[:2]) for w in self.bare() if w[2] == z and (away := max(abs(w[0] - x), abs(w[1] - y))) <= self.NEAR]
+            self.notes.trips.pop("breach")
+            if near:
+                self.notes.trips["breach"] = min(near)[1]
         return set(seen)
 
     def look_round(self):
@@ -551,7 +554,10 @@ class House(Part):
         if self.later():
             return f", left open for now, they are coming: {self.put_off}"
         self.crafts.build(f"@{x},{y}", "board up window")
-        return ", boarded up" if "boarded" in feature() else self.block(x, y)
+        if "boarded" not in feature():
+            return self.block(x, y)
+        self.note_windows(self.game.state())  # from the den he does not see it: two hours later it was told as open again
+        return ", boarded up"
 
     def planks_by(self, x, y, reach=5):
         """How many planks lie near enough to work with at that window."""
