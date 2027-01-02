@@ -12,7 +12,8 @@ does one piece of work. The loop (`machine.py`) takes the first one that is want
 again from the top. So whatever grows urgent meanwhile comes first by itself, and no state has to think of the others.
 
     no home yet (before any day)      Homeless
-    gas on his tile, or blinded       BadAir: out of it and the door shut on it, before anything else is done or asked
+    gas on his tile, or blinded       BadAir: out of it and the door shut on it, before anything else is done or asked; no walk leads back in
+                                      until it is gone, and while it hangs in his home he waits in clean air
     enemies about, not in the den     Hiding: there first, before he counts, packs or is asked anything
     out of breath, thirsty            Breath, Parched
     out for what another one wanted   Outing

@@ -2,6 +2,7 @@
 import unittest
 
 from pilot import moves
+from pilot.air import BadAir
 from pilot.combat import Combat
 from pilot.days import before_a_step, day, newcomer, ready, rest
 from tests.fake import ZOMBIE, pilot
@@ -115,6 +116,41 @@ class Air(unittest.TestCase):
         self.assertTrue(call())
         T.held = True
         self.assertEqual([], list(moves.leave_gas(F, T)))
+
+    def test_not_back_into_it_to_sit_down(self):
+        self.p.notes.den_file.write_text("[98, 99, 0]")
+        self.p.air.clear_out()
+        self.g.s["effects"], before = [], len(self.g.asked)
+        self.p.house.to_den()
+        self.p.walking.steps_to(self.g.s, [99, 98, 0], 200)
+        self.assertEqual([], [a for a in self.g.asked[before:] if a.startswith("goto")])
+
+    def test_waits_in_clean_air_until_it_is_gone(self):
+        self.p.notes.den_file.write_text("[98, 99, 0]")
+        self.p.notes.base_file.write_text("[103, 99, 0]")
+        self.p.air.clear_out()
+        self.g.s["effects"] = []
+        waited = []
+        self.p.work.wait = lambda minutes: waited.append(minutes)
+        bad, now = BadAir(), self.p.machine.now()
+        for part in ("air", "foes", "notes", "machine", "work"):
+            setattr(bad, part, getattr(self.p, part))
+        self.assertEqual("gas hangs in his home", bad.wanted(now))
+        bad.act(now)
+        self.assertEqual([5], waited)
+        self.p.air.seen = {tile: hour - 1 for tile, hour in self.p.air.seen.items()}
+        self.assertIsNone(bad.wanted(now))
+
+    def test_a_breath_of_it_on_the_way_is_enough(self):
+        self.p.game.do("act pause")
+        self.assertEqual([98, 99], self.g.s["pos"][:2], "not without a word of it")
+        self.p.air.met({"messages": ["You feel sick from inhaling the tear gas."]})
+        self.assertGreater(self.g.s["pos"][0], 100)
+
+    def test_the_game_asks_whether_to_step_into_it(self):
+        self.p.air.met({"stopped": "tear gas in the way"}, "tear gas")
+        self.assertGreater(self.g.s["pos"][0], 100)
+        self.assertTrue(self.p.air.fouled([98, 99, 0]))
 
 
 if __name__ == "__main__":

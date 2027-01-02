@@ -73,6 +73,8 @@ class Game(Part):
     def do(self, line):
         if line.startswith(("goto", "travel")):
             self.walking.gait()
+        if why := self.air.no_way(line):
+            return {**self.ask("state"), "ok": False, "error": why}
         r = self.ask(line)
         if "only works on the main map" in r.get("error", "") and r.get("category") in ("POPUP_WAIT", "UILIST"):
             self.dismiss()  # a notice that the command before left open would swallow all that follow
@@ -135,7 +137,7 @@ class Game(Part):
             r = {**self.ask("state"), "stopped": "somebody came to talk"}
         # a question or a window in the way is for the caller to answer
         if r.get("category", "DEFAULTMODE") == "DEFAULTMODE":
-            return self.guard.settle(line, r)
+            return self.air.met(self.guard.settle(line, r))
         self.check_alive()
         if self.mind.breaker:
             self.mind.handback("question", f"the game asks something after `{line}`: {self.question(r) or r['category']}",
@@ -149,7 +151,7 @@ class Game(Part):
         if re.fullmatch(r"(thin |thick )?sludge trail", why):
             return {**self.ask("act YES"), "stopped": f"{why} in the way"}
         self.ask("act NO")
-        return {**self.ask("state"), "stopped": f"{why} in the way"}
+        return self.air.met({**self.ask("state"), "stopped": f"{why} in the way"}, why)
 
     def dismiss(self):
         """Close a notice: some take QUIT, the others any key."""

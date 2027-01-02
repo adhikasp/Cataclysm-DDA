@@ -193,6 +193,9 @@ class House(Part):
             self.walking.steps_to(s, bed, 5)
 
     def go_to_den(self):
+        if self.air.fouled(self.notes.den_tile()):
+            self.game.say("gas in the den: stays out of it")
+            return
         self.walking.to_floor(self.notes.den_tile() or self.notes.base_tile())
         s = self.game.state()
         if kept := self.foes.stalked(s) or self.refuge.kept_in(s):  # the round of the other doors would lead to what waits out there

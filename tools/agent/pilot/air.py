@@ -1,7 +1,8 @@
 """Gas on the tile he stands on: out of it before anything else, and no work, search or rest in the middle of it.
 
 He sprayed tear gas in his own den, two tiles wide, and won; then he searched the dead in it, caught his breath in it, told the
-game eight times to go on in it, and coughed until the next one had eaten him.
+game eight times to go on in it, and coughed until the next one had eaten him. Led out of it, he was out of breath, went to
+sit down in his den, and that is where the gas was: each cough costs a turn, and he coughed there for 38 minutes.
 """
 import re
 
@@ -14,11 +15,52 @@ class Air(Part):
     # what the game shows of it: the weakest of each gas has the same name. Thin smoke is that of his own cooking
     GAS = re.compile(r"DANGER: (.*\bgas\b|hazy cloud|hallucinogenic cloud|thick smoke|fungal haze|triffid pollen|.*icidal (mist|haze)|foul-smelling air)")
     AILING = re.compile(r"Tear Gas|\bBlind|Smoke Inhalation|Relax|Spores|Poisoned")
+    GASP = re.compile(r"\binhal(e|ing)\b|got into your eyes")
+    LINGERS, NEAR = 0.5, 2  # hours until he looks again whether it is gone; steps from it that are as bad as in it
     CLEAR, FAR = 4, 14  # steps between him and the gas that will do; how far he goes for that at most
+
+    def start(self):
+        self.seen = {}  # the map tiles with gas on them -> the hour that was seen
+        self.leaving = False  # while he is on his way out of it
 
     def clouds(self, radius):
         """The gas around, as offsets; the game tells of no more than the three nearest tiles of each kind."""
-        return [(f["dx"], f["dy"]) for f in self.game.ask(f"look {radius}").get("features", []) if self.GAS.match(f["name"])]
+        found = [(f["dx"], f["dy"]) for f in self.game.ask(f"look {radius}").get("features", []) if self.GAS.match(f["name"])]
+        if found:
+            s = self.game.ask("state")
+            (px, py, z), now = s["pos"], self.sky.hours(s)
+            self.seen |= {(px + x, py + y, z): now for x, y in found}
+        return found
+
+    def fouled(self, tile, s=None):
+        """Whether gas was seen there so lately that it still hangs about. Costs nothing as long as he has met none."""
+        if not self.seen or not tile:
+            return False
+        now = self.sky.hours(s or self.game.ask("state"))
+        self.seen = {t: hour for t, hour in self.seen.items() if 0 <= now - hour < self.LINGERS}
+        return any(z == tile[2] and max(abs(x - tile[0]), abs(y - tile[1])) <= self.NEAR for x, y, z in self.seen)
+
+    def no_way(self, line):
+        """For each command: why it is not to be done, if it is a walk into gas. The game asks only who comes from clean air."""
+        to = re.match(r"goto @(-?\d+),(-?\d+)", line)
+        if not self.seen or not to or self.leaving:
+            return ""
+        s = self.game.ask("state")
+        tile = [int(to[1]), int(to[2]), s["pos"][2]]
+        return "gas there" if tile != s["pos"] and self.fouled(tile, s) else ""
+
+    def met(self, r, why=""):
+        """After each command: gas in the way, or a breath of it, whatever he was about to do. @return what goes for its answer then."""
+        if self.leaving or not (self.GAS.match(f"DANGER: {why}") or self.GASP.search(" ".join(map(str, r.get("messages", []))))):
+            return r
+        s = self.game.ask("state")
+        if self.foes.hostiles(s, 5):  # the fight has its own rule for it
+            return r
+        self.clouds(3)
+        if not self.foul(s, sure=True):
+            return r
+        self.clear_out(sure=True)
+        return {**self.game.ask("state"), "stopped": "gas in the way"}
 
     def foul(self, s, near=1, sure=False):
         """Whether he stands in gas, or right beside it. Asked for only when it has done something to him, or when @p sure."""
@@ -84,6 +126,13 @@ class Air(Part):
         if not self.foul(s := self.game.ask("state"), sure=sure):
             return True
         self.game.say(f"stands in gas at @{s['pos'][0]},{s['pos'][1]}: out of it first")
+        self.leaving = True
+        try:
+            return self.get_out()
+        finally:
+            self.leaving = False
+
+    def get_out(self):
         for _ in range(4):
             s = self.game.ask("state")
             way = self.way_out(s)
@@ -119,8 +168,15 @@ class BadAir(State):
     vital = True
 
     def wanted(self, now):
-        return "stands in gas" if self.air.foul(now.s) else "blinded" if self.air.blind(now.s) and not self.foes.hostiles(now.s, 5) else None
+        if self.air.foul(now.s):
+            return "stands in gas"
+        if self.foes.hostiles(now.s, 5):
+            return None
+        home = [t for t in (self.notes.den_tile(), self.notes.store_tile()) if self.air.fouled(t, now.s)]
+        return "blinded" if self.air.blind(now.s) else "gas hangs in his home" if home and not now.away and not self.foes.hostiles(now.s, 15) else None
 
     def act(self, now):
         self.air.clear_out()
         self.air.see_again()
+        if self.wanted(self.machine.now()) == "gas hangs in his home":
+            self.work.wait(5)
