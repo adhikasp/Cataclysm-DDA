@@ -261,6 +261,8 @@ class Walking(Part):
                         far = True
                         if self.travel(f"{x} {y}", self.game.state())["ok"] and self.game.state()["pos"] != before:
                             continue
+                    if (x or y) and self.wire(s, [pos[0] // size + x, pos[1] // size + y]) and self.by_gap(f"{x} {y}", gaps):
+                        continue
                     raise Stop(f"cannot get to {target}: {r.get('error') or r.get('stopped') or 'no step nearer'}")
                 continue
             before = self.game.state()["pos"]
@@ -291,7 +293,9 @@ class Walking(Part):
             if not r["ok"]:
                 if "you are there" in r["error"]:
                     return
-                if goal and "'anyway'" in r["error"] and self.wire(now, goal) and self.blocked(r["error"], now, goal):
+                if goal and "'anyway'" in r["error"] and self.wire(now, goal) and (
+                        self.by_gap(leg or target, gaps) or self.blocked(r["error"], now, goal)):
+                    stuck = 0
                     continue
                 raise Stop(r["error"])
             if "stopped" not in r and leg in (None, target):
@@ -326,20 +330,36 @@ class Walking(Part):
         return [px + min(found)[1], py + min(found)[2]] if found else None
 
     def by_gap(self, target, tried):
-        """Walk tile by tile into the next map tile toward @p target: the long way knows a field with a fence around it as shut,
-        the short one finds the stretch of it that lies on the ground. False if that leads nowhere, or was @p tried enough."""
-        s = self.game.state()
-        was, here, (rx, ry) = s["pos"], [p // 24 for p in s["pos"][:2]], s["map_radius"]
-        way = self.game.do("route " + target).get("route") or []
-        if len(way) < 2 or tried.count(step := (*here, *way[1])) > 2:
+        """Walk tile by tile into the next map tile toward @p target, from here and from further along on both sides: the long way
+        knows a field with a fence around it as shut, the short one finds the stretch of it that lies on the ground, but looks
+        some forty steps ahead only. False if that leads nowhere, or was @p tried enough."""
+        was = self.game.state()["pos"]
+        here, way = [p // 24 for p in was[:2]], self.game.do("route " + target).get("route") or []
+        if not way and re.fullmatch(r"-?\d+ -?\d+", target):  # no way that is clear of the marks: straight on
+            way = [[0, 0], [max(-1, min(1, int(d))) for d in target.split()]]
+        if len(way) < 2 or not any(way[1]) or tried.count(step := (*here, *way[1])) > 2:
             return False
         tried.append(step)
-        beyond = [(x - rx, y - ry) for y, row in enumerate(s["map"]) for x, ch in enumerate(row) if ch in ".`" and
-                  [(was[0] + x - rx) // 24, (was[1] + y - ry) // 24] == [here[0] + way[1][0], here[1] + way[1][1]]]
-        beyond.sort(key=lambda d: math.hypot(*d))
-        for dx, dy in beyond[:1] + beyond[len(beyond) // 2:][:1]:
-            self.game.do(f"goto @{was[0] + dx},{was[1] + dy}")
-            if (now := self.game.state()["pos"]) != was:
+        over = 0 if way[1][0] else 1  # the axis that leads across the fence; the other one leads along it
+        edge = (here[over] + 1) * 24 + 2 if way[1][over] > 0 else here[over] * 24 - 3
+
+        def walk(x, y):
+            """To the open ground nearest to that tile. Whether an enemy came up."""
+            s = self.game.state()
+            (px, py, _z), (rx, ry) = s["pos"], s["map_radius"]
+            ground = [(math.hypot(px + i - rx - x, py + j - ry - y), px + i - rx, py + j - ry)
+                      for j, row in enumerate(s["map"]) for i, ch in enumerate(row) if ch in ".`"]
+            if ground and min(ground)[0] < 4:
+                return "hostile" in self.game.do(f"goto @{min(ground)[1]},{min(ground)[2]}").get("stopped", "")
+            return False
+        for along in (0, 12, 24, 12, 0, -12, -24):
+            spot = [was[0], was[1]]
+            spot[1 - over] += along
+            met = along and walk(*spot)
+            spot[over] = edge
+            met = met or walk(*spot)
+            now = self.game.state()["pos"]
+            if met or now[over] // 24 == here[over] + way[1][over]:
                 self.game.say(f"a way through on foot, now at {now}")
                 return True
         return False
